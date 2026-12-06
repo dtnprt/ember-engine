@@ -21,7 +21,11 @@ typedef struct {
 } Tileset;
 
 typedef struct { int dir, offset, group, num, w, h; uint16_t *grid; } Connection;
-typedef struct { uint8_t local_id, gfx, movement; int16_t x, y; uint32_t script; uint16_t flag; } ObjectEvent;
+typedef struct {
+    uint8_t  local_id, gfx, movement, range_x, range_y, trainer_type, trainer_range, elevation;
+    uint16_t reveal_flag;                 /* boulders: flag cleared when it falls through a hole (shown on the floor below) */
+    int16_t  x, y; uint32_t script; uint16_t flag;
+} ObjectEvent;
 typedef struct { int16_t x, y; uint8_t elevation, warp_id, num, group; } WarpEvent;
 
 typedef struct { int16_t x, y; uint8_t elevation, kind; uint32_t script; } BgEvent;
@@ -35,8 +39,8 @@ typedef struct {
     Tileset     pri, sec;
     int         nconn;  Connection conn[8];
     int         nobj;   ObjectEvent obj[64];
-    int         nwarp;  WarpEvent warp[32];
-    int         ncoord; struct { int16_t x, y; uint16_t var, value; uint32_t script; } coord[32];
+    int         nwarp;  WarpEvent warp[64];      /* Saffron gym: 33 */
+    int         ncoord; struct { int16_t x, y; uint16_t var, value; uint32_t script; } coord[64];   /* Route 23: 42 */
     int         nbg;    BgEvent bg[64];
     uint16_t    music;
     uint32_t    header_off;

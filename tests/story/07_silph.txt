@@ -1,0 +1,28 @@
+# Saffron (Tea for the gate guard) -> Silph Co. (card key doors, teleporters, rival, Giovanni) -> Sabrina
+cheat autoheal on
+cheat level 62
+wild run
+goto MAP_SAFFRON_CITY
+goto MAP_SILPH_CO_5F
+talk 8
+expect item ITEM_CARD_KEY
+save build/story/07a.esav
+# Giovanni waits next to the president (coord event); the president gives the MASTER BALL
+goto MAP_SILPH_CO_11F
+talk 1
+wait 2000
+talk 1
+wait 1000
+expect flag FLAG_GOT_MASTER_BALL_FROM_SILPH
+expect flag FLAG_HIDE_SILPH_ROCKETS
+goto MAP_SILPH_CO_7F
+talk 2
+wait 1000
+expect flag FLAG_GOT_LAPRAS_FROM_SILPH
+expect party 3
+save build/story/07b.esav
+goto MAP_SAFFRON_CITY_GYM
+talk 7
+wait 2000
+expect flag FLAG_BADGE06_GET
+save build/story/07.esav

@@ -1,0 +1,30 @@
+# Indigo Plateau -> Elite Four (Lorelei, Bruno, Agatha, Lance) -> Champion -> Hall of Fame -> credits
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_POKEMON_LEAGUE_LORELEIS_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_LORELEI
+goto MAP_POKEMON_LEAGUE_BRUNOS_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_BRUNO
+goto MAP_POKEMON_LEAGUE_AGATHAS_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_AGATHA
+goto MAP_POKEMON_LEAGUE_LANCES_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_LANCE
+save build/story/11a.esav
+# the champion steps in by himself; Oak leads into the Hall of Fame, then the credits roll and the
+# player wakes up at home (the League flags get reset for rematches)
+goto MAP_POKEMON_LEAGUE_LANCES_ROOM 6 6
+step up 1
+wait 6000
+expect flag FLAG_SYS_GAME_CLEAR
+expect map MAP_PALLET_TOWN_PLAYERS_HOUSE_2F
+shot after_credits
+save build/story/11.esav

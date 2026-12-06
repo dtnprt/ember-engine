@@ -1,0 +1,37 @@
+# Post-game 3: Seagallop to Four Island -> Icefall Cave (thin ice cracks, cracked ice drops you a floor;
+# HM07 WATERFALL lies on 1F) -> Team Rocket is catching Pokemon in the back; Lorelei helps
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_ONE_ISLAND_HARBOR
+# page 1 of the RAINBOW PASS menu: Vermilion, Two, Three, Four, OTHER, EXIT
+answer 3
+talk 2
+wait 2000
+expect map MAP_FOUR_ISLAND_HARBOR
+# thin ice cracks on the first step and breaks on the second. 8,3 drops to the left edge of B1F, whose
+# stairs lead up to the upper right of 1F; there 16,9 drops onto the B1F ice field, from where a few
+# slides reach the stairs up to the part of 1F with the HM
+goto MAP_FOUR_ISLAND_ICEFALL_CAVE_1F 8 4
+step up 1
+step down 1
+step up 1
+wait 300
+expect map MAP_FOUR_ISLAND_ICEFALL_CAVE_B1F
+goto MAP_FOUR_ISLAND_ICEFALL_CAVE_1F 16 8
+step down 1
+step up 1
+step down 1
+wait 300
+expect map MAP_FOUR_ISLAND_ICEFALL_CAVE_B1F
+walk 17 14
+goto MAP_FOUR_ISLAND_ICEFALL_CAVE_1F 12 16
+expect flag FLAG_HIDE_FOUR_ISLAND_ICEFALL_CAVE_1F_HM07
+cheat move 2 3 MOVE_WATERFALL
+save build/story/14a.esav
+# up the waterfall in the entrance to the back of the cave: the grunts are beaten, Lorelei goes home
+trigger MAP_FOUR_ISLAND_ICEFALL_CAVE_BACK 12 18
+wait 3000
+expect var VAR_MAP_SCENE_ICEFALL_CAVE_BACK 1
+expect flag FLAG_HIDE_RUIN_VALLEY_SCIENTIST
+save build/story/14.esav

@@ -1,0 +1,32 @@
+# Route 12 Snorlax (POKé FLUTE) -> Routes 13-15 -> Fuchsia -> Koga -> Safari Zone (Surf, Gold Teeth) -> Warden (Strength)
+cheat autoheal on
+cheat level 60
+wild run
+goto MAP_ROUTE12 14 68
+talk 5
+wait 2000
+expect flag FLAG_WOKE_UP_ROUTE_12_SNORLAX
+save build/story/08a.esav
+goto MAP_FUCHSIA_CITY_GYM
+talk 7
+wait 2000
+expect flag FLAG_BADGE05_GET
+save build/story/08b.esav
+# Safari Zone: pay at the entrance, walk to the secret house (HM03) and the Gold Teeth
+goto MAP_SAFARI_ZONE_CENTER
+goto MAP_SAFARI_ZONE_SECRET_HOUSE
+talk 1
+wait 1000
+expect flag FLAG_GOT_HM03
+goto MAP_SAFARI_ZONE_WEST
+talk 1
+expect item ITEM_GOLD_TEETH
+save build/story/08c.esav
+goto MAP_FUCHSIA_CITY_WARDENS_HOUSE
+talk 1
+wait 1500
+expect flag FLAG_GOT_HM04
+# teaching the HMs through the party menu is covered elsewhere: Lapras learns SURF, Poliwhirl STRENGTH
+cheat move 2 3 MOVE_SURF
+cheat move 1 3 MOVE_STRENGTH
+save build/story/08.esav

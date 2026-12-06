@@ -1,5 +1,6 @@
 #ifndef TEXT_H
 #define TEXT_H
+#include "view.h"
 #include "world.h"
 #include <stdint.h>
 

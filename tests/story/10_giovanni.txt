@@ -1,0 +1,28 @@
+# Viridian Gym (spin tiles) -> Giovanni -> Route 22 rival -> Route 23 badge gates -> Victory Road (Strength boulders)
+cheat autoheal on
+cheat level 66
+wild run
+# Bill waits outside the gym and offers the trip to ONE ISLAND: later (post-game section)
+answer no
+goto MAP_VIRIDIAN_CITY_GYM
+talk 8
+wait 2000
+expect flag FLAG_BADGE08_GET
+save build/story/10a.esav
+# the rival steps in on the way (coord event)
+goto MAP_ROUTE22_NORTH_ENTRANCE
+expect var VAR_MAP_SCENE_ROUTE22 4
+save build/story/10b.esav
+# Victory Road: Strength boulders onto the floor switches
+goto MAP_VICTORY_ROAD_1F
+boulder 5 20 16
+goto MAP_VICTORY_ROAD_2F
+boulder 11 2 19
+goto MAP_VICTORY_ROAD_3F
+boulder 7 7 7
+boulder 8 34 18
+# jump after it: only from the landing tile can it be pushed west
+step right 2
+boulder 12 14 19
+goto MAP_INDIGO_PLATEAU_EXTERIOR
+save build/story/10.esav

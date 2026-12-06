@@ -1,12 +1,43 @@
-# poke-engine
+<p align="center"><img src="assets/logo.svg" alt="ember-engine" width="640"></p>
 
-Native engine experiments for Pokémon FireRed/LeafGreen (German + US ROMs), aimed at the
-Miyoo Mini Plus (ARM32). Reads all game data from the user's own ROMs at runtime; no ROM
-content is stored in this repository (only names and offsets).
+# ember-engine
 
-## Build
-    make            # builds tools into build/   (needs gcc, SDL2 for songplay)
-    make test       # identifies all ROMs in ../roms
+Native C99 reimplementation of a Gen-3 GBA RPG engine, compatible with Pokémon FireRed/LeafGreen
+(German + US ROMs), for Linux, Nintendo Switch and (planned) the Miyoo Mini Plus. No emulation: the game
+logic is written in C; all game data is read at runtime from your own ROM dump. This repository contains no
+game code or assets (only names, offsets and checksums).
+
+Features: HD views up to 640x360, scalers and colour correction, texture packs, Lua 5.4 mods, ROM-hack support.
+
+Not affiliated with or endorsed by Nintendo, Creatures, Game Freak or The Pokémon Company. Pokémon is a
+trademark of its owners. You need your own legally obtained ROM.
+
+License: MIT (see LICENSE). `third_party/lua` is Lua 5.4.7, MIT, (c) Lua.org, PUC-Rio.
+ROMs are looked for in `../private/roms` by the Makefile targets (`make story ROMS=/path/to/roms`).
+
+## Play (Linux)
+    make build/ember
+    ./build/ember path/to/firered.gba            # symbol map is found in data/ automatically
+
+Title screen: CONTINUE / NEW GAME. The save file is written next to the ROM (`<rom>.esav`).
+Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
+M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads are supported (SDL GameController).
+
+## Nintendo Switch
+    make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)
+
+Copy `ember.nro` and your FireRed/LeafGreen `.gba` file to `sdmc:/switch/ember/` and start it from the
+Homebrew Menu (preferably via title takeover, which gives the app full memory). Controls: buttons as labelled, X or + = START,
+- = SELECT, + and - together quit. The save is `sdmc:/switch/ember/ember.sav`.
+
+## Developer options (`build/ember`)
+`--new` / `--continue` skip the title, `--map G N --pos X Y` start on any map, `--give SP LV`, `--wild SP LV`,
+`--trainer ID`. Headless: `--script "U16,A2,W30,S2" --shot out.png` (tokens U D L R A B S(tart) E(select) + frames,
+W = wait). Env: `POKE_DEBUG=1` (map events, object states, unimplemented commands), `POKE_TRACE=1` (script trace),
+`POKE_POS=1` (player positions), `POKE_GRID=1` (ASCII map with water/collision).
+Dev starts also take `--flag ID`, `--teach SLOT MOVE`, `--item ID QTY`, `--use KEYITEM`.
+`tools/fix_script_syms.py` corrects event-script/movement offsets in the symbol map (scripts are byte-aligned,
+so interpolated offsets can be a few bytes off). `make asan` runs battle and world tests under ASan/UBSan.
 
 ## Tools
 | tool | purpose |
@@ -18,8 +49,6 @@ content is stored in this repository (only names and offsets).
 | `mapcheck romA romB map [dir]` | render all maps of two ROMs and compare |
 | `songrender rom map song secs out.wav [rate]` | render a song (MP2K) to WAV |
 | `songplay rom map song [secs]` | play a song live via SDL2 |
-| `viewer rom map [--map G N] [--pos X Y]` | **walk around the game**: maps, collision, connections, warps, NPCs, dialogue (ROM scripts), music. Arrows/WASD move, X/Shift run, Z/Enter/Space = A, M mute, F1 screenshot. `--script "U40,A2,W100" --shot out.png` runs headless |
-| `worldtest rom map` / `make asan` | load + random-walk every map under ASan/UBSan |
 
 ## Symbol map (US Rev 0 -> other ROM)
 `data/firered_us_rev0.sym` comes from building pret/pokefirered (byte-identical build).
@@ -27,11 +56,10 @@ content is stored in this repository (only names and offsets).
 constraint) and data (literal-pool pointers). Validated Rev0 -> Rev1: 99.7 % precision.
 
 ## Engine layout
-`world.c` (maps, tilesets, connections, events) · `game.c` (movement, collision, warps, NPCs, messages, rendering)
-· `script.c` (event-script VM running the ROM's own bytecode; command sizes generated from pret) · `text.c`
-(ROM font, dialogue frame) · `mp2k.c` (music) · `viewer` (SDL front end; the core is platform independent).
-Scripted NPC movement and coord events work. Not done yet: yes/no and menus, items, battles, map scripts, show/hide objects, saving.
+`world.c` (maps, tilesets, connections, events) · `game.c` (movement, ledges, warps, NPCs, wild encounters, trainer sight,
+messages, rendering) · `script.c` (event-script VM running the ROM's own bytecode, specials) · `battle.c` (wild/trainer battles,
+catching, bag, switching, EXP, move learning, evolution, money) · `mon.c` (stats, learnsets, type chart) · `items.c` (bag, item
+effects) · `menu.c` (start menu, party, bag, summary, Pokédex, trainer card, shops, multichoice) · `save.c` · `audio.c` (music,
+fanfares, sound effects, cries) · `main.c` (SDL2 frontend, shared by Linux and Switch). All game data comes from the ROM.
 
-Battle: `battle.c` (wild/trainer 1v1, Gen-3 damage, status, stages, EXP) and `mon.c` (stats, learnsets, type chart) read all data
-from the ROM. Test flags for the viewer: `--give SP LV`, `--wild SP LV`, `--trainer ID`; `POKE_TRACE=1` traces script commands.
-Missing: Pokémon switching, bag/catching, grass encounters, trainer sight, saving.
+Not done yet: naming screen (nicknames are kept), PC box UI (simple stand-in), door animations, double battles, HMs in the field.

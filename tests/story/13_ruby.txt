@@ -1,0 +1,48 @@
+# Post-game 2: Seagallop from Vermilion (TRI-PASS) to One Island -> Celio asks for the RUBY -> Kindle Road,
+# Mt. Ember (Team Rocket at the entrance) -> RUBY PATH -> RUBY -> Celio hands over the RAINBOW PASS
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_VERMILION_CITY 24 32
+answer 0
+talk 6
+wait 2000
+expect map MAP_ONE_ISLAND_HARBOR
+goto MAP_ONE_ISLAND_POKEMON_CENTER_1F
+talk 3
+wait 1500
+expect var VAR_MAP_SCENE_ONE_ISLAND_POKEMON_CENTER_1F 4
+save build/story/13a.esav
+# ROCK SMASH from the old man in the Ember Spa (Kindle Road); taught directly like the other HMs
+goto MAP_ONE_ISLAND_KINDLE_ROAD_EMBER_SPA
+talk 5
+wait 1500
+expect flag FLAG_GOT_HM06
+cheat move 1 2 MOVE_ROCK_SMASH
+# two Rocket grunts block the cave; they step in at the bottom of the path
+trigger MAP_MT_EMBER_EXTERIOR 38 43
+wait 3000
+expect var VAR_MAP_SCENE_MT_EMBER_EXTERIOR 2
+talk 2
+wait 1500
+talk 3
+wait 1500
+save build/story/13b.esav
+# RUBY PATH: Strength boulders on every floor (rocks get smashed on the way)
+goto MAP_MT_EMBER_RUBY_PATH_B2F
+solve 13 9
+solve 5 19
+goto MAP_MT_EMBER_RUBY_PATH_B5F
+talk 1
+wait 1500
+expect flag FLAG_GOT_RUBY
+expect item ITEM_RUBY
+save build/story/13c.esav
+# out like with an ESCAPE ROPE / FLY, back to Celio: RUBY in, RAINBOW PASS out
+cheat warp MAP_ONE_ISLAND 14 6
+goto MAP_ONE_ISLAND_POKEMON_CENTER_1F
+talk 3
+wait 3000
+expect item ITEM_RAINBOW_PASS
+expect flag FLAG_SYS_SEVII_MAP_4567
+save build/story/13.esav

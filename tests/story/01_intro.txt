@@ -1,0 +1,31 @@
+# New game: bedroom -> Oak stops the player -> lab -> starter -> rival battle
+goto MAP_PALLET_TOWN
+walk 12 2
+step up
+wait 4000
+expect map MAP_PALLET_TOWN_PROFESSOR_OAKS_LAB
+# BISASAM
+answer yes
+talk 5
+wait 1500
+expect flag FLAG_SYS_POKEMON_GET
+expect party 1
+shot starter
+goto MAP_PALLET_TOWN
+expect var VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB 4
+shot after_rival
+save build/story/01.esav
+# Route 1 -> Viridian mart: the clerk hands over OAK'S PARCEL
+goto MAP_VIRIDIAN_CITY_MART
+wait 1500
+expect item ITEM_OAKS_PARCEL
+shot parcel
+goto MAP_VIRIDIAN_CITY_POKEMON_CENTER_1F
+heal
+goto MAP_PALLET_TOWN_PROFESSOR_OAKS_LAB
+talk 4
+wait 3000
+expect flag FLAG_SYS_POKEDEX_GET
+expect item ITEM_POKE_BALL 5
+shot pokedex
+save build/story/01.esav

@@ -104,6 +104,7 @@ int main(int argc, char **argv)
         for (k = 0; k < game.map.nobj; k++) printf("  obj %d: gfx %d at (%d,%d) mv %d\n", k, game.map.obj[k].gfx, game.map.obj[k].x, game.map.obj[k].y, game.map.obj[k].movement);
         for (k = 0; k < game.map.nbg; k++) printf("  bg %d: (%d,%d) kind %d script %08x\n", k, game.map.bg[k].x, game.map.bg[k].y, game.map.bg[k].kind, game.map.bg[k].script);
         for (k = -2; k <= 2; k++) printf("  block(%d,%d)=%04x attr=%08x\n", game.x, game.y + k, map_block(&game.map, game.x, game.y + k), map_attr(&game.map, map_block(&game.map, game.x, game.y + k) & 0x3FF));
+        for (k = 0; k < game.map.ncoord; k++) printf("  coord %d: (%d,%d) var %04x=%d script %08x\n", k, game.map.coord[k].x, game.map.coord[k].y, game.map.coord[k].var, game.map.coord[k].value, game.map.coord[k].script);
         for (k = 0; k < game.map.nconn; k++) printf("  conn %d: dir %d offset %d -> %d.%d\n", k, game.map.conn[k].dir, game.map.conn[k].offset, game.map.conn[k].group, game.map.conn[k].num);
     }
     if (script) {                                           /* headless */
@@ -129,7 +130,7 @@ int main(int argc, char **argv)
         SDL_AudioSpec want = {0}, have;
         int running = 1; Uint64 last, freq; double acc = 0;
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-        win = SDL_CreateWindow("poke-engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_W * scale, SCREEN_H * scale, 0);
+        win = SDL_CreateWindow("ember-engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_W * scale, SCREEN_H * scale, 0);
         ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
         if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
         tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
@@ -162,7 +163,7 @@ int main(int argc, char **argv)
             game_render(&game, fb);
             SDL_UpdateTexture(tex, NULL, fb, SCREEN_W * 4);
             SDL_RenderClear(ren); SDL_RenderCopy(ren, tex, NULL, NULL); SDL_RenderPresent(ren);
-            { char t[96]; snprintf(t, sizeof t, "poke-engine  map %d.%d  (%d,%d)  song %d%s", game.map.group, game.map.num, game.x, game.y, current_song, muted ? " [muted]" : "");
+            { char t[96]; snprintf(t, sizeof t, "ember-engine  map %d.%d  (%d,%d)  song %d%s", game.map.group, game.map.num, game.x, game.y, current_song, muted ? " [muted]" : "");
               if (!(game.frame & 15)) SDL_SetWindowTitle(win, t); }
             SDL_Delay(1);
         }

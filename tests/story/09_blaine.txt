@@ -1,0 +1,18 @@
+# Surf to Cinnabar -> Pokemon Mansion (switches) -> Secret Key -> Blaine (quiz doors)
+cheat autoheal on
+cheat level 62
+wild run
+goto MAP_PALLET_TOWN
+goto MAP_ROUTE21_SOUTH
+goto MAP_CINNABAR_ISLAND
+goto MAP_POKEMON_MANSION_B1F
+talk 6
+expect item ITEM_SECRET_KEY
+save build/story/09a.esav
+# leave the mansion like a player with an ESCAPE ROPE
+cheat warp MAP_CINNABAR_ISLAND 14 12
+goto MAP_CINNABAR_ISLAND_GYM
+talk 8
+wait 2000
+expect flag FLAG_BADGE07_GET
+save build/story/09.esav

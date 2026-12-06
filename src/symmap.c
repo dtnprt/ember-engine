@@ -4,7 +4,9 @@
 #include <string.h>
 
 typedef struct { char name[64]; uint32_t ref, tgt; } Entry;
-struct SymMap { Entry *e; size_t n; };
+struct SymMap { Entry *e; size_t n; int *hash; size_t hcap; };
+
+static unsigned name_hash(const char *s) { unsigned h = 2166136261u; while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; } return h; }
 
 SymMap *symmap_load(const char *path)
 {
@@ -24,18 +26,133 @@ SymMap *symmap_load(const char *path)
         m->e[m->n++] = en;
     }
     fclose(f);
+    m->hcap = 1;                                              /* name index: first entry of each name wins */
+    while (m->hcap < m->n * 2) m->hcap <<= 1;
+    m->hash = malloc(m->hcap * sizeof *m->hash);
+    if (m->hash) {
+        size_t i;
+        for (i = 0; i < m->hcap; i++) m->hash[i] = -1;
+        for (i = 0; i < m->n; i++) {
+            size_t h = name_hash(m->e[i].name) & (m->hcap - 1);
+            while (m->hash[h] >= 0 && strcmp(m->e[m->hash[h]].name, m->e[i].name)) h = (h + 1) & (m->hcap - 1);
+            if (m->hash[h] < 0) m->hash[h] = (int)i;
+        }
+    }
     return m;
 }
 
-void symmap_free(SymMap *m) { if (m) { free(m->e); free(m); } }
+static Entry *find(const SymMap *m, const char *name)
+{
+    size_t i;
+    if (m->hash) {
+        size_t h = name_hash(name) & (m->hcap - 1);
+        while (m->hash[h] >= 0) {
+            if (!strcmp(m->e[m->hash[h]].name, name)) return &m->e[m->hash[h]];
+            h = (h + 1) & (m->hcap - 1);
+        }
+        return NULL;
+    }
+    for (i = 0; i < m->n; i++) if (!strcmp(m->e[i].name, name)) return &m->e[i];
+    return NULL;
+}
+
+void symmap_free(SymMap *m) { if (m) { free(m->e); free(m->hash); free(m); } }
 
 int symmap_lookup(const SymMap *m, const char *name, int use_target, uint32_t *off)
 {
+    const Entry *e = find(m, name);
+    if (!e) return -1;
+    *off = use_target ? e->tgt : e->ref;
+    return 0;
+}
+
+int symmap_set(SymMap *m, const char *name, int use_target, uint32_t off)
+{
+    Entry *e = find(m, name);
+    if (!e) return -1;
+    if (use_target) e->tgt = off; else e->ref = off;
+    return 0;
+}
+
+/* ---- ROM hacks (see tools/gen_refs.py) -------------------------------------------------------- */
+
+static uint32_t crc32_of(const uint8_t *p, size_t n)
+{
+    static uint32_t t[256];
+    uint32_t c = 0xFFFFFFFFu;
     size_t i;
-    for (i = 0; i < m->n; i++)
-        if (!strcmp(m->e[i].name, name)) {
-            *off = use_target ? m->e[i].tgt : m->e[i].ref;
-            return 0;
+    if (!t[1]) { uint32_t k, j; for (k = 0; k < 256; k++) { uint32_t v = k; for (j = 0; j < 8; j++) v = v & 1 ? 0xEDB88320u ^ (v >> 1) : v >> 1; t[k] = v; } }
+    for (i = 0; i < n; i++) c = t[(c ^ p[i]) & 255] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
+static char *read_line(FILE *f)                               /* whole line, any length (malloc'd) */
+{
+    size_t n = 0, cap = 256;
+    char *b = malloc(cap);
+    int c;
+    if (!b) return NULL;
+    while ((c = fgetc(f)) != EOF && c != '\n') {
+        if (n + 1 == cap) { char *q = realloc(b, cap *= 2); if (!q) { free(b); return NULL; } b = q; }
+        b[n++] = (char)c;
+    }
+    if (c == EOF && !n) { free(b); return NULL; }
+    b[n] = 0;
+    return b;
+}
+
+int symmap_refs_match(const char *refs_path, const uint8_t *rom, size_t size)
+{
+    FILE *f = fopen(refs_path, "r");
+    char *l;
+    int same = 0, total = 0;
+    if (!f) return 0;
+    while ((l = read_line(f))) {
+        if (!strncmp(l, "chunk ", 6)) {
+            char *p = l + 6, *e;
+            unsigned long bs = strtoul(p, &e, 10);
+            size_t at = 0;
+            for (p = e; *p; at += bs) {
+                unsigned long crc = strtoul(p, &e, 16);
+                if (e == p) break;
+                p = e;
+                total++;
+                if (at + bs <= size && crc32_of(rom + at, bs) == crc) same++;
+            }
         }
-    return -1;
+        free(l);
+    }
+    fclose(f);
+    return total ? same * 1000 / total : 0;
+}
+
+int symmap_follow_refs(SymMap *m, const char *refs_path, const uint8_t *rom, size_t size, int verbose)
+{
+    FILE *f = fopen(refs_path, "r");
+    char *l;
+    int moved = 0;
+    if (!f) return -1;
+    while ((l = read_line(f))) {
+        char name[64], *p, *e;
+        Entry *en;
+        uint32_t want = 0; int n = 0, agree = 1;
+        if (strncmp(l, "ref ", 4) || sscanf(l + 4, "%63s", name) != 1 || !(en = find(m, name))) { free(l); continue; }
+        for (p = l + 4 + strlen(name); ; p = e) {
+            unsigned long o = strtoul(p, &e, 16);
+            uint32_t w;
+            if (e == p) break;
+            if (o + 4 > size) { agree = 0; break; }
+            w = rom[o] | rom[o + 1] << 8 | rom[o + 2] << 16 | (uint32_t)rom[o + 3] << 24;
+            if (n++ == 0) want = w; else if (w != want) agree = 0;
+        }
+        /* every code reference must point at the same new place inside the ROM */
+        if (n && agree && (want >> 24) == 8 && (want & 0xFFFFFF) < size && (want & 0xFFFFFF) != en->ref) {
+            if (verbose) printf("  hack moved %s: %06x -> %06x\n", name, (unsigned)en->ref, (unsigned)(want & 0xFFFFFF));
+            en->ref = want & 0xFFFFFF;
+            moved++;
+        }
+        free(l);
+    }
+    fclose(f);
+    return moved;
 }

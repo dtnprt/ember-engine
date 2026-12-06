@@ -1,0 +1,486 @@
+/* Field mechanics: elevation, surfing, waterfall, currents and spin/ice tiles, Strength boulders,
+ * dark caves and Flash, field moves from the party menu, Fly, Dig/Teleport/Escape Rope, bike, fishing. */
+#include "game.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define DE(g, d, e) (ui_de(g) ? (d) : (e))
+static const int dx[5] = {0, 0, 0, -1, 1}, dy[5] = {0, 1, -1, 0, 0};
+
+enum { MV_CUT = 15, MV_FLY = 19, MV_SURF = 57, MV_STRENGTH = 70, MV_FLASH = 148, MV_DIG = 91, MV_TELEPORT = 100,
+       MV_SOFTBOILED = 135, MV_MILK_DRINK = 208, MV_SWEET_SCENT = 230, MV_ROCK_SMASH = 249, MV_WATERFALL = 127 };
+enum { SONG_SURF = 305, SONG_CYCLING = 282 };
+
+static uint32_t symo(const Game *g, const char *n)
+{
+    uint32_t o;
+    int tg = g->world->rom->profile && g->world->rom->profile->lang == LANG_DE;
+    return symmap_lookup(g->world->sym, n, tg, &o) ? 0 : o;
+}
+static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
+static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }
+static unsigned hdr(const Game *g, int off) { return g->map.header_off + (uint32_t)off < g->world->rom->size ? g->world->rom->data[g->map.header_off + (uint32_t)off] : 0; }
+static int map_type(const Game *g) { return (int)hdr(g, 0x17); }
+static int outdoors(int t) { return t == 1 || t == 2 || t == 3 || t == 6; }
+
+int field_surfable(unsigned b)
+{
+    return b == 0x10 || b == 0x11 || b == 0x12 || b == 0x13 || b == 0x15 || b == 0x1A || b == 0x1B || (b >= 0x50 && b <= 0x53);
+}
+
+static int tile_elev(const Game *g, int x, int y) { uint16_t b = map_block(&g->map, x, y); return b == 0xFFFF ? 0 : (b >> 12) & 15; }
+static int elev_mismatch(const Game *g, int x, int y)
+{
+    int e = tile_elev(g, x, y);
+    if (!g->elev || e == 0 || e == 15) return 0;
+    return e != g->elev;
+}
+static int warp_here(const Game *g, int x, int y)
+{
+    int i;
+    for (i = 0; i < g->map.nwarp; i++) if (g->map.warp[i].x == x && g->map.warp[i].y == y) return 1;
+    return 0;
+}
+static int is_ledge(unsigned b) { return b >= 0x38 && b <= 0x3B; }
+static int free_tile(const Game *g, int x, int y)
+{
+    return !game_tile_blocked(g, x, y) && game_object_at(g, x, y) < 0 && !(g->x == x && g->y == y);
+}
+
+int field_player_gfx(const Game *g) { return (g->save.gender ? 7 : 0) + (g->save.avatar == 1 ? 1 : g->save.avatar == 2 ? 2 : 0); }
+
+static int party_has_move(const Game *g, unsigned move)
+{
+    int k, m;
+    for (k = 0; k < g->save.nparty; k++) for (m = 0; m < 4; m++) if (g->save.party[k].moves[m] == move) return 1;
+    return 0;
+}
+
+static void bump(Game *g) { if (!g->bump) game_play_se(g, 7); g->bump = 16; }
+
+int field_try_move(Game *g, int dir)
+{
+    int tx = g->x + dx[dir], ty = g->y + dy[dir], o;
+    unsigned b = game_behavior_at(g, tx, ty);
+    if (g->save.avatar == 2) {                                         /* surfing */
+        if (field_surfable(b)) {
+            if (b == 0x13 && dir == DIR_NORTH) { bump(g); return 1; } /* up a waterfall: needs the move */
+            return 0;
+        }
+        if (map_block(&g->map, tx, ty) != 0xFFFF && free_tile(g, tx, ty) && !is_ledge(b)) {   /* hop onto land */
+            g->save.avatar = 0; g->hop = 1; g->jumping = 1; g->step_t = 0;
+            g->want_music = g->map_music;
+            return 1;
+        }
+        return 0;
+    }
+    o = game_object_at(g, tx, ty);
+    if (o >= 0 && game_obj_gfx(g, o) == 97 && flag_get(g, 0x805) && !g->objs[o].walk_dir) {   /* Strength boulder */
+        int bx = tx + dx[dir], by = ty + dy[dir];
+        unsigned bb = game_behavior_at(g, bx, by);
+        if (free_tile(g, bx, by) && !field_surfable(bb) && !is_ledge(bb) && map_block(&g->map, bx, by) != 0xFFFF) {
+            ObjState *s = &g->objs[o];
+            s->walk_dir = dir; s->t = 0; s->frames = 16; s->jump = 0; s->mv_pc = 0;
+            game_play_se(g, 207);
+        }
+        return 1;
+    }
+    if (o < 0 && !warp_here(g, tx, ty) && (field_surfable(b) || elev_mismatch(g, tx, ty))) { bump(g); return 1; }
+    return 0;
+}
+
+/* a pushed boulder stopped: it falls through a hole (and shows up on the floor below) */
+void field_boulder_landed(Game *g, int i)
+{
+    ObjState *s = &g->objs[i];
+    if (game_behavior_at(g, s->x, s->y) != 0x66) return;
+    game_remove_object(g, g->map.obj[i].local_id);
+    if (g->map.obj[i].reveal_flag) flag_set(g, g->map.obj[i].reveal_flag, 0);
+    game_play_se(g, 37);
+}
+
+int field_forced_dir(Game *g)
+{
+    unsigned b = game_behavior_at(g, g->x, g->y);
+    if (g->waterfall) {
+        if (b == 0x13 || game_behavior_at(g, g->x, g->y - 1) == 0x13) return DIR_NORTH;
+        g->waterfall = 0;
+    }
+    if (g->spin_dir) {
+        int d = g->spin_dir & 7;
+        if (!free_tile(g, g->x + dx[d], g->y + dy[d]) || elev_mismatch(g, g->x + dx[d], g->y + dy[d])) { g->spin_dir = 0; return 0; }
+        return d;
+    }
+    if (g->save.avatar == 2 && b == 0x13 && field_surfable(game_behavior_at(g, g->x, g->y + 1)) && free_tile(g, g->x, g->y + 1))
+        return DIR_SOUTH;                                               /* a waterfall carries you down */
+    if (g->save.avatar == 2 && b >= 0x50 && b <= 0x53) {
+        static const int cur[4] = { DIR_EAST, DIR_WEST, DIR_NORTH, DIR_SOUTH };
+        int d = cur[b - 0x50];
+        if (field_surfable(game_behavior_at(g, g->x + dx[d], g->y + dy[d])) && free_tile(g, g->x + dx[d], g->y + dy[d])) return d;
+    }
+    return 0;
+}
+
+/* Icefall Cave (IcefallCaveIcePerStepCallback): thin ice cracks under the player, cracked ice breaks and
+   VAR_TEMP_1 = 1 lets the map's frame script drop the player to B1F. The thin-ice spots the player has
+   cracked are remembered in temp flags 1..9 (MarkIcePuzzleCoordVisited). */
+static const uint8_t ice_coords[9][2] = { {8,3}, {10,5}, {15,5}, {8,9}, {9,9}, {16,9}, {8,10}, {9,10}, {8,14} };
+
+static void set_mt(Game *g, int x, int y, unsigned mt)
+{
+    if (x >= 0 && y >= 0 && x < g->map.w && y < g->map.h)
+        g->map.grid[y * g->map.w + x] = (uint16_t)((g->map.grid[y * g->map.w + x] & 0xF000) | (mt & 0x3FF));
+}
+
+static void field_ice_step(Game *g, unsigned b)
+{
+    int i;
+    if (b == 0x26) {
+        for (i = 0; i < 9; i++) if (ice_coords[i][0] == g->x && ice_coords[i][1] == g->y) flag_set(g, (unsigned)i + 1, 1);
+        set_mt(g, g->x, g->y, 0x35A); game_play_se(g, 36);
+    } else if (b == 0x27) {
+        set_mt(g, g->x, g->y, 0x35B); game_play_se(g, 35);
+        g->save.vars[0x4001 - 0x4000] = 1;
+    }
+}
+
+void field_icefall_cracked(Game *g)              /* special SetIcefallCaveCrackedIceMetatiles */
+{
+    int i;
+    for (i = 0; i < 9; i++) if (flag_get(g, (unsigned)i + 1)) set_mt(g, ice_coords[i][0], ice_coords[i][1], 0x35A);
+}
+
+void field_arrived(Game *g)
+{
+    int e = tile_elev(g, g->x, g->y);
+    unsigned b = game_behavior_at(g, g->x, g->y);
+    if (e != 15) g->elev = e;
+    if (b >= 0x54 && b <= 0x57) { static const int sp[4] = { DIR_EAST, DIR_WEST, DIR_NORTH, DIR_SOUTH }; g->spin_dir = sp[b - 0x54]; }
+    else if (b == 0x58) g->spin_dir = 0;
+    else if (b == 0x23) g->spin_dir = g->facing | 8;                    /* ice: slide on */
+    else if (g->spin_dir & 8) g->spin_dir = 0;
+    if (g->step_cb == 4) field_ice_step(g, b);
+}
+
+uint32_t field_water_script(Game *g)
+{
+    int tx = g->x + dx[g->facing], ty = g->y + dy[g->facing];
+    unsigned b = game_behavior_at(g, tx, ty);
+    int surf = party_has_move(g, MV_SURF);
+    if (g->save.avatar != 2) {
+        if (b == 0x11 && surf) return script_sym(g, "EventScript_CurrentTooFast");
+        if (flag_get(g, 0x824) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
+    }
+    if (b == 0x13) {
+        if (flag_get(g, 0x826) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, "EventScript_Waterfall");
+        return script_sym(g, "EventScript_CantUseWaterfall");
+    }
+    return 0;
+}
+
+void field_effect(Game *g, int id)
+{
+    switch (id) {
+    case 9:                                                             /* FLDEFF_USE_SURF: hop onto the water */
+        g->save.avatar = 2; g->elev = 1; g->hop = 1; g->jumping = 1; g->step_t = 0;
+        g->want_music = SONG_SURF;
+        break;
+    case 43: g->waterfall = 1; break;                                   /* FLDEFF_USE_WATERFALL */
+    case 2: game_play_se(g, 121); break;                                /* cut */
+    case 37: game_play_se(g, 124); break;                               /* rock smash */
+    default: break;
+    }
+}
+
+int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
+int field_weather(const Game *g) { return (int)hdr(g, 0x16); }
+int field_map_is_dark(const Game *g) { return hdr(g, 0x15) && !flag_get(g, 0x806); }
+
+void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y)
+{
+    int e = tile_elev(g, g->x, g->y);
+    g->elev = e == 15 ? 0 : e;
+    g->spin_dir = 0; g->waterfall = 0;
+    if (warped) {
+        flag_set(g, 0x805, 0);                                         /* Strength and Flash end on map change */
+        flag_set(g, 0x806, 0);
+    }
+    if (g->save.avatar == 2 && !field_surfable(game_behavior_at(g, g->x, g->y))) g->save.avatar = 0;
+    if (g->save.avatar == 1 && !hdr(g, 0x18)) g->save.avatar = 0;
+    if (g->save.avatar == 2) g->want_music = SONG_SURF;
+    else if (g->save.avatar == 1 && g->saved_music <= 0) g->want_music = SONG_CYCLING;
+    (void)prev_group; (void)prev_num; (void)prev_x; (void)prev_y;
+}
+
+/* called by game.c before a warp changes maps: remember where to escape to */
+void field_before_warp(Game *g, int new_type);
+void field_before_warp(Game *g, int new_type)
+{
+    if (outdoors(map_type(g)) && !outdoors(new_type) && new_type != 8) {
+        g->save.escape_group = g->map.group; g->save.escape_num = g->map.num;
+        g->save.escape_x = g->x; g->save.escape_y = g->y + 1;
+    }
+    if (outdoors(new_type) && new_type != 0) g->save.escape_group = -1;
+}
+
+void field_render_dark(Game *g, uint32_t *fb, int px, int py)
+{
+    int x, y, r = 24;
+    if (!field_map_is_dark(g)) return;
+    for (y = 0; y < view_h; y++)
+        for (x = 0; x < view_w; x++) {
+            int ddx = x - px, ddy = y - py;
+            if (ddx * ddx + ddy * ddy > r * r) fb[y * fb_stride + x] = 0xFF000000u;
+        }
+}
+
+/* ---- field moves from the party menu ------------------------------------------------- */
+
+static const struct { unsigned move; int badge; } field_moves[] = {
+    { MV_CUT, 0x821 }, { MV_FLY, 0x822 }, { MV_SURF, 0x824 }, { MV_STRENGTH, 0x823 }, { MV_FLASH, 0x820 },
+    { MV_ROCK_SMASH, 0x825 }, { MV_WATERFALL, 0x826 }, { MV_DIG, 0 }, { MV_TELEPORT, 0 },
+    { MV_SOFTBOILED, 0 }, { MV_MILK_DRINK, 0 }, { MV_SWEET_SCENT, 0 },
+};
+
+int field_moves_of(Game *g, const Mon *m, uint16_t *out)
+{
+    int n = 0, k, j;
+    for (k = 0; k < 4; k++)
+        for (j = 0; j < (int)(sizeof field_moves / sizeof *field_moves); j++)
+            if (m->moves[k] == field_moves[j].move && n < 4) out[n++] = (uint16_t)m->moves[k];
+    (void)g;
+    return n;
+}
+
+static int badge_ok(Game *g, unsigned move)
+{
+    unsigned j;
+    for (j = 0; j < sizeof field_moves / sizeof *field_moves; j++)
+        if (field_moves[j].move == move) return !field_moves[j].badge || flag_get(g, (unsigned)field_moves[j].badge);
+    return 0;
+}
+
+static void close_ui(Game *g) { memset(&g->ui, 0, sizeof g->ui); }
+
+static void warp_heal(Game *g, int idx, int to_center)
+{
+    const Rom *r = g->world->rom;
+    uint32_t t = symo(g, to_center ? "sWhiteoutRespawnHealCenterMapIdxs" : "sHealLocations");
+    if (!t || idx < 1) return;
+    if (to_center) game_respawn(g);
+    else {
+        uint32_t e = t + (uint32_t)(idx - 1) * 8;
+        int grp = (int8_t)r->data[e], num = (int8_t)r->data[e + 1];
+        int x = (int16_t)(r->data[e + 2] | r->data[e + 3] << 8), y = (int16_t)(r->data[e + 4] | r->data[e + 5] << 8);
+        game_warp(g, grp, num, -1, x, y);
+    }
+}
+
+static int can_escape(Game *g) { return (hdr(g, 0x19) & 1) && g->save.escape_group >= 0 && !outdoors(map_type(g)); }
+
+static void do_escape(Game *g)
+{
+    game_warp(g, g->save.escape_group, g->save.escape_num, -1, g->save.escape_x, g->save.escape_y);
+    g->facing = DIR_SOUTH;
+    g->save.escape_group = -1;
+}
+
+void field_use_move(Game *g, int slot, unsigned move)
+{
+    Mon *m = &g->save.party[slot];
+    if (!badge_ok(g, move)) { note(g, DE(g, "Dazu brauchst du einen neuen ORDEN.", "You need a new BADGE.")); return; }
+    switch (move) {
+    case MV_CUT:   /* the braille door of the Dotted Hole in Ruin Valley (CutMoveRuinValleyCheck) */
+        if (!flag_get(g, 739) && g->map.group == 3 && g->map.num == 0x3D && g->x == 24 && g->y == 25 && g->facing == 2) {
+            close_ui(g);
+            g->map.grid[24 * g->map.w + 24] = (uint16_t)((g->map.grid[24 * g->map.w + 24] & 0xF000) | 0x358);
+            game_play_se(g, 20); flag_set(g, 739, 1);
+            return;
+        }
+        /* fall through */
+    case MV_ROCK_SMASH: case MV_STRENGTH: case MV_SURF: case MV_WATERFALL:
+        close_ui(g);
+        if (!game_interact(g)) note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here."));
+        return;
+    case MV_FLASH:
+        if (!hdr(g, 0x15) || flag_get(g, 0x806)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        flag_set(g, 0x806, 1); close_ui(g); game_play_se(g, 121);
+        return;
+    case MV_FLY:
+        if (!outdoors(map_type(g))) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        memset(&g->ui, 0, sizeof g->ui); g->ui.mode = UI_FLY;
+        return;
+    case MV_TELEPORT:
+        if (!outdoors(map_type(g)) && !(hdr(g, 0x19) & 1)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        close_ui(g); g->save.avatar = 0;
+        game_warp(g, g->save.respawn_group, g->save.respawn_num, -1, g->save.respawn_x, g->save.respawn_y);
+        return;
+    case MV_DIG:
+        if (!can_escape(g)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        close_ui(g); do_escape(g);
+        return;
+    case MV_SOFTBOILED: case MV_MILK_DRINK:
+        if (m->hp <= m->maxhp / 5) { note(g, DE(g, "Nicht genug KP...", "Not enough HP...")); return; }
+        g->ui.mode = UI_PICK_MON; g->ui.purpose = 3; g->ui.from = slot; g->ui.cursor = 0;
+        return;
+    case MV_SWEET_SCENT:
+        close_ui(g);
+        g->steps_since_battle = 0; g->encounter_buff = 100000;
+        note(g, DE(g, "Ein süßer Duft liegt in der Luft...", "A sweet scent wafts through the air..."));
+        return;
+    }
+}
+
+/* ---- key items ------------------------------------------------------------------------- */
+
+int field_use_key_item(Game *g, unsigned item)
+{
+    if (item == 362) return vs_seeker_use(g);                          /* VS SEEKER */
+    if (item == 360) {                                                  /* BICYCLE */
+        if (g->save.avatar == 2 || !hdr(g, 0x18)) { note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1; }
+        g->save.avatar = g->save.avatar == 1 ? 0 : 1;
+        g->want_music = g->save.avatar == 1 ? SONG_CYCLING : g->map_music;
+        game_play_se(g, 11);
+        close_ui(g);
+        return 1;
+    }
+    if (item >= 262 && item <= 264) {                                   /* fishing rods */
+        int tx = g->x + dx[g->facing], ty = g->y + dy[g->facing];
+        if (!field_surfable(game_behavior_at(g, tx, ty)) || game_behavior_at(g, tx, ty) == 0x13) {
+            note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1;
+        }
+        close_ui(g);
+        g->fish_state = 1; g->fish_t = 60 + rand() % 60; g->fish_rod = (int)item - 262;
+        return 1;
+    }
+    if (item == 85) {                                                   /* ESCAPE ROPE */
+        if (!can_escape(g)) { note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1; }
+        bag_remove(g, item, 1); close_ui(g); do_escape(g);
+        return 1;
+    }
+    return 0;
+}
+
+void field_update_fishing(Game *g)
+{
+    static const int old_p[2] = {70, 30}, good_p[3] = {60, 20, 20}, super_p[5] = {40, 40, 15, 4, 1};
+    static const int base[3] = {0, 2, 5}, cnt[3] = {2, 3, 5};
+    const Rom *r = g->world->rom;
+    if (!g->fish_state) return;
+    if (g->fish_state == 1) {
+        if (--g->fish_t > 0) return;
+        if (rand() % 100 < 50 + g->fish_rod * 20) {
+            g->fish_state = 2; g->fish_t = 40;
+            note(g, DE(g, "Oh! Da hat etwas angebissen!", "Oh! A bite!"));
+        } else { g->fish_state = 0; note(g, DE(g, "Nicht mal ein Knabbern...", "Not even a nibble...")); }
+        return;
+    }
+    if (g->fish_state == 2) {
+        uint32_t t = symo(g, "gWildMonHeaders"), o, info = 0, mons;
+        int roll, k, acc, lv, mn, mx;
+        const int *pp = g->fish_rod == 0 ? old_p : g->fish_rod == 1 ? good_p : super_p;
+        if (!(g->pressed & BTN_A)) { if (--g->fish_t <= 0) { g->fish_state = 0; note(g, DE(g, "Es ist entkommen...", "It got away...")); } return; }
+        g->fish_state = 0; g->ui.note_t = 0;
+        for (o = t; t && o + 20 <= r->size && r->data[o] != 0xFF; o += 20)
+            if (r->data[o] == g->map.group && r->data[o + 1] == g->map.num) { uint32_t p = rom_u32(r, o + 16); if ((p >> 24) == 8) info = p & 0xFFFFFF; break; }
+        if (!info) { note(g, DE(g, "Nicht mal ein Knabbern...", "Not even a nibble...")); return; }
+        mons = rom_u32(r, info + 4);
+        if ((mons >> 24) != 8) return;
+        mons &= 0xFFFFFF;
+        roll = rand() % 100;
+        for (k = 0, acc = 0; k < cnt[g->fish_rod] - 1; k++) { acc += pp[k]; if (roll < acc) break; }
+        k += base[g->fish_rod];
+        mn = r->data[mons + k * 4]; mx = r->data[mons + k * 4 + 1];
+        if (mx < mn) { int x = mn; mn = mx; mx = x; }
+        lv = mn + rand() % (mx - mn + 1);
+        battle_start_wild(g, (unsigned)(r->data[mons + k * 4 + 2] | r->data[mons + k * 4 + 3] << 8), lv);
+    }
+}
+
+/* ---- Fly ------------------------------------------------------------------------------ */
+
+static int fly_flag(int heal) { return heal <= 11 ? 0x890 + heal - 1 : heal == 12 ? 0x8A2 : heal == 13 ? 0x8A3 : 0x89B + heal - 14; }
+
+static int fly_list(Game *g, int *out)
+{
+    int n = 0, h;
+    for (h = 1; h <= 20; h++) if (flag_get(g, (unsigned)fly_flag(h))) out[n++] = h;
+    return n;
+}
+
+static void heal_name(Game *g, int heal, uint8_t *out)
+{
+    const Rom *r = g->world->rom;
+    uint32_t t = symo(g, "sHealLocations"), names = symo(g, "sMapNames");
+    out[0] = 0xFF;
+    if (t && names) {
+        uint32_t e = t + (uint32_t)(heal - 1) * 8;
+        Map m;
+        if (!map_load(g->world, (int8_t)r->data[e], (int8_t)r->data[e + 1], &m)) {
+            unsigned sec = m.header_off + 0x14 < r->size ? r->data[m.header_off + 0x14] : 0;
+            map_free(&m);
+            if (sec >= 0x58) {
+                uint32_t p = rom_u32(r, names + (sec - 0x58) * 4);
+                if ((p >> 24) == 8) { int k; p &= 0xFFFFFF; for (k = 0; k < 20 && r->data[p + (uint32_t)k] != 0xFF; k++) out[k] = r->data[p + (uint32_t)k]; out[k] = 0xFF; }
+            }
+        }
+    }
+}
+
+int field_update_ui(Game *g)
+{
+    Ui *u = &g->ui;
+    int list[24], n = fly_list(g, list);
+    if (u->mode != UI_FLY) return 0;
+    if (!n) { close_ui(g); return 0; }
+    if (g->pressed & BTN_UP) { u->cursor = (u->cursor + n - 1) % n; game_play_se(g, 5); }
+    if (g->pressed & BTN_DOWN) { u->cursor = (u->cursor + 1) % n; game_play_se(g, 5); }
+    if (g->pressed & BTN_B) { close_ui(g); game_play_se(g, 5); return 0; }
+    if (g->pressed & BTN_A) {
+        int h = list[u->cursor];
+        close_ui(g);
+        g->save.avatar = 0;
+        warp_heal(g, h, 0);
+        return 0;
+    }
+    return 1;
+}
+
+void field_render_ui(Game *g, uint32_t *fb)
+{
+    Ui *u = &g->ui;
+    int list[24], n = fly_list(g, list), i, top;
+    ui_fill(fb, 0xFF70A060u);
+    ui_box(fb, 4, 4, SCREEN_W - 8, 22);
+    ui_text_s(g, fb, 14, 8, DE(g, "Wohin fliegen?", "Fly to where?"), UI_FG, UI_SH);
+    ui_box(fb, 4, 30, SCREEN_W - 8, 126);
+    top = u->cursor > 6 ? u->cursor - 6 : 0;
+    for (i = 0; i < 7 && top + i < n; i++) {
+        uint8_t nm[24];
+        heal_name(g, list[top + i], nm);
+        ui_text(g, fb, 26, 36 + i * 16, nm, UI_FG, UI_SH);
+        if (top + i == u->cursor) ui_cursor(fb, 14, 41 + i * 16);
+    }
+}
+
+/* Rock Smash: FR rolls the area's rock encounter rate (x16 out of 2880), then one of five slots. */
+int field_rock_smash_encounter(Game *g)
+{
+    const Rom *r = g->world->rom;
+    uint32_t t = symo(g, "gWildMonHeaders"), o, info = 0, mons;
+    static const int prob[5] = { 60, 30, 5, 4, 1 };
+    int roll, k, acc, mn, mx;
+    for (o = t; t && o + 20 <= r->size && r->data[o] != 0xFF; o += 20)
+        if (r->data[o] == g->map.group && r->data[o + 1] == g->map.num) { uint32_t p = rom_u32(r, o + 12); if ((p >> 24) == 8) info = p & 0xFFFFFF; break; }
+    if (!info || rand() % 2880 >= r->data[info] * 16) return 0;
+    mons = rom_u32(r, info + 4);
+    if ((mons >> 24) != 8) return 0;
+    mons &= 0xFFFFFF;
+    roll = rand() % 100;
+    for (k = 0, acc = 0; k < 4; k++) { acc += prob[k]; if (roll < acc) break; }
+    mn = r->data[mons + k * 4]; mx = r->data[mons + k * 4 + 1];
+    if (mx < mn) { int x = mn; mn = mx; mx = x; }
+    if (g->repel_steps > 0 && g->save.nparty && mn + (mx - mn) < g->save.party[0].level) return 0;
+    battle_start_wild(g, (unsigned)(r->data[mons + k * 4 + 2] | r->data[mons + k * 4 + 3] << 8), mn + rand() % (mx - mn + 1));
+    return 1;
+}

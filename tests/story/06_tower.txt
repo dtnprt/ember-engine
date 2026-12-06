@@ -1,0 +1,52 @@
+# Game Corner poster -> Rocket Hideout (spin tiles, lift key, elevator) -> Giovanni -> Silph Scope
+# -> Pokemon Tower (ghost MAROWAK) -> Mr. Fuji -> Poke Flute; Tea from the Celadon Mansion
+cheat autoheal on
+cheat level 44
+wild run
+goto MAP_CELADON_CITY_CONDOMINIUMS_1F
+talk 4
+expect flag FLAG_GOT_TEA
+goto MAP_CELADON_CITY_GAME_CORNER
+# the grunt guarding the poster, then the poster switch
+talk 11
+use 11 1
+wait 300
+goto MAP_ROCKET_HIDEOUT_B4F 3 3
+talk 4
+expect item ITEM_LIFT_KEY
+save build/story/06k.esav
+info
+goto MAP_ROCKET_HIDEOUT_ELEVATOR
+answer 2
+use 0 2
+goto MAP_ROCKET_HIDEOUT_B4F
+info
+# the two grunts at the barrier (it opens when both are beaten), Giovanni, the SILPH SCOPE he leaves behind
+talk 5
+talk 6
+talk 1
+wait 1000
+info
+talk 2
+expect item ITEM_SILPH_SCOPE
+save build/story/06a.esav
+# back up with the elevator (B1F)
+goto MAP_ROCKET_HIDEOUT_ELEVATOR
+answer 0
+use 0 2
+# B1F: the grunt next to the elevator opens the barrier
+goto MAP_ROCKET_HIDEOUT_B1F
+talk 5
+# Pokemon Tower: the ghost MAROWAK blocks 6F; with the SILPH SCOPE it can be fought
+goto MAP_POKEMON_TOWER_7F
+talk 2
+talk 3
+talk 4
+talk 1
+wait 2000
+expect flag FLAG_RESCUED_MR_FUJI
+expect map MAP_LAVENDER_TOWN_VOLUNTEER_POKEMON_HOUSE
+talk 1
+wait 1000
+expect flag FLAG_GOT_POKE_FLUTE
+save build/story/06.esav

@@ -1,0 +1,34 @@
+# Nugget Bridge (rival) -> Bill -> S.S. Ticket -> Route 5/6 -> Vermilion -> S.S. Anne (HM01) -> Lt. Surge
+cheat autoheal on
+cheat give SPECIES_POLIWHIRL 26
+cheat level 28
+wild run
+goto MAP_ROUTE25_SEA_COTTAGE
+# Bill as CLEFAIRY: talk, he enters the teleporter; run the cell separator; talk to Bill
+answer yes
+talk 2
+wait 600
+use 4 5
+wait 1500
+info
+talk 1
+wait 1500
+expect flag FLAG_GOT_SS_TICKET
+save build/story/04a.esav
+load build/story/04a.esav
+cheat autoheal on
+wild run
+goto MAP_SSANNE_CAPTAINS_OFFICE
+talk 1
+wait 1500
+expect flag FLAG_GOT_HM01
+save build/story/04b.esav
+# BISASAM learns CUT instead of GROWL (teaching UI is covered elsewhere)
+cheat move 0 1 MOVE_CUT
+goto MAP_VERMILION_CITY_GYM
+trashcans
+talk 1
+wait 2000
+expect flag FLAG_BADGE03_GET
+shot surge
+save build/story/04.esav

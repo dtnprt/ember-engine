@@ -1,0 +1,24 @@
+# Route 3 -> Mt. Moon (Rockets, Miguel, fossil) -> Route 4 -> Cerulean -> Misty
+goto MAP_PEWTER_CITY_POKEMON_CENTER_1F
+heal
+cheat level 20
+cheat autoheal on
+wild run
+goto MAP_MT_MOON_B2F
+talk 3
+answer yes
+talk 1
+expect flag FLAG_GOT_FOSSIL_FROM_MT_MOON
+save build/story/03a.esav
+info
+goto MAP_CERULEAN_CITY_POKEMON_CENTER_1F
+heal
+info
+goto MAP_CERULEAN_CITY_GYM
+# Misty
+talk 3
+wait 2000
+expect flag FLAG_BADGE02_GET
+info
+shot misty
+save build/story/03.esav

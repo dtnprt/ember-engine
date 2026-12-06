@@ -1,11 +1,11 @@
 #!/bin/sh
 # Build the US(Rev0) -> target symbol map. Needs data/firered_us_rev0.sym
-# (see tools/extract_syms.py) and the ROMs in ../roms.
+# (see tools/extract_syms.py) and the US ROM (REF_ROM, default ../private/roms).
 # usage: build_map.sh <target.gba> <out.map>
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$HERE/..
-REF="$ROOT/../roms/Pokemon - FireRed Version (USA).gba"
+REF="${REF_ROM:-$ROOT/../private/roms/Pokemon - FireRed Version (USA).gba}"
 TMP=$(mktemp -d)
 python3 -I "$HERE/match_funcs.py" "$REF" "$1" "$ROOT/data/firered_us_rev0.sym" "$TMP/m.txt"
 python3 -I "$HERE/match_data.py"  "$REF" "$1" "$ROOT/data/firered_us_rev0.sym" "$TMP/m.txt" "$TMP/d.txt"

@@ -1,4 +1,3 @@
-"ptr",
 "HealPlayerParty",
 "SetCableClubWarp",
 "DoCableClubWarp",

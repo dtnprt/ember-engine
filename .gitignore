@@ -2,3 +2,17 @@ build/
 out/
 *.o
 *.wav
+build-switch/
+mods/*/generated/
+mods/*/*.ips
+# local, never public: screenshots, ROM-derived dumps, configs, saves
+tmp/
+textures_dump/
+textures/
+*.png
+!switch/*.png
+!assets/*.png
+*.esav
+*.sav
+*.gba
+*.cfg

@@ -1,53 +1,90 @@
 CC      ?= gcc
 CFLAGS  ?= -O2 -Wall -Wextra -std=c99
 LDLIBS  ?= -lm
-SRC      = src/rom.c src/sha1.c src/gen3text.c src/symmap.c src/lz77.c src/png.c src/maprender.c src/mp2k.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c
+SRC      = src/rom.c src/sha1.c src/gen3text.c src/symmap.c src/lz77.c src/png.c src/maprender.c src/mp2k.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/gfx.c src/mod.c
+LUA_SRC  = $(wildcard third_party/lua/*.c)
+LUALIB   = build/liblua.a
+# your own ROM dumps (not part of this repository)
+ROMS    ?= ../private/roms
+ROM_DE  ?= $(ROMS)/Pokemon Feuerrote (G).gba
+ROM_US  ?= $(ROMS)/Pokemon - FireRed Version (USA).gba
 
-all: build/romid build/dumpnames build/dumpmons build/mapimg build/mapcheck build/songrender build/songplay build/viewer
+all: build/romid build/dumpnames build/dumpmons build/mapimg build/mapcheck build/songrender build/songplay build/ember
 
-build/romid: tools/romid.c $(SRC) src/rom.h src/sha1.h
+build/romid: tools/romid.c $(SRC) $(LUALIB) src/rom.h src/sha1.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/romid.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/romid.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/dumpnames: tools/dumpnames.c $(SRC) src/rom.h src/gen3text.h src/charmap.inc
+build/dumpnames: tools/dumpnames.c $(SRC) $(LUALIB) src/rom.h src/gen3text.h src/charmap.inc
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/dumpnames.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/dumpnames.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/dumpmons: tools/dumpmons.c $(SRC) src/*.h src/charmap.inc
+build/dumpmons: tools/dumpmons.c $(SRC) $(LUALIB) src/*.h src/charmap.inc
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/dumpmons.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/dumpmons.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/mapimg: tools/mapimg.c $(SRC) src/*.h
+build/mapimg: tools/mapimg.c $(SRC) $(LUALIB) src/*.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/mapimg.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/mapimg.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/mapcheck: tools/mapcheck.c $(SRC) src/*.h
+build/mapcheck: tools/mapcheck.c $(SRC) $(LUALIB) src/*.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/mapcheck.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/mapcheck.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/songrender: tools/songrender.c $(SRC) src/*.h src/noise_table.inc
+build/songrender: tools/songrender.c $(SRC) $(LUALIB) src/*.h src/noise_table.inc
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/songrender.c $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tools/songrender.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/songplay: tools/songplay.c $(SRC) src/*.h src/noise_table.inc
+build/songplay: tools/songplay.c $(SRC) $(LUALIB) src/*.h src/noise_table.inc
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/songplay.c $(SRC) $(LDLIBS) `sdl2-config --cflags --libs`
+	$(CC) $(CFLAGS) -o $@ tools/songplay.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
 
-build/viewer: tools/viewer.c $(SRC) src/*.h src/noise_table.inc
+build/viewer: tools/viewer.c $(SRC) $(LUALIB) src/*.h src/noise_table.inc
 	@mkdir -p build
-	$(CC) $(CFLAGS) -o $@ tools/viewer.c $(SRC) $(LDLIBS) `sdl2-config --cflags --libs`
+	$(CC) $(CFLAGS) -o $@ tools/viewer.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
+
+build/ember: src/main.c $(SRC) src/*.h src/*.inc $(LUALIB)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ src/main.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
 
 test: build/romid
-	./build/romid ../roms/*.gba
+	./build/romid "$(ROMS)"/*.gba
 
-asan: tools/worldtest.c $(SRC) src/*.h
+asan: tools/worldtest.c $(SRC) src/*.h $(LUALIB)
 	@mkdir -p build
-	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/worldtest_asan tools/worldtest.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c
-	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/battletest_asan tools/battletest.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/gen3text.c -lm
-	ASAN_OPTIONS=detect_leaks=0 ./build/battletest_asan ../roms/"Pokemon Feuerrote (G).gba" data/firered_de_rev0.map 200
-	./build/worldtest_asan ../roms/"Pokemon Feuerrote (G).gba" data/firered_de_rev0.map 400
-	./build/worldtest_asan ../roms/"Pokemon - FireRed Version (USA).gba" data/firered_de_rev0.map 400
+	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/worldtest_asan tools/worldtest.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c $(LUALIB) -lm
+	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/battletest_asan tools/battletest.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c $(LUALIB) -lm
+	ASAN_OPTIONS=detect_leaks=0 ./build/battletest_asan "$(ROM_DE)" data/firered_de_rev0.map 200
+	./build/worldtest_asan "$(ROM_DE)" data/firered_de_rev0.map 400
+	./build/worldtest_asan "$(ROM_US)" data/firered_de_rev0.map 400
+
+# Story bot: plays the whole game headless from tests/story/*.txt (new game -> credits)
+CORE_SRC = src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/mod.c
+build/storybot: tools/storybot.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+	@mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/storybot.c $(CORE_SRC) src/png.c $(LUALIB) -lm
+
+story: build/storybot
+	tests/story/run_all.sh "$(ROM_DE)"
+
+story-asan: $(LUALIB)
+	@mkdir -p build
+	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/storybot tools/storybot.c $(CORE_SRC) src/png.c $(LUALIB) -lm
+	ASAN_OPTIONS=detect_leaks=0 tests/story/run_all.sh "$(ROM_DE)"
+	rm -f build/storybot
+
+# Nintendo Switch .nro, built in the devkitPro container (podman or docker)
+DEVKIT_IMAGE ?= docker.io/devkitpro/devkita64:latest
+CONTAINER    ?= podman
+switch:
+	$(CONTAINER) run --rm -v $(CURDIR):/work:Z -w /work $(DEVKIT_IMAGE) make -f Makefile.switch
 
 clean:
-	rm -rf build
-.PHONY: all test asan clean
+	rm -rf build build-switch
+.PHONY: all test asan clean switch story story-asan
+
+# Lua 5.4 (third_party/lua, MIT licence) as a static library
+$(LUALIB): $(LUA_SRC) third_party/lua/*.h
+	@mkdir -p build/lua
+	cd build/lua && $(CC) -O2 -std=gnu99 -w -c $(addprefix ../../,$(LUA_SRC))
+	ar rcs $@ build/lua/*.o

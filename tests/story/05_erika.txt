@@ -1,0 +1,11 @@
+# Route 9 (cut tree) -> Rock Tunnel -> Lavender -> Route 8 / underground -> Celadon -> Erika
+cheat autoheal on
+cheat level 42
+wild run
+goto MAP_LAVENDER_TOWN
+goto MAP_CELADON_CITY_GYM
+# Erika
+talk 7
+wait 2000
+expect flag FLAG_BADGE04_GET
+save build/story/05.esav

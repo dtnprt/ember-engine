@@ -1,4 +1,5 @@
 #include "text.h"
+#include "gfx.h"
 #include <string.h>
 
 static uint32_t ptr_off(const Rom *r, uint32_t p)
@@ -65,14 +66,14 @@ static void blit_tile(const TextRes *t, uint32_t *fb, int tile, int tx, int ty, 
         for (x = 0; x < 8; x++) {
             uint8_t c = t->frame_pix[tile][(vflip ? 7 - y : y) * 8 + x];
             int dx = tx * 8 + x, dy = ty * 8 + y;
-            if (c && dx < 240 && dy < 160) fb[dy * 240 + dx] = t->pal[c];
+            if (c && dx < 240 && dy < 160) fb[dy * fb_stride + dx] = t->pal[c];
         }
 }
 
 void text_draw_dialogue(const TextRes *t, uint32_t *fb, const uint8_t *surf, int arrow)
 {
     int x, y;
-    for (y = 14 * 8; y < 160; y++) for (x = 0; x < 240; x++) fb[y * 240 + x] = t->pal[1];   /* white */
+    for (y = 14 * 8; y < 160; y++) for (x = 0; x < 240; x++) fb[y * fb_stride + x] = t->pal[1];   /* white */
     {   /* frame tiles, see WindowFunc_DrawDialogueFrame: left=2 top=15 width=26 */
         int left = 2, top = 15, w = 26, i;
         static const struct { int dy, tile[4]; int flip; } rows[6] = {
@@ -90,11 +91,12 @@ void text_draw_dialogue(const TextRes *t, uint32_t *fb, const uint8_t *surf, int
     for (y = 0; y < MSG_H; y++)
         for (x = 0; x < MSG_W; x++) {
             uint8_t c = surf[y * MSG_W + x];
-            fb[(MSG_Y + y) * 240 + MSG_X + x] = t->pal[c ? c : 1];
+            fb[(MSG_Y + y) * fb_stride + MSG_X + x] = t->pal[c ? c : 1];
+            if (c > 1) gfx_mark_text(&fb[(MSG_Y + y) * fb_stride + MSG_X + x]);
         }
     if (arrow) {                                             /* "press A" triangle */
         int i, j;
-        for (i = 0; i < 4; i++) for (j = 0; j < 7 - 2 * i; j++) fb[(MSG_Y + 24 + i + (arrow & 1)) * 240 + MSG_X + 196 + i + j] = t->pal[2];
+        for (i = 0; i < 4; i++) for (j = 0; j < 7 - 2 * i; j++) fb[(MSG_Y + 24 + i + (arrow & 1)) * fb_stride + MSG_X + 196 + i + j] = t->pal[2];
     }
 }
 
@@ -115,6 +117,12 @@ int gen3_encode(const char *s, uint8_t *out, int max)
         else if (c == '/') out[n++] = 0xBA;
         else if (c == ':') out[n++] = 0xF0;
         else if (c == '\'') out[n++] = 0xB4;
+        else if (c == '(') out[n++] = 0x5C;
+        else if (c == ')') out[n++] = 0x5D;
+        else if (c == '&') out[n++] = 0x2D;
+        else if (c == '+') out[n++] = 0x2E;
+        else if (c == '=') out[n++] = 0x35;
+        else if (c == '%') out[n++] = 0x5B;
         else if (c == '\n') out[n++] = 0xFE;
         else if (c == 0xC3 && s[1]) {
             unsigned char d = (unsigned char)*++s;

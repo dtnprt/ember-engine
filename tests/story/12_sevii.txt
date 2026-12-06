@@ -1,0 +1,64 @@
+# Post-game 1: Bill takes the player to ONE ISLAND (Celio, TRI-PASS), back home Oak upgrades to the National Dex
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_CINNABAR_ISLAND_POKEMON_CENTER_1F
+answer yes
+talk 7
+wait 3000
+expect item ITEM_TRI_PASS
+save build/story/12a.esav
+# Seagallop ferry (before the RAINBOW PASS) from One Island: Two Island / Three Island / cancel
+goto MAP_ONE_ISLAND_HARBOR
+answer 0
+talk 2
+wait 2000
+expect map MAP_TWO_ISLAND_HARBOR
+# Lostelle's daddy asks for help; a biker mentions Three Island
+goto MAP_TWO_ISLAND_JOYFUL_GAME_CORNER
+wait 2000
+expect var VAR_MAP_SCENE_THREE_ISLAND 2
+save build/story/12b.esav
+# from Two Island: One Island / Three Island / cancel
+goto MAP_TWO_ISLAND_HARBOR
+answer 1
+talk 2
+wait 2000
+expect map MAP_THREE_ISLAND_HARBOR
+# Three Island: the biker gang (intro trigger, three goons, then their boss Paxton)
+goto MAP_THREE_ISLAND 9 27
+wait 1500
+walk 9 26
+wait 3000
+expect var VAR_MAP_SCENE_THREE_ISLAND 4
+save build/story/12c.esav
+# Lostelle in the Berry Forest (over the Bond Bridge)
+goto MAP_THREE_ISLAND_BERRY_FOREST
+talk 1
+wait 2000
+expect flag FLAG_RESCUED_LOSTELLE
+# back in the game corner: hand over Bill's METEORITE
+talk 1
+wait 1500
+expect noitem ITEM_METEORITE
+expect var VAR_MAP_SCENE_ONE_ISLAND_POKEMON_CENTER_1F 2
+save build/story/12d.esav
+# One Island: Bill is done, both sail back to Cinnabar
+goto MAP_TWO_ISLAND_HARBOR
+answer 0
+talk 2
+wait 2000
+trigger MAP_ONE_ISLAND_POKEMON_CENTER_1F 12 8
+wait 4000
+expect var VAR_MAP_SCENE_ONE_ISLAND_POKEMON_CENTER_1F 3
+expect map MAP_CINNABAR_ISLAND
+wait 3000
+save build/story/12e.esav
+# National Dex: Oak checks the Pokédex (60 caught + been to One Island). His check in front of the
+# player's house already ran right after the credits, so ask him in the lab (the catching is not tested)
+cheat dex 60
+goto MAP_PALLET_TOWN_PROFESSOR_OAKS_LAB
+talk 4
+wait 6000
+expect flag FLAG_SYS_NATIONAL_DEX
+save build/story/12.esav

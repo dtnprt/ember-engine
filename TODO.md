@@ -1,0 +1,98 @@
+# TODO
+
+Order: 1. finish the game logic → 2. test every story section → 3. ports (Miyoo/Onion, Switch).
+
+## 1. Open game-logic items
+- [x] Naming screen (player, rival, nicknames)
+- [x] PC: Pokémon storage (boxes: deposit, withdraw, move, release), item storage, Bill's PC / Prof. Oak's PC
+- [x] Door animations (opendoor/closedoor, walking through doors)
+- [x] HMs in the field: Cut, Surf, Strength (boulders), Rock Smash, Flash (dark caves), Waterfall, Fly, Dig/Teleport,
+      Softboiled/Milk Drink, Sweet Scent (via the party menu); elevation, currents, spin/ice tiles
+  - [x] Sevii special cases found by the story tests: Icefall Cave thin/cracked ice (STEP_CB_ICE), sliding down
+        waterfalls, CUT on the Dotted Hole braille door, Seagallop page 2, Victory Road boulder switches/holes
+- [x] Fishing rods, bicycle, item use from the bag in the field (Repel, Escape Rope, …)
+- [x] Double battles (trainer pairs, twins)
+- [x] Teaching TMs/HMs, move tutors, move deleter
+- [x] Day care, trades with NPCs, Game Corner (coins), Safari Zone
+- [ ] Remaining unimplemented script commands and specials (POKE_DEBUG lists them)
+- [ ] **Boot and intro as in the original**: copyright screen, Game Freak logo, intro movie (Gengar vs. Nidorino),
+      title screen (Charizard/Venusaur, flames/leaves, music), main menu; Prof. Oak's speech (Nidoran, the world
+      of Pokémon, gender with the player sprite, name with suggestions, rival name), shrinking into the world.
+      Currently "New game" goes straight to the gender question on black.
+- [x] Battle engine rewrite: 4 battlers, all 214 move effects, abilities, held items, weather, trainer AI by AI flags,
+      trainer items, Safari/ghost/old-man battles, EVs, Exp. Share/Lucky Egg/traded bonus, Pickup, Pay Day
+
+## 2. Story tests (headless + screenshots)
+- [x] Intro to the rival battle in the lab, save/load
+- [x] Route 1 → Viridian → Oak's Parcel → Pokédex
+- [x] Viridian Forest → Pewter (Brock) … all 8 gyms, Team Rocket, Silph, Pokémon Tower
+- [x] Victory Road, Elite Four, Champion, credits
+      `make story` plays tests/story/01–15 from a new game through the post-game with tools/storybot.c (≈29 s,
+      3.4 h game time); `make story-asan` runs it under ASan. Shortcuts the tests take on purpose: level/move
+      cheats + autoheal (battle luck is not what is tested), HMs set directly into the party (teaching via the
+      party menu is tested elsewhere), `cheat warp` out of the Pokémon Mansion (stands in for an Escape Rope).
+- [x] Post-game: Sevii Islands, National Dex (sections 12–15): Bill's trip to One Island, Lostelle, Oak's
+      National Dex (`cheat dex 60` stands in for the catching), RUBY (Mt. Ember, Ruby Path boulders), Lorelei in
+      Icefall Cave, SAPPHIRE (Dotted Hole, Rocket Warehouse), Celio links the network
+- [ ] Storybot: Seafoam currents as one-way slides (planner avoids them for now)
+
+## 3. Ports (only once 1+2 are done)
+- [ ] Miyoo Mini Plus with **Onion OS** (ARM32, SDL2 / framebuffer)
+- [ ] Switch: test the .nro on hardware, check button mapping
+
+## Mods (later)
+- [x] **ROM hacks on FireRed (USA) Rev 0 (binary patches)**: recognised by code-block checksums
+  (data/firered_us_rev0.refs, from tools/gen_refs.py: offsets/CRCs only); tables a hack moved are followed via the
+  code's pointers. Tested: Ultra Violet 1.22 (IPS) starts, its new maps/NPCs load. Its few code tweaks are not run.
+- [ ] **Decomp-based hacks** (e.g. FireRed Legacy, .bps of a full rebuild): every address moves -> needs a symbol
+  map per hack (build from source for its .map, or match with tools/match_*.py); their C code changes must be
+  reimplemented (see Lua).
+- [x] **Lua 5.4 mods** (`--mod DIR`, mods/README.md): ROM access, symbols, free-space alloc, event scripts as Lua
+  coroutines running the game's own script commands, map/event lib, text encoder, constants from pret.
+- [ ] Data API: wild encounters, learnsets, evolutions, base stats, trades, marts, trainers; new maps from Lua.
+- [ ] Mod "leafgreen": LeafGreen gameplay on a FireRed ROM (wild tables, trades, prizes, Deoxys form).
+- [ ] Script export: ROM scripts -> readable Lua (`--export-lua DIR`), local only.
+- [ ] Ultra Violet as a Lua mod (converter from the user's IPS + US ROM, German texts), playable on the German ROM.
+- [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
+- [ ] **Mod support**: own scripts and graphics loaded from a mod folder next to the ROM, without touching the ROM
+  - [ ] Scripts: replace or add event scripts / map scripts / texts (own script format or the ROM script bytecode
+        from a file), new NPCs, items, trainers
+  - [ ] Graphics: replace tiles, sprites, Pokémon pictures, UI (builds on the texture-pack loader of the graphics options)
+  - [ ] Maps and data: own maps, encounter tables, Pokémon stats/learnsets
+  - [ ] Load order and conflicts between several mods, an on/off list in the options menu
+
+## Optional features (wishes from the community, all switchable in an options menu, default = original)
+Collected from rom-hack / QoL threads (see sources in the chat). Engine-side, so cheap for us:
+- [ ] **Fast forward** (hold / toggle, e.g. 2×–8×; the logic is decoupled from rendering) and instant text speed
+- [ ] **Running indoors**, auto-run toggle
+- [ ] **Reusable TMs** (keep the TM after use)
+- [ ] **Physical/special split** (by move instead of by type) – optional, changes the balance
+- [ ] **Modern Exp. Share** (whole party gets EXP), optional level caps
+- [ ] **HMs without party slot** (field moves via key items / any compatible mon), deletable HMs
+- [ ] **Portable PC** and heal-anywhere option for casual play
+- [ ] More / expanded PC boxes, box search
+- [ ] Gen-8+ ability behaviour toggles (Synchronize, Sturdy, Sitrus), Fairy type (big change, later)
+- [ ] Save states (snapshot of `Game` – trivial with our design), quick save on the Miyoo sleep button
+- [ ] Achievements (own system, RetroAchievements does not apply to a native engine)
+- [ ] DexNav / encounter overview per route, nature/IV display in the summary
+
+## Graphics options (done, 2026-12-06)
+All in own C code (src/gfx.c, src/png.c inflate/PNG reader), default = original look except scaling=smooth.
+Start menu OPTIONEN / F2 / `--opt key=value`, saved in ember.cfg next to the save.
+- [x] View: gba, 4:3, 16:9, 480x270, 640x360 (Switch 2x), auto. UI stays 240x160 and is anchored; battles/menus get clean margins.
+- [x] Scaling fill/integer/smooth (sharp bilinear); filters Scale2x/3x/4x, scanlines, LCD; GBA colour correction.
+- [x] Smoothed text (EPX on text pixels only; it is not a new font).
+- [x] Day/night (system clock, outdoors), soft Flash light, map weather (fog, shade; rain/snow/ash/sand if a map sets them), eased fades.
+- [x] Texture packs: textures/<w>x<h>_<hash>.png replace tiles/sprites at any multiple; dump to textures_dump/.
+- [ ] NPCs of neighbouring maps are not drawn (more visible in the large views).
+- [ ] Cutscenes that assume the 240x160 camera (NPCs walking in from off-screen).
+- [ ] Weather changes from scripts (setweather is ignored); smooth (sub-frame) scrolling.
+
+## Later: modern graphics
+Approach still open. Because the game logic is completely separate from rendering (`game_render`/`battle_render`),
+we can build our own renderer: e.g. higher resolution, 16:9 view, smooth scrolling, lighting/shaders,
+HD sprites/tilesets, our own UI. The GBA renderer stays as the reference/fallback.
+- Idea (user): a **complete 3D version**, e.g. with models from https://github.com/Pokemon-3D-api/assets.
+  Licensing must be checked first: if the models come from official games, they are not bundled and are only
+  loaded at runtime from the user's local copy (like the ROM). Needs: 3D overworld from the map/tile data
+  (height from elevation/behaviour), camera, mon models in battles, animations.

@@ -28,6 +28,7 @@ typedef struct {
     char              sha1[41];
     const RomProfile *profile;     /* NULL if unknown */
     int               exact;       /* sha1 matches the profile's sha1 */
+    int               hack;        /* unknown ROM recognised as a hack of the profile's ROM */
 } Rom;
 
 /* 0 on success, -1 on error (message in *err). */

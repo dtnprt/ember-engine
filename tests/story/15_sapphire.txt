@@ -1,0 +1,53 @@
+# Post-game 4: Seagallop with the RAINBOW PASS to Six Island -> Ruin Valley: CUT on the braille door opens
+# the Dotted Hole -> SAPPHIRE is stolen (password YES NAH CHANSEY) -> Five Island Rocket Warehouse ->
+# Gideon gives the SAPPHIRE back -> Celio links the network (RS trading)
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_FOUR_ISLAND_HARBOR
+# page 1 lists Vermilion/One/Two/Three + OTHER; page 2: Five/Six/Seven
+answer 4 1
+talk 2
+wait 2000
+expect map MAP_SIX_ISLAND_HARBOR
+goto MAP_SIX_ISLAND_RUIN_VALLEY 24 25
+step up 1
+usemove 0 MOVE_CUT
+expect flag FLAG_USED_CUT_ON_RUIN_VALLEY_BRAILLE
+save build/story/15a.esav
+# the Dotted Hole: every floor has one ladder further down (braille hints), the rest lead back up
+goto MAP_SIX_ISLAND_DOTTED_HOLE_SAPPHIRE_ROOM
+talk 1
+wait 3000
+expect flag FLAG_LEARNED_YES_NAH_CHANSEY
+save build/story/15b.esav
+# Seagallop from Six Island, page 2 there: Four, Five, Seven
+goto MAP_SIX_ISLAND_HARBOR
+answer 4 1
+talk 2
+wait 2000
+expect map MAP_FIVE_ISLAND_HARBOR
+# the warehouse door in the meadow takes the password
+goto MAP_FIVE_ISLAND_MEADOW
+use 12 21
+wait 1000
+expect flag FLAG_UNLOCKED_ROCKET_WAREHOUSE
+goto MAP_FIVE_ISLAND_ROCKET_WAREHOUSE
+save build/story/15c.esav
+talk 6
+wait 3000
+expect flag FLAG_RECOVERED_SAPPHIRE
+expect item ITEM_SAPPHIRE
+save build/story/15d.esav
+# back to One Island by ferry: Celio puts the SAPPHIRE into the network machine
+goto MAP_FIVE_ISLAND_HARBOR
+answer 1
+talk 2
+wait 2000
+expect map MAP_ONE_ISLAND_HARBOR
+goto MAP_ONE_ISLAND_POKEMON_CENTER_1F
+talk 3
+wait 4000
+expect flag FLAG_SYS_CAN_LINK_WITH_RS
+expect noitem ITEM_SAPPHIRE
+save build/story/15.esav

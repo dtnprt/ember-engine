@@ -132,17 +132,19 @@ int map_load(const World *w, int group, int num, Map *m)
     if (ev != 0xFFFFFFFFu) {
         int no = r->data[ev], nw = r->data[ev + 1];
         uint32_t ot = ptr_at(r, ev + 4), wt = ptr_at(r, ev + 8);
-        for (i = 0; i < no && i < 64 && ot != 0xFFFFFFFFu; i++) {
+        for (i = 0; i < no && i < (int)(sizeof m->obj / sizeof m->obj[0]) && ot != 0xFFFFFFFFu; i++) {
             uint32_t o = ot + i * 24;
             ObjectEvent *e = &m->obj[m->nobj++];
             e->local_id = r->data[o]; e->gfx = r->data[o + 1];
             e->x = (int16_t)rd16(r, o + 4); e->y = (int16_t)rd16(r, o + 6);
             e->movement = r->data[o + 9]; e->script = rom_u32(r, o + 16); e->flag = rd16(r, o + 20);
+            e->elevation = r->data[o + 8]; e->range_x = r->data[o + 10] & 15; e->range_y = r->data[o + 10] >> 4;
+            e->trainer_type = r->data[o + 12]; e->trainer_range = r->data[o + 14]; e->reveal_flag = (uint16_t)rd16(r, o + 12);
         }
         {
             int nc = r->data[ev + 2];
             uint32_t ct = ptr_at(r, ev + 0xC);
-            for (i = 0; i < nc && i < 32 && ct != 0xFFFFFFFFu; i++) {
+            for (i = 0; i < nc && i < (int)(sizeof m->coord / sizeof m->coord[0]) && ct != 0xFFFFFFFFu; i++) {
                 uint32_t o = ct + i * 16;
                 m->coord[m->ncoord].x = (int16_t)rd16(r, o); m->coord[m->ncoord].y = (int16_t)rd16(r, o + 2);
                 m->coord[m->ncoord].var = (uint16_t)rd16(r, o + 6); m->coord[m->ncoord].value = (uint16_t)rd16(r, o + 8);
@@ -152,14 +154,14 @@ int map_load(const World *w, int group, int num, Map *m)
         {
             int nb = r->data[ev + 3];
             uint32_t bt = ptr_at(r, ev + 0x10);
-            for (i = 0; i < nb && i < 64 && bt != 0xFFFFFFFFu; i++) {
+            for (i = 0; i < nb && i < (int)(sizeof m->bg / sizeof m->bg[0]) && bt != 0xFFFFFFFFu; i++) {
                 uint32_t o = bt + i * 12;
                 BgEvent *e = &m->bg[m->nbg++];
                 e->x = (int16_t)rd16(r, o); e->y = (int16_t)rd16(r, o + 2);
                 e->elevation = r->data[o + 4]; e->kind = r->data[o + 5]; e->script = rom_u32(r, o + 8);
             }
         }
-        for (i = 0; i < nw && i < 32 && wt != 0xFFFFFFFFu; i++) {
+        for (i = 0; i < nw && i < (int)(sizeof m->warp / sizeof m->warp[0]) && wt != 0xFFFFFFFFu; i++) {
             uint32_t o = wt + i * 8;
             WarpEvent *e = &m->warp[m->nwarp++];
             e->x = (int16_t)rd16(r, o); e->y = (int16_t)rd16(r, o + 2);
