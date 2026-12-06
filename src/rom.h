@@ -1,0 +1,43 @@
+#ifndef ROM_H
+#define ROM_H
+#include <stddef.h>
+#include <stdint.h>
+
+#define ROM_SIZE_16M 0x1000000u
+
+typedef enum { LANG_EN, LANG_DE } RomLang;
+typedef enum { GAME_FIRERED, GAME_LEAFGREEN } RomGame;
+
+/* Known, verified ROM versions. A profile later carries the offset tables. */
+typedef struct {
+    const char *name;
+    char        code[5];   /* header game code, e.g. "BPRE" */
+    uint8_t     revision;
+    RomGame     game;
+    RomLang     lang;
+    const char *sha1;      /* NULL = not verified against a reference */
+} RomProfile;
+
+typedef struct {
+    uint8_t          *data;
+    size_t            size;
+    char              title[13];
+    char              code[5];
+    uint8_t           revision;
+    int               header_ok;   /* Nintendo logo + complement checksum */
+    char              sha1[41];
+    const RomProfile *profile;     /* NULL if unknown */
+    int               exact;       /* sha1 matches the profile's sha1 */
+} Rom;
+
+/* 0 on success, -1 on error (message in *err). */
+int  rom_load(Rom *rom, const char *path, const char **err);
+void rom_free(Rom *rom);
+
+const RomProfile *rom_profiles(size_t *count);
+
+static inline uint32_t rom_u32(const Rom *r, uint32_t off)
+{
+    return r->data[off] | r->data[off+1] << 8 | r->data[off+2] << 16 | (uint32_t)r->data[off+3] << 24;
+}
+#endif

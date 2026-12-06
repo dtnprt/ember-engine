@@ -1,0 +1,63 @@
+#ifndef WORLD_H
+#define WORLD_H
+#include "rom.h"
+#include "symmap.h"
+#include <stdint.h>
+
+#define NUM_TILES_PRIMARY     640
+#define NUM_TILES_TOTAL       1024
+#define NUM_METATILES_PRIMARY 640
+#define NUM_PALS_PRIMARY      7
+#define NUM_PALS_TOTAL        13
+
+enum { DIR_NONE, DIR_SOUTH, DIR_NORTH, DIR_WEST, DIR_EAST };     /* same numbering as MapConnection */
+enum { LAYER_NORMAL, LAYER_COVERED, LAYER_SPLIT };
+
+typedef struct {
+    uint8_t  *pix;                 /* 8bpp palette indices, 64 bytes per 8x8 tile */
+    unsigned  ntiles;
+    uint32_t  pal[16][16];         /* RGBA (R in the low byte), colour 0 = transparent flag handled by index */
+    uint32_t  meta_off, attr_off;  /* file offsets of metatile u16[8] / attribute u32 arrays */
+} Tileset;
+
+typedef struct { int dir, offset, group, num, w, h; uint16_t *grid; } Connection;
+typedef struct { uint8_t local_id, gfx, movement; int16_t x, y; uint32_t script; uint16_t flag; } ObjectEvent;
+typedef struct { int16_t x, y; uint8_t elevation, warp_id, num, group; } WarpEvent;
+
+typedef struct { int16_t x, y; uint8_t elevation, kind; uint32_t script; } BgEvent;
+
+typedef struct {
+    const Rom  *rom;
+    int         group, num;
+    int         w, h;
+    uint16_t   *grid;
+    uint16_t    border[16]; int bw, bh;
+    Tileset     pri, sec;
+    int         nconn;  Connection conn[8];
+    int         nobj;   ObjectEvent obj[64];
+    int         nwarp;  WarpEvent warp[32];
+    int         ncoord; struct { int16_t x, y; uint16_t var, value; uint32_t script; } coord[32];
+    int         nbg;    BgEvent bg[64];
+    uint16_t    music;
+    uint32_t    header_off;
+} Map;
+
+typedef struct {
+    const Rom    *rom;
+    const SymMap *sym;
+    uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
+} World;
+
+int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);
+int      map_load(const World *w, int group, int num, Map *m);
+void     map_free(Map *m);
+
+/* Raw map block (metatile | collision<<10 | elevation<<12) at map coordinates; follows
+ * connections for coordinates outside the map. Returns 0xFFFF if undefined. */
+uint16_t map_block(const Map *m, int x, int y);
+/* Metatile id to draw at (x,y): block lookup, falling back to the map border. */
+unsigned map_draw_id(const Map *m, int x, int y);
+uint32_t map_attr(const Map *m, unsigned metatile);
+/* Resolve a position outside the map into the connected map; returns the connection index or -1. */
+int      map_connection_at(const Map *m, int x, int y, int *nx, int *ny);
+#endif
