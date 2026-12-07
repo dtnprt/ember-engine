@@ -48,9 +48,14 @@ Goal: the same engine plays the German Rubin (AXVD Rev 0), Saphir (AXPD Rev 1) a
 Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version in data/.
 - [x] Symbol maps Rubin/Saphir: pret/pokeruby `ruby_de` / `sapphire_de_rev1` build byte-identical (exact maps)
 - [ ] Symbol map Smaragd (DE): pokeemerald (US) + US->DE matching like FireRed
-- [ ] M1 text: RS font (4bpp 8x16, fg 15 / shadow 14), dialogue frame and palette
-- [ ] M2 maps: RS metatile attributes (u16), fixed 2x2 border, behaviour ids per family (MB_* -> engine meaning)
+- [x] M1 text: RS font (4bpp 8x16, fg 15 / shadow 14), dialogue frame and palette
+- [x] M2 maps: RS metatile attributes (u16), fixed 2x2 border, behaviour ids per family (MB_* -> engine meaning)
+  (Hoenn-only behaviours 0x100|id still act as normal ground: bridges, rails, slopes, secret bases -> M6)
 - [ ] M3 scripts: per-family command table + specials + std scripts (gen from pokeruby / pokeemerald)
+  - [x] RS command table (tools/gen_scriptcmds.py, names normalised to FireRed's) and RS specials list
+  - [ ] RS specials (343, 72 shared with FireRed): worldtest hits 47 missing ones so far (battle tower, secret bases,
+        TV/Gabby&Ty, easy chat, weather per route, cable car, rotating gates, size records, ...)
+  - [ ] RS-only commands: dotimebasedevents, setmaplayoutindex, erasebox, decorations, braille, getpricereduction
 - [ ] M4 data: species/moves/items/trainers table names and layouts per family (gBaseStats etc.)
 - [ ] M5 new game: Birch intro, truck, Littleroot; title screen; main menu
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...

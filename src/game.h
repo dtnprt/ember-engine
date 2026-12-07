@@ -266,6 +266,7 @@ void script_run(Game *g);
 unsigned var_value(Game *g, unsigned id);
 void var_set(Game *g, unsigned id, unsigned v);
 int  script_cmd_find(const char *name, const char **sizes);
+void script_set_family(int fam);                               /* command table of FAM_FRLG / FAM_RS */
 const char *script_cmd_name(int op, const char **sizes);       /* NULL past the table */
 const char *script_special_name(unsigned id);
 int  script_special_find(const char *name);

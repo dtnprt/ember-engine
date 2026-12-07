@@ -5,16 +5,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const struct { const char *name, *sizes; } cmd_info[] = {
+typedef struct { const char *name, *sizes; } CmdInfo;
+static const CmdInfo cmds_frlg[] = {
 #include "scriptcmds.inc"
 };
-#define NCMDS ((int)(sizeof cmd_info / sizeof cmd_info[0]))
+static const CmdInfo cmds_rs[] = {                         /* Ruby/Sapphire: names normalised to FireRed's */
+#include "scriptcmds_rs.inc"
+};
+static const CmdInfo *cmd_info = cmds_frlg;                /* the table of the running game's family */
+static int ncmds = (int)(sizeof cmds_frlg / sizeof cmds_frlg[0]);
+static int fam_inited = -1;
+#define NCMDS ncmds
 #define AT(op) (strstr(cmd_info[op].name, "at") && cmd_info[op].name[strlen(cmd_info[op].name) - 1] == 't' && cmd_info[op].name[strlen(cmd_info[op].name) - 2] == 'a')
 
-static const char *const special_names[] = {
+static const char *const specials_frlg[] = {
 #include "specials.inc"
 };
-#define NSPECIALS ((unsigned)(sizeof special_names / sizeof *special_names))
+static const char *const specials_rs[] = {
+#include "specials_rs.inc"
+};
+static const char *const *special_names = specials_frlg;
+static unsigned nspecials = (unsigned)(sizeof specials_frlg / sizeof *specials_frlg);
+#define NSPECIALS nspecials
 
 /* waits */
 enum { W_NONE, W_MSG, W_BUTTON, W_DELAY, W_MOVE, W_YESNO, W_BATTLE, W_TRAINER_INTRO, W_UI, W_FADE, W_FANFARE, W_DOOR };
@@ -91,6 +103,7 @@ static const struct { const char *name; int h; } handlers[] = {
 static void init_handlers(void)
 {
     int i, k;
+    memset(opc, 0, sizeof opc);
     for (i = 0; i < NCMDS && i < 256; i++)
         for (k = 0; k < (int)(sizeof handlers / sizeof *handlers); k++)
             if (!strcmp(cmd_info[i].name, handlers[k].name)) opc[i] = (uint8_t)handlers[k].h;
@@ -191,9 +204,25 @@ static uint32_t std_script(Game *g, unsigned n)
     return rom_u32(g->world->rom, tbl + n * 4);
 }
 
+/* pick the command table of the game's family (FireRed/LeafGreen or Ruby/Sapphire) */
+void script_set_family(int fam)
+{
+    if (fam == fam_inited) return;
+    if (fam == FAM_RS) {
+        cmd_info = cmds_rs; ncmds = (int)(sizeof cmds_rs / sizeof cmds_rs[0]);
+        special_names = specials_rs; nspecials = (unsigned)(sizeof specials_rs / sizeof *specials_rs);
+    } else {
+        cmd_info = cmds_frlg; ncmds = (int)(sizeof cmds_frlg / sizeof cmds_frlg[0]);
+        special_names = specials_frlg; nspecials = (unsigned)(sizeof specials_frlg / sizeof *specials_frlg);
+    }
+    fam_inited = fam;
+    init_handlers();
+}
+
 void script_start(Game *g, uint32_t addr, int talk_obj)
 {
     Script *s = &g->script;
+    script_set_family(rom_family(g->world->rom));
     if (!inited) init_handlers();
     mod_script_reset();
     memset(s, 0, sizeof *s);
@@ -346,6 +375,7 @@ void script_run(Game *g)
     Script *s = &g->script;
     int guard = 0;
     R = g->world->rom;
+    script_set_family(rom_family(R));
     if (!inited) init_handlers();
     while (s->active && guard++ < 20000) {
         unsigned op, i;
@@ -526,7 +556,7 @@ void script_run(Game *g)
         case C_ADDMONEY: { uint32_t a = rw(s); rb(s); g->save.money += a; if (g->save.money > 999999) g->save.money = 999999; break; }
         case C_REMOVEMONEY: { uint32_t a = rw(s); rb(s); g->save.money = a > g->save.money ? 0 : g->save.money - a; break; }
         case C_CHECKMONEY: { uint32_t a = rw(s); rb(s); g->save.svars[0xD] = (uint16_t)(g->save.money >= a); break; }
-        case C_MONEYBOX: rb(s); rb(s); rb(s); g->money_box = 1; break;
+        case C_MONEYBOX: rb(s); rb(s); if (cmd_info[op].sizes[2]) rb(s); g->money_box = 1; break;   /* RS: x, y */
         case C_HIDEMONEYBOX: rb(s); rb(s); g->money_box = 0; break;
         case C_POKEMART: { uint32_t t = rom_target(rw(s)); if (t != 0xFFFFFFFFu) { game_msg_close(g); menu_open_shop(g, t); s->wait = W_UI; } break; }
         case C_MULTICHOICE: { int x = rb(s), y = rb(s), l = rb(s), nb = rb(s); menu_open_multichoice(g, x, y, (unsigned)l, 0, !nb); if (g->ui.mode) s->wait = W_UI; break; }

@@ -258,6 +258,7 @@ int mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err)
     if (!L) { *err = "Lua: out of memory"; return -1; }
     luaL_openlibs(L);
     lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_fn");
+    script_set_family(rom_family(rom));                    /* ember.cmd() etc. use the game's command table */
     lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_hooks");
     luaL_newlib(L, api);
     lua_pushstring(L, mod_dir); lua_setfield(L, -2, "dir");
