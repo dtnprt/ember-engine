@@ -1464,6 +1464,11 @@ int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
     lua_pushstring(L, "__native"); lua_pushcclosure(L, l_s_tag, 1); lua_setfield(L, env, "native");
     lua_pushcfunction(L, l_s_pointers); lua_setfield(L, env, "pointers");
     lua_pushcfunction(L, l_s_mapscripts); lua_setfield(L, env, "mapscripts");
+    if (!load_table(p, "scripts/constants.lua")) {           /* names: FLAG_*, VAR_*, ITEM_*, specials ... */
+        lua_pushnil(L);
+        while (lua_next(L, -2)) { lua_pushvalue(L, -2); lua_insert(L, -2); lua_rawset(L, env); }
+        lua_pop(L, 1);
+    }
     n = (int)lua_rawlen(L, 1);
     for (i = 1; i <= n; i++) {
         char rel[256];

@@ -157,7 +157,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] event scripts as Lua (scripts/): ember-pack decompiles every reachable script into one statement per
       command, texts/movements/marts as values, labels by name; the engine assembles them into its script memory
       (World.code) and maps refer to labels. FireRed story 15/15 from the pack, same frames; Rubin assembles clean
-- [ ] scripts: names instead of numbers (FLAG_*, VAR_*, ITEM_*, SPECIES_*, MSGBOX_*, specials, movement actions)
+- [x] scripts: names instead of numbers (FLAG_*, VAR_*, ITEM_*, SPECIES_*, MOVE_*, TRAINER_*, songs, MSGBOX_*,
+      specials, multichoice lists, movement actions); scripts/constants.lua defines them
+- [ ] scripts: names for goto_if conditions, warp maps, object local ids, map script types
 - [ ] Ember-Only scripts: free Lua (coroutines, mods/lib/script.lua style) next to the portable statements;
       mods in pack mode (mod.c still writes stubs into the ROM image)
 - [ ] named text codes ({PLAYER}, {PAUSE 30}, ...) instead of {XX} bytes

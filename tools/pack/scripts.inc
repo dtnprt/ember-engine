@@ -166,6 +166,12 @@ static int looks_like_script(uint32_t off)
     return 0;
 }
 
+static const char *const specials_frlg_n[] = {
+#include "../../src/specials.inc"
+};
+static const char *const specials_rs_n[] = {
+#include "../../src/specials_rs.inc"
+};
 static const char *const dsl_words[] = {"label", "msgbox", "mart", "native", "pointers", "mapscripts", "end", "return",
     "goto", "and", "or", "not", "if", "then", "else", "elseif", "for", "while", "do", "break", "in", "local", "nil",
     "true", "false", "function", "repeat", "until"};
@@ -176,6 +182,8 @@ static int name_taken(const char *n)
     unsigned k;
     for (k = 0; k < sizeof dsl_words / sizeof *dsl_words; k++) if (!strcmp(n, dsl_words[k])) return 1;
     for (i = 0; i < npcmd; i++) if (!strcmp(n, pcmd[i].name)) return 1;
+    for (k = 0; k < sizeof specials_frlg_n / sizeof *specials_frlg_n; k++) if (specials_frlg_n[k] && !strcmp(n, specials_frlg_n[k])) return 1;
+    for (k = 0; k < sizeof specials_rs_n / sizeof *specials_rs_n; k++) if (specials_rs_n[k] && !strcmp(n, specials_rs_n[k])) return 1;
     return 0;
 }
 
@@ -296,6 +304,90 @@ static void scripts_discover(void)
         if (!(sflags[slab[i].off] & F_CODE)) { fprintf(stderr, "  scripts: label 0x%06X is not at a command\n", (unsigned)slab[i].off); nwarn_bad++; }
 }
 
+/* ---- names ------------------------------------------------------------------------------------------------
+ * Arguments are written by name where the command says what they are (flags, variables, items, species, moves,
+ * trainers, songs, specials, multichoice lists, movement actions); scripts/constants.lua defines the names. */
+
+static const char *const msgbox_n[] = { NULL, NULL, "MSGBOX_NPC", "MSGBOX_SIGN", "MSGBOX_DEFAULT", "MSGBOX_YESNO", "MSGBOX_AUTOCLOSE" };
+
+#define LOOKUP(tab, v, out) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) if (tab[i_].id == (int)(v)) { out = tab[i_].name; break; } } while (0)
+#define IDNAME(tab, v) ((size_t)(v) < sizeof tab / sizeof *tab ? tab[v] : NULL)
+static const char *flag_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(flag_names_rs, v, r); else LOOKUP(flag_names, v, r); return r; }
+static const char *var_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(var_names_rs, v, r); else LOOKUP(var_names, v, r); return r; }
+static const char *mvt_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(movement_names_rs, v, r); else LOOKUP(movement_names, v, r); return r; }
+static const char *song_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(song_names_rs, v, r); else LOOKUP(song_names, v, r); return r; }
+static const char *special_nm(unsigned v) { return fam_rs() ? IDNAME(specials_rs_n, v) : IDNAME(specials_frlg_n, v); }
+static const char *species_nm(unsigned v) { return fam_rs() ? IDNAME(species_ids_rs, v) : IDNAME(species_ids, v); }
+static const char *item_nm(unsigned v) { return fam_rs() ? IDNAME(item_ids_rs, v) : IDNAME(item_ids, v); }
+static const char *move_nm(unsigned v) { return fam_rs() ? IDNAME(move_ids_rs, v) : IDNAME(move_ids, v); }
+static const char *trainer_nm(unsigned v) { return fam_rs() ? IDNAME(trainer_ids_rs, v) : IDNAME(trainer_ids, v); }
+static const char *multi_nm(unsigned v) { return fam_rs() ? IDNAME(multichoice_ids_rs, v) : IDNAME(multichoice_ids, v); }
+
+enum { N_NONE, N_FLAG, N_ITEM, N_SPECIES, N_MOVE, N_TRAINER, N_SONG, N_SPECIAL, N_MULTI };
+static int arg_naming(const char *c, int i)
+{
+    static const struct { const char *cmd; int arg, kind; } t[] = {
+        {"setflag", 0, N_FLAG}, {"clearflag", 0, N_FLAG}, {"checkflag", 0, N_FLAG}, {"setworldmapflag", 0, N_FLAG},
+        {"additem", 0, N_ITEM}, {"removeitem", 0, N_ITEM}, {"checkitem", 0, N_ITEM}, {"checkitemspace", 0, N_ITEM},
+        {"checkitemtype", 0, N_ITEM}, {"addpcitem", 0, N_ITEM}, {"checkpcitem", 0, N_ITEM},
+        {"bufferitemname", 1, N_ITEM}, {"bufferitemnameplural", 1, N_ITEM}, {"givemon", 2, N_ITEM},
+        {"givemon", 0, N_SPECIES}, {"giveegg", 0, N_SPECIES}, {"setwildbattle", 0, N_SPECIES}, {"playmoncry", 0, N_SPECIES},
+        {"bufferspeciesname", 1, N_SPECIES}, {"showmonpic", 0, N_SPECIES},
+        {"checkpartymove", 0, N_MOVE}, {"setmonmove", 2, N_MOVE}, {"buffermovename", 1, N_MOVE},
+        {"trainerbattle", 1, N_TRAINER}, {"checktrainerflag", 0, N_TRAINER}, {"settrainerflag", 0, N_TRAINER},
+        {"cleartrainerflag", 0, N_TRAINER},
+        {"playse", 0, N_SONG}, {"playfanfare", 0, N_SONG}, {"playbgm", 0, N_SONG}, {"savebgm", 0, N_SONG}, {"fadenewbgm", 0, N_SONG},
+        {"special", 0, N_SPECIAL}, {"specialvar", 1, N_SPECIAL},
+        {"multichoice", 2, N_MULTI}, {"multichoicedefault", 2, N_MULTI}, {"multichoicegrid", 2, N_MULTI},
+    };
+    unsigned k;
+    for (k = 0; k < sizeof t / sizeof *t; k++) if (t[k].arg == i && !strcmp(t[k].cmd, c)) return t[k].kind;
+    return N_NONE;
+}
+
+/* the name of a number argument, NULL to write the number */
+static const char *arg_name(const Ins *in, int i)
+{
+    unsigned v = in->v[i];
+    int kind = arg_naming(pcmd[in->op].name, i);
+    if (kind == N_SPECIAL) return special_nm(v);
+    if (kind == N_MULTI) return multi_nm(v);
+    if (kind == N_FLAG) return flag_nm(v);
+    if (in->sz[i] == 2 && ((v >= 0x4000 && v < 0x4100) || (v >= 0x8000 && v < 0x8020))) return var_nm(v);
+    switch (kind) {
+    case N_ITEM: return v ? item_nm(v) : NULL;
+    case N_SPECIES: return v ? species_nm(v) : NULL;
+    case N_MOVE: return v ? move_nm(v) : NULL;
+    case N_TRAINER: return trainer_nm(v);
+    case N_SONG: return song_nm(v);
+    default: return NULL;
+    }
+}
+
+static int nconst;
+static void const_line(Out *f, const char *n, unsigned v) { if (n && ident_ok(n)) { oprintf(f, "  %s = 0x%X,\n", n, v); nconst++; } }
+#define CONST_PAIRS(tab) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) const_line(f, tab[i_].name, (unsigned)tab[i_].id); } while (0)
+#define CONST_IDS(tab) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) const_line(f, tab[i_], (unsigned)i_); } while (0)
+
+static void write_constants(void)
+{
+    Out *f = open_out("scripts/constants.lua");
+    unsigned k;
+    oprintf(f, "-- the names scripts use (ember-pack, from the decompilations' constants)\nreturn {\n");
+    for (k = 2; k < sizeof msgbox_n / sizeof *msgbox_n; k++) const_line(f, msgbox_n[k], k);
+    if (fam_rs()) {
+        CONST_PAIRS(flag_names_rs); CONST_PAIRS(var_names_rs); CONST_PAIRS(movement_names_rs); CONST_PAIRS(song_names_rs);
+        CONST_IDS(specials_rs_n); CONST_IDS(species_ids_rs); CONST_IDS(item_ids_rs); CONST_IDS(move_ids_rs);
+        CONST_IDS(trainer_ids_rs); CONST_IDS(multichoice_ids_rs);
+    } else {
+        CONST_PAIRS(flag_names); CONST_PAIRS(var_names); CONST_PAIRS(movement_names); CONST_PAIRS(song_names);
+        CONST_IDS(specials_frlg_n); CONST_IDS(species_ids); CONST_IDS(item_ids); CONST_IDS(move_ids);
+        CONST_IDS(trainer_ids); CONST_IDS(multichoice_ids);
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+}
+
 /* ---- writing ---------------------------------------------------------------------------------------------- */
 
 static void out_num(Out *f, int sz, uint32_t v)
@@ -320,7 +412,10 @@ static void out_arg(Out *f, const Ins *in, int i)
     case A_TEXT: out_text(f, o); break;
     case A_MOVE:
         oprintf(f, "{");
-        for (k = 0; k < 256 && o + (uint32_t)k < rom.size && rom.data[o + (uint32_t)k] != 0xFE; k++) oprintf(f, "%s0x%02X", k ? ", " : "", rom.data[o + (uint32_t)k]);
+        for (k = 0; k < 256 && o + (uint32_t)k < rom.size && rom.data[o + (uint32_t)k] != 0xFE; k++) {
+            const char *n = mvt_nm(rom.data[o + (uint32_t)k]);
+            if (n) oprintf(f, "%s%s", k ? ", " : "", n); else oprintf(f, "%s0x%02X", k ? ", " : "", rom.data[o + (uint32_t)k]);
+        }
         oprintf(f, "}");
         break;
     case A_MART:
@@ -333,8 +428,9 @@ static void out_arg(Out *f, const Ins *in, int i)
         const char *s = symmap_name_at(sym, o & ~1u);
         if (ident_ok(s)) oprintf(f, "native\"%s\"", s); else oprintf(f, "native(0x%X)", (unsigned)in->v[i]);
         break; }
-    case A_DATA: nwarn_data++; if (getenv("PACK_DEBUG")) fprintf(stderr, "  scripts: data pointer in %s at arg %d\n", pcmd[in->op].name, i); /* fallthrough */
-    default: out_num(f, in->sz[i], in->v[i]); break;
+    case A_DATA: nwarn_data++; if (getenv("PACK_DEBUG")) fprintf(stderr, "  scripts: data pointer in %s at arg %d\n", pcmd[in->op].name, i);
+        out_num(f, in->sz[i], in->v[i]); break;
+    default: { const char *n = arg_name(in, i); if (n) oprintf(f, "%s", n); else out_num(f, in->sz[i], in->v[i]); break; }
     }
 }
 
@@ -358,7 +454,8 @@ static void write_run(Out *f, uint32_t off)
             !decode_ins(off + (uint32_t)in.len, &nx) && is_cmd(pcmd[nx.op].name, "callstd")) {
             oprintf(f, "msgbox(");
             out_text(f, in.v[1] & 0xFFFFFF);
-            oprintf(f, ", %u)\n", (unsigned)nx.v[0]);
+            if (nx.v[0] < sizeof msgbox_n / sizeof *msgbox_n && msgbox_n[nx.v[0]]) oprintf(f, ", %s)\n", msgbox_n[nx.v[0]]);
+            else oprintf(f, ", %u)\n", (unsigned)nx.v[0]);
             sflags[off + (uint32_t)in.len] |= F_DONE;
             off += (uint32_t)(in.len + nx.len);
             continue;
@@ -434,6 +531,7 @@ static void write_scripts(void)
         fileof[order[i]] = run_owner(off);
     }
     mkdirs("scripts"); mkdirs("scripts/maps");
+    write_constants();
     idx = open_out("scripts/index.lua");
     oprintf(idx, "-- the script files of the pack, in load order (labels are global)\nreturn {\n");
     for (k = -1; k < nsmaps; k++) {                         /* common first, then one file per map */
@@ -476,6 +574,6 @@ static void write_scripts(void)
     }
     oprintf(idx, "}\n");
     close_out(idx);
-    printf("  scripts: %d labels in %d files (%d data pointers, %d problems)\n", nslab, nfiles_s, nwarn_data, nwarn_bad);
+    printf("  scripts: %d labels in %d files, %d names (%d data pointers, %d problems)\n", nslab, nfiles_s, nconst, nwarn_data, nwarn_bad);
     free(order); free(fileof);
 }

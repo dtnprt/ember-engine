@@ -5,7 +5,7 @@ writes src/behavior_names.inc  engine behaviour id -> name (FireRed MB_* ids; Ho
        src/data_names.inc      engine vocabulary: types, evolution methods, move effects (Gen 3 ids)
        tools/pack/names_frlg.inc, tools/pack/names_rs.inc   maps, songs, object graphics, species, moves,
                                items and abilities per game family"""
-import os, re, sys
+import glob, os, re, sys
 fr, rs = sys.argv[1], sys.argv[2]
 
 def defs(path, prefix):
@@ -47,6 +47,40 @@ def enum_defs(path, prefix):
     return out
 
 SKIP = re.compile(r'_(COUNT|START|END|FIRST|LAST)$|^(NUM|FIRST|LAST|SPECIES_EGG_|ITEMS_|EVO_MODE)')
+def all_defs(pret):
+    """every #define of include/constants/*.h, unevaluated"""
+    raw = {}
+    for p in sorted(glob.glob(pret + '/include/constants/*.h')):
+        src = re.sub(r'//[^\n]*|/\*.*?\*/', '', open(p, errors='replace').read(), flags=re.S).replace('\\\n', ' ')
+        for n, e in re.findall(r'^\s*#define\s+(\w+)[ \t]+([^\n]+)$', src, re.M): raw.setdefault(n, e.strip())
+    return raw
+
+def evaluate(raw, n, depth=0):
+    """the value of a define whose expression uses numbers, other defines and + - * / << >> | &"""
+    e = raw.get(n)
+    if e is None or depth > 20: return None
+    def rep(m):
+        t = m.group(0)
+        if re.match(r'^(0x[0-9a-fA-F]+|\d+)$', t): return t
+        v = evaluate(raw, t, depth + 1)
+        if v is None: raise KeyError(t)
+        return str(v)
+    try:
+        x = re.sub(r'\b0x[0-9a-fA-F]+\b|\b[A-Za-z_]\w*\b|\b\d+\b', rep, e)
+        if not re.match(r'^[\s0-9xa-fA-F()+\-*/<>|&~]+$', x): return None
+        return int(eval(x.replace('/', '//')))
+    except Exception:
+        return None
+
+def evaluated(pret, prefix):
+    raw = all_defs(pret)
+    out = []
+    for n in raw:
+        if n.startswith(prefix):
+            v = evaluate(raw, n)
+            if v is not None: out.append((n, v))
+    return out
+
 def first_per_value(pairs):
     out = {}
     for n, v in pairs:
@@ -99,6 +133,13 @@ for fam, maps, pret in (('frlg', maps_fr(), fr), ('rs', maps_rs(), rs)):
             if v in seen_g: continue
             seen_g.add(v); f.write('    {%d, "%s"},\n' % (v, n))
         f.write('};\n#define NUM_OBJ_GFX_%s %d\n' % (fam.upper(), nobj))
+        for tab, pre in (('flag_names', 'FLAG_'), ('var_names', 'VAR_'), ('movement_names', 'MOVEMENT_ACTION_')):
+            f.write('static const struct { int id; const char *name; } %s[] = {\n' % tab)
+            seen_v = set()
+            for n, v in evaluated(pret, pre):          # header order: the first name of a value wins
+                if v in seen_v or SKIP.search(n) or v < 0: continue
+                seen_v.add(v); f.write('    {0x%X, "%s"},\n' % (v, n))
+            f.write('};\n')
         for tab, hdr, pre in (('species_ids', 'species', 'SPECIES_'), ('move_ids', 'moves', 'MOVE_'),
                               ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_'),
                               ('trainer_ids', 'opponents', 'TRAINER_'), ('trainer_class_ids', 'trainers', 'TRAINER_CLASS_'),
