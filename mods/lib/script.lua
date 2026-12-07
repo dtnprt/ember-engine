@@ -88,10 +88,7 @@ function S.move(obj, actions)
   ember.run(S.asm("applymovement", obj, S.ptr(o)) .. S.asm("waitmovement", 0))
 end
 
--- replace a ROM script (by symbol) with a Lua function: everything that jumps there now runs Lua
-function S.replace(symbol, fn)
-  local at = ember.sym(symbol) or error("unknown script " .. symbol)
-  local stub = ember.script(fn)
-  ember.write(at, ember.read(stub, 4))
-end
+-- replace a script by its label with a Lua function: everything that jumps there now runs Lua (ROM: the symbol;
+-- game pack: the label, e.g. in an Ember-Only file scripts/lua/*.lua, where script(label, fn) does the same)
+function S.replace(label, fn) ember.replace(label, fn) end
 return S

@@ -145,9 +145,25 @@ signs and triggers. The scripts the engine starts by label are listed in `src/sc
 ### Script subset (portable scripts)
 
 Converted scripts are in this form: script commands with constant arguments, labels, texts and lists. It maps
-one to one to the decompilations' event script macros, so it can be exported back. Scripts that use free Lua are
-marked **Ember-Only** (`-- ember-only`): they run on every platform of the engine (desktop, Switch, Android, ...)
-but cannot be exported to a GBA ROM.
+one to one to the decompilations' event script macros, so it can be exported back.
+
+### Ember-Only scripts (free Lua)
+
+Index entries under `lua/` (`scripts/lua/*.lua`) are **Ember-Only**: free Lua, run once at startup in the
+engine's Lua runtime (the mod API, `mods/lib`). `script(label, fn)` defines or replaces the event script `label`:
+everything that refers to the label (maps, `goto_`/`call`, std tables) runs `fn` instead, as a coroutine; each
+script command it runs (`S.cmd`, `S.msgbox`, `S.yesno`, `S.giveitem`, `S.move` …) waits until it has finished.
+
+```lua
+local S = require("script")
+script("PalletTown_EventScript_Sign", function()
+  S.msgbox("Hallo {PLAYER}!")
+  if S.yesno("Zwei Tränke?") then S.giveitem(ITEM_POTION, 2) end
+end)
+```
+
+They run on every platform of the engine (desktop, Android, ...) but cannot be exported to a GBA ROM. Code that
+falls through into a replaced label from the statement before still runs the old commands.
 
 ## Back to the GBA (later)
 

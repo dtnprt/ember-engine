@@ -563,6 +563,16 @@ int main(int argc, char **argv)
         mod_unload();
         return 0;
     }
+    if (pack_arg) {                                          /* scripts come from the pack; mods/lib for its Lua runtime */
+        char lib[1200], *base = SDL_GetBasePath();
+        snprintf(lib, sizeof lib, "%s../mods/lib/script.lua", base ? base : "");
+        if (!file_exists(lib)) snprintf(lib, sizeof lib, "%smods/lib/script.lua", base ? base : "");
+        if (!file_exists(lib)) snprintf(lib, sizeof lib, "mods/lib/script.lua");
+        lib[strlen(lib) - 10] = 0;
+        SDL_free(base);
+        mod_set_lib_dir(lib);
+        mod_set_pack_mode(1);
+    }
     if (sym && mod_arg) {
         if (mod_load(mod_arg, &rom, sym, &err)) { fatal_screen(err); return 1; }
         printf("mod %s loaded\n", mod_name());
@@ -572,7 +582,14 @@ int main(int argc, char **argv)
         fatal_screen(msg); return 1;
     }
     if (pack_arg && !(world.pack = pack_open(pack_arg, &err))) { fatal_screen(err); return 1; }   /* maps from a game pack */
-    if (world.pack) { script_set_family(rom_family(&rom)); pack_scripts(world.pack, &world, script_cmd_find); }
+    if (world.pack) {                                             /* a game pack: Ember-Only scripts, then the scripts */
+        Rom *cm; uint32_t scr;
+        script_set_family(rom_family(&rom));
+        mod_runtime(&rom, sym);
+        pack_lua_files(world.pack, mod_pack_file);
+        if (pack_scripts(world.pack, &world, script_cmd_find, mod_named_scripts) < 0) fprintf(stderr, "pack: script errors\n");
+        if ((cm = pack_script_memory(world.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
+    }
     if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }
     srand((unsigned)SDL_GetTicks() ^ (unsigned)(uintptr_t)&game);

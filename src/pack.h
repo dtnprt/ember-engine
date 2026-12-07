@@ -29,7 +29,12 @@ int   pack_gamedata(Pack *p, struct GameData *d);   /* the data/ Lua files */
 
 /* event scripts (scripts/): assembles them into the script memory and points w->code at it. 0 = done,
    1 = the pack has none (scripts stay in the ROM), -1 = errors (reported on stderr). find = script_cmd_find. */
-int      pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **));
+int      pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **),
+                      void (*named)(void (*def)(void *ctx, const char *label, unsigned id), void *ctx));
+/* Ember-Only scripts (scripts/lua/ in the index): run(rel, source) for each, before pack_scripts; named
+   (mod_named_scripts) then gives pack_scripts the labels they define, as stubs that call Lua (MOD_OPCODE) */
+int      pack_lua_files(Pack *p, int (*run)(const char *rel, const char *src, size_t len));
+Rom     *pack_script_memory(Pack *p, uint32_t *scratch);    /* scratch: 64 KiB scratch, then 64 KiB free space */
 uint32_t pack_script_label(Pack *p, const char *name);      /* script address (0x08xxxxxx) of a label, 0 if none */
 
 /* manifest values; def if missing */

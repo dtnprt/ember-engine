@@ -1,0 +1,7 @@
+# Ember-Only scripts: the Pallet Town sign is replaced by free Lua (pallet_sign.lua)
+goto MAP_PALLET_TOWN
+answer yes
+use 9 11
+wait 1500
+expect item ITEM_POTION 2
+echo Ember-Only sign script ran

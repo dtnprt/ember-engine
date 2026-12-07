@@ -42,6 +42,9 @@ waits until the command is done (messages, movements, battles …).
 - tables as arguments become movement lists (`S.cmd("applymovement", 3, {0x12, 0x11})`); `S.special_named(name)`;
   `S.cond(c)`
 - `S.goto_rom(off)`, `S.call_rom(off)`: continue in / call a ROM script
+- `S.replace(label, fn)` (also `script(label, fn)`): the event script `label` runs `fn`. With a ROM the label is
+  a symbol and its script is overwritten; with a game pack (`--pack`) the label is redefined when the pack's
+  scripts are assembled. Mods in pack mode use labels: `ember.script`/`M.set_script` work on ROM data only.
 
 ## Script export
 
@@ -62,7 +65,9 @@ The output is made from your ROM: keep it local. The exporter itself is `mods/ex
 - symbols: `ember.sym(name [, us])` → offset in this ROM (or the US one), `ember.sym_set(name, off)` (a table moved)
 - scripts: `ember.script(fn)` → offset of a script stub that runs `fn`; `ember.run(bytecode)` (inside a script);
   `ember.cmd(name)` → opcode, argument sizes; `ember.cmd_info(op)` → name, sizes; `ember.special(name|id)` → id|name;
-  `ember.cond(c)` (goto_if condition on the last compare); `ember.sym_at(off)` → data symbol at an offset
+  `ember.cond(c)` (goto_if condition on the last compare); `ember.sym_at(off)` → data symbol at an offset;
+  `ember.replace(label, fn)`; `ember.label(name)` → script address of a label; `ember.encode(text)` → game bytes;
+  `ember.pack` (true with a game pack)
 - game: `ember.flag(id [, v])`, `ember.var(id [, v])`, `ember.lang()` ("de"/"en"), `ember.game()`, `ember.log(...)`,
   `ember.on(event, fn)` (hooks, more to come), `ember.dir` (the mod folder), `ember.arg` (a string from the command line)
 

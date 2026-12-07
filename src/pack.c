@@ -24,6 +24,7 @@ struct Pack {
     int        tiles_primary, meta_primary, meta_total, pals_primary, pals_total;
     char      *obj_name[256]; int obj_count, obj_loaded;          /* gfx/objects/index.lua */
     Rom        code;                                           /* assembled scripts (pack_scripts) */
+    uint32_t   scratch;                                        /* 64 KiB scratch + 64 KiB free space after them */
     int        labels;                                         /* registry ref: label -> offset in code */
 };
 
@@ -1449,7 +1450,43 @@ static uint32_t s_label_value(lua_State *L, const char *name, uint32_t dbase, in
     return v;
 }
 
-int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
+/* Ember-Only script files: the index entries under lua/ */
+int pack_lua_files(Pack *p, int (*run)(const char *rel, const char *src, size_t len))
+{
+    lua_State *L = p->L;
+    int n, i, bad = 0;
+    lua_settop(L, 0);
+    if (load_table(p, "scripts/index.lua")) return 0;
+    n = (int)lua_rawlen(L, 1);
+    for (i = 1; i <= n; i++) {
+        char rel[256];
+        size_t len;
+        uint8_t *src;
+        lua_rawgeti(L, 1, i);
+        if (lua_isstring(L, -1) && !strncmp(lua_tostring(L, -1), "lua/", 4)) {
+            snprintf(rel, sizeof rel, "scripts/%s", lua_tostring(L, -1));
+            if ((src = read_file(p, rel, &len))) { if (run(rel, (const char *)src, len)) bad++; free(src); }
+            else { fprintf(stderr, "pack: %s missing\n", rel); bad++; }
+        }
+        lua_pop(L, 1);
+    }
+    lua_settop(L, 0);
+    return bad ? -1 : 0;
+}
+
+static void s_named(void *ctx, const char *label, unsigned id)  /* an Ember-Only script: a stub calling Lua */
+{
+    lua_State *L = ctx;
+    uint8_t stub[4] = {0xE0, (uint8_t)id, (uint8_t)(id >> 8), 0x03};      /* MOD_OPCODE id, return */
+    if (getenv("PACK_DEBUG")) fprintf(stderr, "pack: Lua script %s (%u) at 0x%zx\n", label, id, SA.code.n);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SA.labels);
+    lua_pushinteger(L, (lua_Integer)SA.code.n); lua_setfield(L, -2, label);   /* defines or replaces the label */
+    lua_pop(L, 1);
+    sb_put(&SA.code, stub, 4);
+}
+
+int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **),
+                 void (*named)(void (*def)(void *, const char *, unsigned), void *))
 {
     lua_State *L = p->L;
     int n, i, env, nbad = 0;
@@ -1483,6 +1520,7 @@ int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
         lua_rawgeti(L, 1, i);
         snprintf(rel, sizeof rel, "scripts/%s", lua_tostring(L, -1));
         lua_pop(L, 1);
+        if (!strncmp(rel, "scripts/lua/", 12)) continue;      /* Ember-Only: run by the Lua runtime */
         if (!(src = read_file(p, rel, &len))) { fprintf(stderr, "pack: %s missing\n", rel); nbad++; continue; }
         if (luaL_loadbufferx(L, (const char *)src, len, rel, "t") == LUA_OK) {
             lua_pushvalue(L, env); lua_setupvalue(L, -2, 1);
@@ -1491,6 +1529,7 @@ int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
         free(src);
     }
     lua_settop(L, 0);
+    if (named) named(s_named, L);                           /* Ember-Only scripts (and mods) by label */
     /* lay out: code, then the data area; resolve the pointers */
     while (SA.code.n & 3) sb_le(&SA.code, 0, 1);
     dbase = (uint32_t)SA.code.n;
@@ -1509,6 +1548,14 @@ int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
     free(SA.fx);
     sb_put(&SA.code, SA.data.d, SA.data.n);
     free(SA.data.d);
+    while (SA.code.n & 0xFF) sb_le(&SA.code, 0xFF, 1);       /* Lua scripts' scratch area, free space for stubs */
+    p->scratch = (uint32_t)SA.code.n;
+    {
+        static const uint8_t ff[256] = {0};
+        int k;
+        for (k = 0; k < 512; k++) sb_put(&SA.code, ff, sizeof ff);
+        memset(SA.code.d + p->scratch, 0xFF, 0x20000);
+    }
     /* labels: final offsets */
     lua_rawgeti(L, LUA_REGISTRYINDEX, SA.labels);
     lua_pushnil(L);
@@ -1526,6 +1573,13 @@ int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
     w->code = &p->code;
     if (nbad) fprintf(stderr, "pack: %d problems in the scripts\n", nbad);
     return nbad ? -1 : 0;
+}
+
+Rom *pack_script_memory(Pack *p, uint32_t *scratch)
+{
+    if (!p || !p->code.data) return NULL;
+    *scratch = p->scratch;
+    return &p->code;
 }
 
 uint32_t pack_script_label(Pack *p, const char *name)

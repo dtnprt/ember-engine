@@ -162,8 +162,11 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] scripts: names for goto_if conditions (EQ, NE, ...), std scripts, warp maps (MAP_*), LOCALID_PLAYER/CAMERA,
       map script types, fades, movement types, text colours
 - [ ] scripts: per-map local ids for objects (LOCALID_*), compare values (TRUE/FALSE, item/species by context)
-- [ ] Ember-Only scripts: free Lua (coroutines, mods/lib/script.lua style) next to the portable statements;
-      mods in pack mode (mod.c still writes stubs into the ROM image)
+- [x] Ember-Only scripts: scripts/lua/*.lua run in the Lua runtime (also without a mod); script(label, fn)
+      defines/replaces an event script; stubs and the run scratch area live in the pack's script memory
+      (tests/ember_only/run.sh: the Pallet sign in Lua, yes/no, gives 2 potions)
+- [x] mods in pack mode: S.replace/ember.replace by label (applied when the pack's scripts are assembled)
+- [ ] mods in pack mode: map/event API on pack maps (M.set_script etc. still work on ROM data only)
 - [x] named text codes (pret names: {PLAYER}, {COLOR RED}, {PAUSE 30}, {A_BUTTON}, battle {B_BUFF1}, \f, \v)
       instead of {XX} bytes; lossless (ROM and pack data/texts compare equal, story frames identical)
 - [ ] still read from the ROM: Seagallop ferry warps (sSeag), Oak intro texts (intro stage), graphics, audio

@@ -26,6 +26,7 @@
 #include "../src/battle_int.h"
 #include "../src/png.h"
 #include "../src/pack.h"
+#include "../src/mod.h"
 #include "../src/gen3text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1357,10 +1358,19 @@ int main(int argc, char **argv)
     sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&W, &rom, sym, &err)) return 2;
     if (pack_dir && !(W.pack = pack_open(pack_dir, &err))) { fprintf(stderr, "%s\n", err); return 2; }
-    if (W.pack) { script_set_family(rom_family(W.rom)); if (pack_scripts(W.pack, &W, script_cmd_find) < 0) return 2; }
+    if (W.pack) mod_set_pack_mode(1);
+    if (W.pack) {                                             /* a game pack: Ember-Only scripts, then the scripts */
+        Rom *cm; uint32_t scr;
+        script_set_family(rom_family(W.rom));
+        mod_runtime(&rom, sym);
+        pack_lua_files(W.pack, mod_pack_file);
+        if (pack_scripts(W.pack, &W, script_cmd_find, mod_named_scripts) < 0) return 2;
+        if ((cm = pack_script_memory(W.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
+    }
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);
     { const char *sm = getenv("SB_MAP"); int mg = 4, mn = 1; if (sm) { long v = cval(sm); mg = (int)(v >> 8); mn = (int)(v & 0xFF); } if (game_init(&g, &W, mg, mn, 6, 6, &err)) return 2; }
+    mod_bind_game(&g);
     if (load) { if (save_read(&g, load)) { fprintf(stderr, "cannot load %s\n", load); return 2; } }
     else if (!getenv("SB_MAP")) { game_new(&g); g.ui.mode = UI_NONE; }
     f = fopen(steps, "r");

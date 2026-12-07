@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "gen3text.h"
 
 static lua_State *L;
 static Rom *RM;
@@ -14,6 +15,12 @@ static SymMap *SM;
 static Game *G;
 static char mod_dir[1024], mname[64], mod_arg_str[1024];
 static uint32_t alloc_pos, alloc_end;
+/* script memory: the ROM, or a pack's assembled scripts (mod_set_code); stubs and the commands a Lua script runs
+   go there */
+static Rom *CM;
+static uint32_t scratch_base = MOD_SCRATCH, calloc_pos, calloc_end;
+static int pack_mode, code_ready;
+static char lib_dir[1100] = "mods/lib/";
 static int nfuncs;                          /* Lua functions callable from scripts: registry table "ember_fn" */
 
 /* running Lua scripts: a stack, because a Lua script can run commands that call another Lua script */
@@ -107,19 +114,51 @@ static int l_sym_set(lua_State *l)
 
 /* ---- scripts ------------------------------------------------------------------------------------------- */
 
+static void register_fn(lua_State *l, int i)               /* ember_fn[++nfuncs] = the function at i */
+{
+    lua_getfield(l, LUA_REGISTRYINDEX, "ember_fn");
+    lua_pushvalue(l, i);
+    lua_rawseti(l, -2, ++nfuncs);
+    lua_pop(l, 1);
+}
+
 static int l_script(lua_State *l)                           /* ember.script(fn) -> ROM offset of a stub calling fn */
 {
     uint32_t o;
     luaL_checktype(l, 1, LUA_TFUNCTION);
-    if (alloc_pos + 4 > alloc_end) return luaL_error(l, "out of free ROM space");
-    lua_getfield(l, LUA_REGISTRYINDEX, "ember_fn");
-    lua_pushvalue(l, 1);
-    lua_rawseti(l, -2, ++nfuncs);
-    lua_pop(l, 1);
-    o = alloc_pos; alloc_pos += 4;
-    RM->data[o] = MOD_OPCODE; RM->data[o + 1] = (uint8_t)nfuncs; RM->data[o + 2] = (uint8_t)(nfuncs >> 8); RM->data[o + 3] = 0x03;   /* return */
+    if (pack_mode && !code_ready)
+        return luaL_error(l, "ember.script: game packs refer to scripts by label, use script(label, fn) or ember.replace");
+    {
+        uint32_t *pos = pack_mode ? &calloc_pos : &alloc_pos, end = pack_mode ? calloc_end : alloc_end;
+        if (*pos + 4 > end) return luaL_error(l, "out of free script space");
+        o = *pos; *pos += 4;
+    }
+    register_fn(l, 1);
+    CM->data[o] = MOD_OPCODE; CM->data[o + 1] = (uint8_t)nfuncs; CM->data[o + 2] = (uint8_t)(nfuncs >> 8); CM->data[o + 3] = 0x03;   /* return */
     lua_pushinteger(l, o);
     return 1;
+}
+
+/* script(label, fn) / ember.replace(label, fn): the event script <label> runs fn. With a game pack the label is
+   (re)defined when the pack's scripts are assembled; with a ROM the script at the label's symbol is replaced. */
+static int l_replace(lua_State *l)
+{
+    const char *name = luaL_checkstring(l, 1);
+    luaL_checktype(l, 2, LUA_TFUNCTION);
+    if (pack_mode) {
+        if (code_ready) return luaL_error(l, "script(%s): scripts are already assembled", name);
+        register_fn(l, 2);
+        lua_getfield(l, LUA_REGISTRYINDEX, "ember_named");
+        lua_pushinteger(l, nfuncs); lua_setfield(l, -2, name);
+        lua_pop(l, 1);
+        return 0;
+    } else {
+        uint32_t o;
+        if (symmap_lookup(SM, name, &o) || o + 4 > RM->size) return luaL_error(l, "unknown script %s", name);
+        register_fn(l, 2);
+        RM->data[o] = MOD_OPCODE; RM->data[o + 1] = (uint8_t)nfuncs; RM->data[o + 2] = (uint8_t)(nfuncs >> 8); RM->data[o + 3] = 0x03;
+        return 0;
+    }
 }
 
 static int l_run(lua_State *l)                              /* ember.run(bytecode): run script commands, then continue */
@@ -128,9 +167,9 @@ static int l_run(lua_State *l)                              /* ember.run(bytecod
     uint32_t at;
     if (!nco || !lua_isyieldable(l)) return luaL_error(l, "ember.run only works inside a script function");
     if (n + 1 > SLOT) return luaL_error(l, "script commands too long");
-    at = MOD_SCRATCH + (uint32_t)(nco - 1) * SLOT;
-    memcpy(RM->data + at, s, n);
-    RM->data[at + n] = 0x03;                                /* return -> MOD_RESUME */
+    at = scratch_base + (uint32_t)(nco - 1) * SLOT;
+    memcpy(CM->data + at, s, n);
+    CM->data[at + n] = 0x03;                                /* return -> MOD_RESUME */
     lua_pushinteger(l, at);
     return lua_yield(l, 1);
 }
@@ -140,11 +179,11 @@ static int l_scratch_text(lua_State *l)
 {
     static uint32_t pos;
     size_t n; const char *s = luaL_checklstring(l, 1, &n);
-    uint32_t base = MOD_SCRATCH + MAXCO * SLOT, size = 0x10000 - MAXCO * SLOT, o;
+    uint32_t base = scratch_base + MAXCO * SLOT, size = 0x10000 - MAXCO * SLOT, o;
     if (n > 2048) return luaL_error(l, "text too long");
     if (pos + n > size) pos = 0;
     o = base + pos; pos += (uint32_t)n;
-    memcpy(RM->data + o, s, n);
+    memcpy(CM->data + o, s, n);
     lua_pushinteger(l, o);
     return 1;
 }
@@ -225,16 +264,91 @@ static int l_on(lua_State *l)                               /* ember.on(event, f
     return 0;
 }
 
+static int l_label(lua_State *l)                           /* ember.label(name) -> script address of a label or nil */
+{
+    uint32_t v = G && G->world ? world_script(G->world, luaL_checkstring(l, 1)) : 0;
+    if (v) lua_pushinteger(l, v); else lua_pushnil(l);
+    return 1;
+}
+static int l_encode(lua_State *l)                          /* ember.encode(utf8) -> game text bytes (0xFF-terminated) */
+{
+    static uint8_t t[4096];
+    int n = text_from_utf8(gen3_charmap(), luaL_checkstring(l, 1), t, (int)sizeof t);
+    lua_pushlstring(l, (const char *)t, (size_t)n + 1);
+    return 1;
+}
+
 static const luaL_Reg api[] = {
     { "u8", l_u8 }, { "u16", l_u16 }, { "u32", l_u32 }, { "read", l_read }, { "write", l_write },
     { "w8", l_w8 }, { "w16", l_w16 }, { "w32", l_w32 }, { "size", l_size }, { "alloc", l_alloc }, { "reserve", l_reserve },
     { "sym", l_sym }, { "sym_set", l_sym_set }, { "script", l_script }, { "run", l_run }, { "scratch_text", l_scratch_text },
     { "cmd", l_cmd }, { "flag", l_flag }, { "var", l_var }, { "lang", l_lang }, { "game", l_game }, { "log", l_log }, { "on", l_on },
     { "sym_at", l_sym_at }, { "cmd_info", l_cmd_info }, { "special", l_special }, { "cond", l_cond },
+    { "replace", l_replace }, { "label", l_label }, { "encode", l_encode },
     { NULL, NULL }
 };
 
 /* ---- loading -------------------------------------------------------------------------------------------- */
+
+static int state_new(Rom *rom, SymMap *sym)
+{
+    RM = rom; SM = sym;
+    if (!CM) CM = rom;
+    if (!(L = luaL_newstate())) return -1;
+    luaL_openlibs(L);
+    lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_fn");
+    lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_named");
+    script_set_family(rom_family(rom));                    /* ember.cmd() etc. use the game's command table */
+    lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_hooks");
+    luaL_newlib(L, api);
+    lua_pushstring(L, mod_arg_str); lua_setfield(L, -2, "arg");
+    lua_pushboolean(L, pack_mode); lua_setfield(L, -2, "pack");
+    lua_setglobal(L, "ember");
+    lua_getglobal(L, "ember"); lua_getfield(L, -1, "replace"); lua_setglobal(L, "script"); lua_pop(L, 1);   /* script(label, fn) */
+    return 0;
+}
+
+int mod_runtime(Rom *rom, SymMap *sym)
+{
+    if (L) return 0;
+    if (!mname[0]) snprintf(mname, sizeof mname, "pack");
+    if (state_new(rom, sym)) return -1;
+    lua_getglobal(L, "package");
+    lua_pushfstring(L, "%s?.lua", lib_dir);
+    lua_setfield(L, -2, "path");
+    lua_pop(L, 1);
+    return 0;
+}
+
+int mod_pack_file(const char *rel, const char *src, size_t len)
+{
+    if (!L) return -1;
+    if (luaL_loadbufferx(L, src, len, rel, "t") || lua_pcall(L, 0, 0, 0)) {
+        fprintf(stderr, "pack: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return -1;
+    }
+    return 0;
+}
+
+void mod_named_scripts(void (*def)(void *ctx, const char *label, unsigned id), void *ctx)
+{
+    if (!L) return;
+    lua_getfield(L, LUA_REGISTRYINDEX, "ember_named");
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        if (lua_type(L, -2) == LUA_TSTRING) def(ctx, lua_tostring(L, -2), (unsigned)lua_tointeger(L, -1));
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+void mod_set_pack_mode(int on) { pack_mode = on; }
+void mod_set_lib_dir(const char *dir) { snprintf(lib_dir, sizeof lib_dir, "%s", dir); }
+void mod_set_code(Rom *code, uint32_t scratch, uint32_t alloc_start, uint32_t alloc_end_)
+{
+    CM = code; scratch_base = scratch; calloc_pos = alloc_start; calloc_end = alloc_end_; code_ready = 1;
+}
 
 int mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err)
 {
@@ -251,22 +365,18 @@ int mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err)
         while (sl > dir && sl[-1] != '/') sl--;
         snprintf(mname, sizeof mname, "%.*s", (int)(dir + e - sl), sl);
     }
-    if (rom->size < 0x1000000u) { *err = "mods need a 16 MiB ROM"; return -1; }
-    alloc_init();
-    memset(rom->data + MOD_SCRATCH, 0xFF, 0x10000);
-    L = luaL_newstate();
-    if (!L) { *err = "Lua: out of memory"; return -1; }
-    luaL_openlibs(L);
-    lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_fn");
-    script_set_family(rom_family(rom));                    /* ember.cmd() etc. use the game's command table */
-    lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_hooks");
-    luaL_newlib(L, api);
+    if (!pack_mode) {
+        if (rom->size < 0x1000000u) { *err = "mods need a 16 MiB ROM"; return -1; }
+        alloc_init();
+        memset(rom->data + MOD_SCRATCH, 0xFF, 0x10000);
+    }
+    snprintf(lib_dir, sizeof lib_dir, "%s../lib/", mod_dir);
+    if (state_new(rom, sym)) { *err = "Lua: out of memory"; return -1; }
+    lua_getglobal(L, "ember");
     lua_pushstring(L, mod_dir); lua_setfield(L, -2, "dir");
-    lua_pushstring(L, mod_arg_str); lua_setfield(L, -2, "arg");
-    lua_setglobal(L, "ember");
-    /* require() looks in the mod, then in mods/lib next to it */
-    lua_getglobal(L, "package");
-    lua_pushfstring(L, "%s?.lua;%s../lib/?.lua", mod_dir, mod_dir);
+    lua_pop(L, 1);
+    lua_getglobal(L, "package");                           /* require() looks in the mod, then in mods/lib next to it */
+    lua_pushfstring(L, "%s?.lua;%s?.lua", mod_dir, lib_dir);
     lua_setfield(L, -2, "path");
     lua_pop(L, 1);
     snprintf(path, sizeof path, "%smain.lua", mod_dir);
