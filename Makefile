@@ -112,3 +112,8 @@ linux-package:
 	cp LICENSE build-linux/ember-linux/ && cp docs/linux.txt build-linux/ember-linux/README.txt
 	cd build-linux && tar czf ember-linux-x86_64.tar.gz ember-linux
 .PHONY: linux linux-package
+
+# Android .apk (NDK + SDL2, no Gradle; see tools/build_android.sh). ABIS="arm64-v8a" for a quicker build.
+android:
+	tools/build_android.sh
+.PHONY: android
