@@ -13,7 +13,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET      := ember
 BUILD       := build-switch/obj
 OUTDIR      := build-switch
-SOURCES     := src
+SOURCES     := src third_party/lua
 INCLUDES    := src
 ROMFS       := build-switch/romfs
 APP_TITLE   := Ember Engine
