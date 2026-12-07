@@ -1,6 +1,7 @@
 /* Game audio mixer: music, fanfare, sound effects and cries. */
 #include "audio.h"
 #include "mp2k.h"
+#include "pack.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,13 +23,13 @@ static uint32_t sym_off(const char *name)
 int audio_init(const World *w, unsigned rate)
 {
     W = w; Rate = rate;
-    return w->song_table ? 0 : -1;
+    return w->sound_table ? 0 : -1;
 }
 
 static Mp2kPlayer *open_song(int song)
 {
     const char *err = "";
-    return song > 0 ? mp2k_open(W->rom, W->song_table, (unsigned)song, Rate, &err) : NULL;
+    return song > 0 ? mp2k_open(W->sound, W->sound_table, (unsigned)song, Rate, &err) : NULL;
 }
 
 static unsigned cry_id(unsigned species)
@@ -37,6 +38,7 @@ static unsigned cry_id(unsigned species)
     uint32_t t;
     if (i <= 250) return i;
     if (i < 276) return 200;
+    if (W->pack && W->sound != W->rom) { int c = pack_cry_id(W->pack, i - 276); return c < 0 ? 0 : (unsigned)c; }
     t = sym_off("sHoennSpeciesIdToCryId");
     return t && t + (i - 276) * 2 + 1 < W->rom->size ? (unsigned)(W->rom->data[t + (i - 276) * 2] | W->rom->data[t + (i - 276) * 2 + 1] << 8) : 0;
 }
@@ -47,7 +49,19 @@ static void start_cry(unsigned species)
     const Rom *r = W->rom;
     uint32_t tbl = sym_off("gCryTable"), wav, flags, pitch, size, i;
     const uint8_t *d;
-    if (!tbl || !species || species > 440) return;
+    if (!species || species > 440) return;
+    if (W->pack && W->sound != W->rom) {                 /* a pack's cries: decoded 8-bit WAV */
+        int8_t *pcm; uint32_t n;
+        if (pack_cry(W->pack, cry_id(species), &pcm, &n, &pitch)) return;
+        free(cry_pcm); cry_pcm = malloc((n ? n : 1) * sizeof *cry_pcm); cry_len = 0;
+        if (cry_pcm) for (i = 0; i < n; i++) cry_pcm[cry_len++] = (int16_t)(pcm[i] * 256);
+        free(pcm);
+        cry_pos = 0; cry_frac = 0;
+        cry_step = (pitch / 1024.0) / Rate;
+        if (cry_step <= 0) cry_step = 13379.0 / Rate;
+        return;
+    }
+    if (!tbl) return;
     wav = rom_u32(r, tbl + cry_id(species) * 12 + 4);
     if ((wav >> 24) != 8) return;
     wav &= 0xFFFFFF;

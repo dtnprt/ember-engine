@@ -589,6 +589,7 @@ int main(int argc, char **argv)
         pack_lua_files(world.pack, mod_pack_file);
         if (pack_scripts(world.pack, &world, script_cmd_find, mod_named_scripts) < 0) fprintf(stderr, "pack: script errors\n");
         if ((cm = pack_script_memory(world.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
+        if (pack_sound(world.pack, &world) < 0) fprintf(stderr, "pack: sound errors\n");
     }
     if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }

@@ -165,6 +165,31 @@ end)
 They run on every platform of the engine (desktop, Android, ...) but cannot be exported to a GBA ROM. Code that
 falls through into a replaced label from the statement before still runs the old commands.
 
+## Sound
+
+`sound/` holds music, sound effects and cries. The engine assembles them into the memory image its MP2K player
+reads, so playback is bit-identical to the ROM's.
+
+- `songs.lua`: the song table. Entry *i* is song id *i - 1*: `{ "SONG_FILE", player, player2 }` or `false`.
+- `songs/<NAME>.lua`: `blocks`, `priority`, `reverb`, `voicegroup` (name), `tracks` (one label per track) and
+  `data`. `data` is the MP2K sequence as tokens, one per byte, in the style of the decompilations' song files.
+  - Commands: `VOICE VOL PAN BEND BENDR LFOS LFODL MOD MODT TUNE KEYSH TEMPO PRIO XCMD MEMACC FINE GOTO PATT PEND REPT EOT TIE`.
+  - Waits and notes: `W24`, `N24`.
+  - Note arguments: keys `Cn3`/`CsM1`, velocities `v100`, gate times `gtp1..3`. Plain numbers are allowed
+    (running status keeps working as on the GBA).
+  - Labels: `@label` defines one; `GOTO label`, `PATT label`, `REPT n label` refer to one. `#0x...` is a raw
+    4-byte value. `--` starts a comment.
+- `voicegroups/<name>.lua`: a list of tones `{ type, key, length, pan_sweep, ... }`.
+  - The tone plays one of: `sample = "name"`, `wave = "name"`, `voices = "voicegroup"` (drum set / key split),
+    or `value = n` (square duty / noise period).
+  - The envelope is either `attack, decay, sustain, release` or, for key splits, `keysplit = "name"`.
+- `samples.lua` + `samples/*.wav`: DirectSound samples. The WAV files are 8-bit mono; `pitch` is rate * 1024.
+  The entry also carries `loop_start` and `flags` (0x4000 = loop).
+- `waves.lua`: programmable waves, 32 4-bit samples as a 32-digit hex string.
+- `keysplits.lua`: voice index per key 0..127.
+- `cries.lua` + `cries/*.wav`: cries by cry id, decoded to 8-bit WAV (compressed cries are stored decoded), with
+  `pitch`. `species_cry` lists the cry ids of species 277 and up.
+
 ## Back to the GBA (later)
 
 The format is kept so that a pack can be exported to a pret decompilation project (pokefirered/pokeemerald)

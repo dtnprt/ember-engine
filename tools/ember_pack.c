@@ -484,6 +484,7 @@ static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua
 }
 
 #include "pack/scripts.inc"
+#include "pack/sound.inc"
 
 static void write_texts(GameData *d)
 {
@@ -947,6 +948,7 @@ int main(int argc, char **argv)
         write_text();
         write_data();
         write_scripts();
+        write_sound();
         printf("  %d object graphics, surf blob, doors\n", nobj);
     }
     if (zw && zip_finish(zw)) die("cannot write the pack file");

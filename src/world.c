@@ -30,6 +30,7 @@ int world_init(World *w, const Rom *rom, const SymMap *sym, const char **err)
         return -1;
     }
     if (rom_family(rom) != FAM_FRLG && symmap_lookup(sym, "sTileBitAttributes", &w->tile_bits)) w->tile_bits = 0;
+    w->sound = rom; w->sound_table = w->song_table;
     return 0;
 }
 

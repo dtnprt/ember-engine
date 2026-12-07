@@ -77,6 +77,8 @@ typedef struct {
     const Rom    *code;                    /* script memory: the bytecode, texts and movement lists scripts point at
                                               (0x08xxxxxx); the ROM itself, or the pack's script runtime */
     const SymMap *sym;
+    const Rom    *sound;                   /* sound memory for the MP2K player: the ROM, or a pack's (pack_sound) */
+    uint32_t      sound_table;             /* its song table */
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
     uint32_t      tile_bits;               /* RS/E: sTileBitAttributes, 0 if none */
     struct Pack  *pack;                    /* maps come from this game pack if set (pack.h) */

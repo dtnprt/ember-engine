@@ -25,6 +25,8 @@ struct Pack {
     char      *obj_name[256]; int obj_count, obj_loaded;          /* gfx/objects/index.lua */
     Rom        code;                                           /* assembled scripts (pack_scripts) */
     uint32_t   scratch;                                        /* 64 KiB scratch + 64 KiB free space after them */
+    Rom        sound;                                          /* assembled sound data (pack_sound) */
+    uint32_t   sound_table;
     int        labels;                                         /* registry ref: label -> offset in code */
 };
 
@@ -138,7 +140,7 @@ void pack_close(Pack *p)
     zip_close(p->zip);
     for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
     for (i = 0; i < 256; i++) free(p->obj_name[i]);
-    free(p->code.data); free(p->maps); free(p);
+    free(p->code.data); free(p->sound.data); free(p->maps); free(p);
 }
 
 int pack_map_count(const Pack *p) { return p->nmaps; }
@@ -1590,5 +1592,350 @@ uint32_t pack_script_label(Pack *p, const char *name)
     lua_getfield(p->L, -1, name);
     if (lua_isinteger(p->L, -1)) v = 0x08000000u | (uint32_t)lua_tointeger(p->L, -1);
     lua_pop(p->L, 2);
+    return v;
+}
+
+/* ---- sound (sound/) ------------------------------------------------------------------------------------------
+ * Songs (MP2K token streams), voice groups, samples (WAV), programmable waves and key split tables are assembled
+ * into the memory image the MP2K player reads (World.sound, song table at World.sound_table). Names are global
+ * per kind; pointers are resolved after everything is placed. */
+
+static struct {
+    SBuf img;
+    struct { uint32_t pos; char *name; } *fx;
+    int nfx, capfx;
+    int names;                                              /* registry ref: "kind:name" -> offset */
+    int bad;
+} SN;
+
+static void sn_define(lua_State *L, char kind, const char *name, uint32_t off)
+{
+    char k[160];
+    snprintf(k, sizeof k, "%c:%s", kind, name);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SN.names);
+    lua_pushinteger(L, off); lua_setfield(L, -2, k);
+    lua_pop(L, 1);
+}
+
+static int sn_defined(lua_State *L, char kind, const char *name)
+{
+    char k[160];
+    int r;
+    snprintf(k, sizeof k, "%c:%s", kind, name);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SN.names);
+    lua_getfield(L, -1, k);
+    r = !lua_isnil(L, -1);
+    lua_pop(L, 2);
+    return r;
+}
+
+static void sn_ref(char kind, const char *name)             /* a 4-byte pointer to a named object */
+{
+    if (SN.nfx == SN.capfx) { SN.capfx = SN.capfx ? SN.capfx * 2 : 4096; SN.fx = realloc(SN.fx, (size_t)SN.capfx * sizeof *SN.fx); }
+    SN.fx[SN.nfx].pos = (uint32_t)SN.img.n;
+    if ((SN.fx[SN.nfx].name = malloc(strlen(name) + 3))) { SN.fx[SN.nfx].name[0] = kind; SN.fx[SN.nfx].name[1] = ':'; strcpy(SN.fx[SN.nfx].name + 2, name); }
+    SN.nfx++;
+    sb_le(&SN.img, 0, 4);
+}
+
+static void sn_align(void) { while (SN.img.n & 3) sb_le(&SN.img, 0, 1); }
+
+/* a WAV file as signed 8-bit samples (8-bit or 16-bit PCM, first channel) */
+static int8_t *wav_read(Pack *p, const char *rel, uint32_t *n)
+{
+    size_t len, o = 12;
+    uint8_t *d = read_file(p, rel, &len);
+    int bits = 8, ch = 1;
+    int8_t *out = NULL;
+    *n = 0;
+    if (!d) return NULL;
+    if (len < 12 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4)) { free(d); return NULL; }
+    while (o + 8 <= len) {
+        uint32_t cl = d[o + 4] | d[o + 5] << 8 | d[o + 6] << 16 | (uint32_t)d[o + 7] << 24;
+        if (!memcmp(d + o, "fmt ", 4) && cl >= 16) { ch = d[o + 10] | d[o + 11] << 8; bits = d[o + 22] | d[o + 23] << 8; }
+        if (!memcmp(d + o, "data", 4)) {
+            uint32_t i, step = (uint32_t)(bits / 8) * (uint32_t)(ch ? ch : 1);
+            if (o + 8 + cl > len) cl = (uint32_t)(len - o - 8);
+            *n = step ? cl / step : 0;
+            if ((out = malloc(*n + 1)))
+                for (i = 0; i < *n; i++) {
+                    const uint8_t *s = d + o + 8 + i * step;
+                    out[i] = bits == 16 ? (int8_t)s[1] : (int8_t)(s[0] - 128);
+                }
+            break;
+        }
+        o += 8 + cl + (cl & 1);
+    }
+    free(d);
+    return out;
+}
+
+static void sn_voicegroup(Pack *p, const char *name);
+
+static void sn_tones(Pack *p, int t)                       /* the tone list at stack index t */
+{
+    lua_State *L = p->L;
+    int n = (int)lua_rawlen(L, t), i;
+    for (i = 1; i <= n; i++) {
+        int e;
+        lua_rawgeti(L, t, i);
+        e = lua_gettop(L);
+        sb_le(&SN.img, (uint32_t)fint(L, e, "type", 0), 1); sb_le(&SN.img, (uint32_t)fint(L, e, "key", 0), 1);
+        sb_le(&SN.img, (uint32_t)fint(L, e, "length", 0), 1); sb_le(&SN.img, (uint32_t)fint(L, e, "pan_sweep", 0), 1);
+        lua_getfield(L, e, "sample"); lua_getfield(L, e, "wave"); lua_getfield(L, e, "voices");
+        if (lua_isstring(L, -3)) sn_ref('s', lua_tostring(L, -3));
+        else if (lua_isstring(L, -2)) sn_ref('w', lua_tostring(L, -2));
+        else if (lua_isstring(L, -1)) sn_ref('g', lua_tostring(L, -1));
+        else sb_le(&SN.img, (uint32_t)lua_tointeger(L, (lua_getfield(L, e, "value"), -1)), 4);
+        lua_settop(L, e);
+        lua_getfield(L, e, "keysplit");
+        if (lua_isstring(L, -1)) sn_ref('k', lua_tostring(L, -1));
+        else if (!lua_isnil(L, (lua_getfield(L, e, "env"), -1))) sb_le(&SN.img, (uint32_t)lua_tointeger(L, -1), 4);
+        else {
+            sb_le(&SN.img, (uint32_t)fint(L, e, "attack", 0), 1); sb_le(&SN.img, (uint32_t)fint(L, e, "decay", 0), 1);
+            sb_le(&SN.img, (uint32_t)fint(L, e, "sustain", 0), 1); sb_le(&SN.img, (uint32_t)fint(L, e, "release", 0), 1);
+        }
+        lua_settop(L, t);
+    }
+}
+
+/* voice groups are loaded when something names them; the ones they name follow */
+static void sn_voicegroup(Pack *p, const char *name)
+{
+    lua_State *L = p->L;
+    char rel[200];
+    int top = lua_gettop(L), t, n, i;
+    if (sn_defined(L, 'g', name)) return;
+    snprintf(rel, sizeof rel, "sound/voicegroups/%s.lua", name);
+    if (load_table(p, rel)) { fprintf(stderr, "pack: %s missing\n", rel); SN.bad++; return; }
+    t = lua_gettop(L);
+    sn_align();
+    sn_define(L, 'g', name, (uint32_t)SN.img.n);
+    sn_tones(p, t);
+    n = (int)lua_rawlen(L, t);
+    for (i = 1; i <= n; i++) {
+        char sub[128];
+        lua_rawgeti(L, t, i);
+        lua_getfield(L, -1, "voices");
+        if (lua_isstring(L, -1)) { snprintf(sub, sizeof sub, "%s", lua_tostring(L, -1)); lua_settop(L, t); sn_voicegroup(p, sub); }
+        lua_settop(L, t);
+    }
+    lua_settop(L, top);
+}
+
+static int sn_token(const char *tk, uint32_t *v)          /* a one-byte token: 1, or 0 for a label */
+{
+    static const struct { const char *n; uint8_t c; } cmds[] = {
+        {"FINE", 0xB1}, {"GOTO", 0xB2}, {"PATT", 0xB3}, {"PEND", 0xB4}, {"REPT", 0xB5}, {"MEMACC", 0xB9}, {"PRIO", 0xBA},
+        {"TEMPO", 0xBB}, {"KEYSH", 0xBC}, {"VOICE", 0xBD}, {"VOL", 0xBE}, {"PAN", 0xBF}, {"BEND", 0xC0}, {"BENDR", 0xC1},
+        {"LFOS", 0xC2}, {"LFODL", 0xC3}, {"MOD", 0xC4}, {"MODT", 0xC5}, {"TUNE", 0xC8}, {"XCMD", 0xCD}, {"EOT", 0xCE},
+        {"TIE", 0xCF},
+    };
+    static const uint8_t clk[49] = {
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+        28, 30, 32, 36, 40, 42, 44, 48, 52, 54, 56, 60, 64, 66, 68, 72, 76, 78, 80, 84, 88, 90, 92, 96
+    };
+    static const char *const kn[12] = {"Cn", "Cs", "Dn", "Ds", "En", "Fn", "Fs", "Gn", "Gs", "An", "As", "Bn"};
+    unsigned i;
+    char *end;
+    long x;
+    for (i = 0; i < sizeof cmds / sizeof *cmds; i++) if (!strcmp(tk, cmds[i].n)) { *v = cmds[i].c; return 1; }
+    if ((tk[0] == 'W' || tk[0] == 'N') && tk[1] >= '0' && tk[1] <= '9' && tk[2] >= '0' && tk[2] <= '9' && !tk[3]) {
+        int len = (tk[1] - '0') * 10 + (tk[2] - '0');
+        for (i = tk[0] == 'W' ? 0 : 1; i < 49; i++) if (clk[i] == len) { *v = tk[0] == 'W' ? 0x80 + i : 0xCF + i; return 1; }
+    }
+    if (tk[0] == 'v' && tk[1] >= '0' && tk[1] <= '9') { *v = (uint32_t)strtol(tk + 1, NULL, 10); return 1; }
+    if (!strncmp(tk, "gtp", 3) && tk[3] >= '1' && tk[3] <= '3' && !tk[4]) { *v = (uint32_t)(tk[3] - '0'); return 1; }
+    for (i = 0; i < 12; i++)
+        if (!strncmp(tk, kn[i], 2)) {
+            const char *o = tk + 2;
+            int neg = *o == 'M', oct;
+            if (neg) o++;
+            if (*o < '0' || *o > '9' || o[1]) break;
+            oct = (*o - '0') * (neg ? -1 : 1);
+            *v = (uint32_t)((oct + 2) * 12 + (int)i);
+            return 1;
+        }
+    x = strtol(tk, &end, 0);
+    if (*tk && !*end) { *v = (uint32_t)x & 0xFF; return 1; }
+    return 0;
+}
+
+static void sn_sequence(Pack *p, const char *src)
+{
+    const char *s = src;
+    char tk[128];
+    while (*s) {
+        size_t n = 0;
+        uint32_t v;
+        while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+        if (!*s) break;
+        if (*s == '-' && s[1] == '-') { while (*s && *s != '\n') s++; continue; }   /* comment */
+        while (s[n] && s[n] != ' ' && s[n] != '\t' && s[n] != '\n' && s[n] != '\r' && n < sizeof tk - 1) n++;
+        memcpy(tk, s, n); tk[n] = 0; s += n;
+        if (tk[0] == '@') sn_define(p->L, 'l', tk + 1, (uint32_t)SN.img.n);
+        else if (tk[0] == '#') sb_le(&SN.img, (uint32_t)strtoul(tk + 1, NULL, 0), 4);
+        else if (sn_token(tk, &v)) sb_le(&SN.img, v, 1);
+        else sn_ref('l', tk);
+    }
+}
+
+int pack_sound(Pack *p, World *w)
+{
+    lua_State *L = p->L;
+    int n, i, t, top;
+    uint32_t st;
+    if (p->sound.data) { w->sound = &p->sound; w->sound_table = p->sound_table; return 0; }
+    lua_settop(L, 0);
+    if (load_table(p, "sound/songs.lua")) return 1;        /* no sound: it stays in the ROM */
+    memset(&SN, 0, sizeof SN);
+    lua_newtable(L); SN.names = luaL_ref(L, LUA_REGISTRYINDEX);
+    sb_le(&SN.img, 0, 4); sb_le(&SN.img, 0, 4);
+    t = 1;
+    if (!load_table(p, "sound/samples.lua")) {             /* samples: header + signed 8-bit data */
+        int e = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, e)) {
+            char file[200];
+            uint32_t cnt;
+            int8_t *pcm;
+            int s2 = lua_gettop(L);
+            snprintf(file, sizeof file, "sound/");
+            fstr(L, s2, "file", file + 6, sizeof file - 6);
+            if ((pcm = wav_read(p, file, &cnt))) {
+                sn_align();
+                sn_define(L, 's', lua_tostring(L, -2), (uint32_t)SN.img.n);
+                sb_le(&SN.img, (uint32_t)lua_tointeger(L, (lua_getfield(L, s2, "flags"), -1)), 4); lua_pop(L, 1);
+                sb_le(&SN.img, (uint32_t)lua_tointeger(L, (lua_getfield(L, s2, "pitch"), -1)), 4); lua_pop(L, 1);
+                sb_le(&SN.img, (uint32_t)lua_tointeger(L, (lua_getfield(L, s2, "loop_start"), -1)), 4); lua_pop(L, 1);
+                sb_le(&SN.img, cnt, 4);
+                sb_put(&SN.img, pcm, cnt);
+                free(pcm);
+            } else { fprintf(stderr, "pack: %s missing\n", file); SN.bad++; }
+            lua_settop(L, s2 - 1);
+        }
+        lua_settop(L, e - 1);
+    }
+    if (!load_table(p, "sound/waves.lua")) {               /* programmable waves: 16 bytes */
+        int e = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, e)) {
+            const char *h = lua_tostring(L, -1);
+            int k;
+            sn_define(L, 'w', lua_tostring(L, -2), (uint32_t)SN.img.n);
+            for (k = 0; k < 16; k++) { char b[3] = {h && h[k * 2] ? h[k * 2] : '0', h && h[k * 2] ? h[k * 2 + 1] : '0', 0}; sb_le(&SN.img, (uint32_t)strtoul(b, NULL, 16), 1); }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, e - 1);
+    }
+    if (!load_table(p, "sound/keysplits.lua")) {           /* key split tables: 128 bytes */
+        int e = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, e)) {
+            int k;
+            sn_define(L, 'k', lua_tostring(L, -2), (uint32_t)SN.img.n);
+            for (k = 1; k <= 128; k++) { lua_rawgeti(L, -1, k); sb_le(&SN.img, (uint32_t)lua_tointeger(L, -1), 1); lua_pop(L, 1); }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, e - 1);
+    }
+    n = (int)lua_rawlen(L, t);
+    for (i = 1; i <= n; i++) {                             /* songs: header, sequence data; their voice groups */
+        char song[128], rel[200], vg[128];
+        lua_rawgeti(L, t, i);
+        if (!lua_istable(L, -1)) { lua_pop(L, 1); continue; }
+        lua_rawgeti(L, -1, 1);
+        snprintf(song, sizeof song, "%s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+        lua_pop(L, 2);
+        if (!song[0] || sn_defined(L, 'h', song)) continue;
+        snprintf(rel, sizeof rel, "sound/songs/%s.lua", song);
+        top = lua_gettop(L);
+        if (load_table(p, rel)) { fprintf(stderr, "pack: %s missing\n", rel); SN.bad++; continue; }
+        {
+            int e = lua_gettop(L), nt, k;
+            lua_getfield(L, e, "tracks"); nt = (int)lua_rawlen(L, -1); lua_pop(L, 1);
+            sn_align();
+            sn_define(L, 'h', song, (uint32_t)SN.img.n);
+            sb_le(&SN.img, (uint32_t)nt, 1); sb_le(&SN.img, (uint32_t)fint(L, e, "blocks", 0), 1);
+            sb_le(&SN.img, (uint32_t)fint(L, e, "priority", 0), 1); sb_le(&SN.img, (uint32_t)fint(L, e, "reverb", 0), 1);
+            vg[0] = 0; fstr(L, e, "voicegroup", vg, sizeof vg);
+            if (vg[0]) sn_ref('g', vg); else sb_le(&SN.img, 0, 4);
+            lua_getfield(L, e, "tracks");
+            for (k = 1; k <= nt; k++) { lua_rawgeti(L, -1, k); if (lua_isstring(L, -1) && *lua_tostring(L, -1)) sn_ref('l', lua_tostring(L, -1)); else sb_le(&SN.img, 0, 4); lua_pop(L, 1); }
+            lua_pop(L, 1);
+            lua_getfield(L, e, "data");
+            if (lua_isstring(L, -1)) sn_sequence(p, lua_tostring(L, -1));
+            lua_settop(L, e);
+            if (vg[0]) sn_voicegroup(p, vg);
+        }
+        lua_settop(L, top);
+    }
+    sn_align();                                             /* the song table */
+    st = (uint32_t)SN.img.n;
+    for (i = 1; i <= n; i++) {
+        lua_rawgeti(L, t, i);
+        if (lua_istable(L, -1)) {
+            lua_rawgeti(L, -1, 1);
+            if (lua_isstring(L, -1)) sn_ref('h', lua_tostring(L, -1)); else sb_le(&SN.img, 0, 4);
+            lua_pop(L, 1);
+            lua_rawgeti(L, -1, 2); sb_le(&SN.img, (uint32_t)lua_tointeger(L, -1), 2); lua_pop(L, 1);
+            lua_rawgeti(L, -1, 3); sb_le(&SN.img, (uint32_t)lua_tointeger(L, -1), 2); lua_pop(L, 1);
+        } else sb_le(&SN.img, 0, 4), sb_le(&SN.img, 0, 4);
+        lua_pop(L, 1);
+    }
+    for (i = 0; i < SN.nfx; i++) {                         /* pointers */
+        uint32_t v = 0;
+        if (SN.fx[i].name) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, SN.names);
+            lua_getfield(L, -1, SN.fx[i].name);
+            if (lua_isinteger(L, -1)) v = 0x08000000u | (uint32_t)lua_tointeger(L, -1);
+            else if (SN.bad++ < 10) fprintf(stderr, "pack: sound: %s is not defined\n", SN.fx[i].name);
+            lua_pop(L, 2);
+            free(SN.fx[i].name);
+        }
+        SN.img.d[SN.fx[i].pos] = (uint8_t)v; SN.img.d[SN.fx[i].pos + 1] = (uint8_t)(v >> 8);
+        SN.img.d[SN.fx[i].pos + 2] = (uint8_t)(v >> 16); SN.img.d[SN.fx[i].pos + 3] = (uint8_t)(v >> 24);
+    }
+    free(SN.fx);
+    luaL_unref(L, LUA_REGISTRYINDEX, SN.names);
+    lua_settop(L, 0);
+    p->sound.data = SN.img.d; p->sound.size = SN.img.n; p->sound.profile = w->rom ? w->rom->profile : NULL;
+    p->sound_table = st;
+    w->sound = &p->sound; w->sound_table = st;
+    if (SN.bad) fprintf(stderr, "pack: %d problems in the sound data\n", SN.bad);
+    return SN.bad ? -1 : 0;
+}
+
+/* a cry by cry id: signed 8-bit samples (malloc'd), sample count, pitch (rate * 1024); species -> cry id */
+int pack_cry(Pack *p, unsigned id, int8_t **pcm, uint32_t *n, uint32_t *pitch)
+{
+    lua_State *L = p->L;
+    char file[200];
+    int r = -1;
+    lua_settop(L, 0);
+    if (load_table(p, "sound/cries.lua")) return -1;
+    lua_getfield(L, 1, "cries");
+    lua_rawgeti(L, -1, (lua_Integer)id + 1);
+    if (lua_istable(L, -1)) {
+        int e = lua_gettop(L);
+        snprintf(file, sizeof file, "sound/");
+        fstr(L, e, "file", file + 6, sizeof file - 6);
+        *pitch = (uint32_t)fint(L, e, "pitch", 13379 * 1024);
+        if ((*pcm = wav_read(p, file, n))) r = 0;
+    }
+    lua_settop(L, 0);
+    return r;
+}
+
+int pack_cry_id(Pack *p, unsigned hoenn_index)
+{
+    lua_State *L = p->L;
+    int v = -1;
+    lua_settop(L, 0);
+    if (load_table(p, "sound/cries.lua")) return -1;
+    lua_getfield(L, 1, "species_cry");
+    lua_rawgeti(L, -1, (lua_Integer)hoenn_index + 1);
+    if (lua_isinteger(L, -1)) v = (int)lua_tointeger(L, -1);
+    lua_settop(L, 0);
     return v;
 }
