@@ -14,6 +14,9 @@ static const RomProfile profiles[] = {
     { "LeafGreen (USA) Rev 1",  "BPGE", 1, GAME_LEAFGREEN, LANG_EN, "7862c67bdecbe21d1d69ce082ce34327e1c6ed5e", "leafgreen_us_rev1.map", 1 },
     { "Feuerrot (DE) Rev 0",    "BPRD", 0, GAME_FIRERED,   LANG_DE, "18a3758ceeef2c77b315144be2c3910d6f1f69fe", "firered_de_rev0.map", 1 },
     { "Blattgruen (DE) Rev 0",  "BPGD", 0, GAME_LEAFGREEN, LANG_DE, "0802d1fb185ee3ed48d9a22afb25e66424076dac", "leafgreen_de_rev0.map", 1 },
+    /* Ruby/Sapphire: pret/pokeruby builds these byte-identically (exact symbol maps) */
+    { "Rubin (DE) Rev 0",       "AXVD", 0, GAME_RUBY,      LANG_DE, "1c2a53332382e14dab8815e3a6dd81ad89534050", "ruby_de_rev0.map", 1 },
+    { "Saphir (DE) Rev 1",      "AXPD", 1, GAME_SAPPHIRE,  LANG_DE, "7e6e034f9cdca6d2c4a270fdb50a94def5883d17", "sapphire_de_rev1.map", 1 },
 };
 
 const RomProfile *rom_profiles(size_t *count)

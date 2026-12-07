@@ -43,6 +43,20 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 - [ ] Miyoo Mini Plus with **Onion OS** (ARM32, SDL2 / framebuffer)
 - [ ] Switch: test the .nro on hardware, check button mapping
 
+## Hoenn: Ruby / Sapphire / Emerald (started 2026-12-07)
+Goal: the same engine plays the German Rubin (AXVD Rev 0), Saphir (AXPD Rev 1) and Smaragd (BPED) completely.
+Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version in data/.
+- [x] Symbol maps Rubin/Saphir: pret/pokeruby `ruby_de` / `sapphire_de_rev1` build byte-identical (exact maps)
+- [ ] Symbol map Smaragd (DE): pokeemerald (US) + US->DE matching like FireRed
+- [ ] M1 text: RS font (4bpp 8x16, fg 15 / shadow 14), dialogue frame and palette
+- [ ] M2 maps: RS metatile attributes (u16), fixed 2x2 border, behaviour ids per family (MB_* -> engine meaning)
+- [ ] M3 scripts: per-family command table + specials + std scripts (gen from pokeruby / pokeemerald)
+- [ ] M4 data: species/moves/items/trainers table names and layouts per family (gBaseStats etc.)
+- [ ] M5 new game: Birch intro, truck, Littleroot; title screen; main menu
+- [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
+- [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
+- [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald
+
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players
   (same device / split view, or LAN between devices)

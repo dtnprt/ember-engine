@@ -17,7 +17,7 @@ typedef struct {
     uint8_t  *pix;                 /* 8bpp palette indices, 64 bytes per 8x8 tile */
     unsigned  ntiles;
     uint32_t  pal[16][16];         /* RGBA (R in the low byte), colour 0 = transparent flag handled by index */
-    uint32_t  meta_off, attr_off;  /* file offsets of metatile u16[8] / attribute u32 arrays */
+    uint32_t  meta_off, attr_off;  /* file offsets of metatile u16[8] / attribute arrays */
 } Tileset;
 
 typedef struct { int dir, offset, group, num, w, h; uint16_t *grid; } Connection;
@@ -44,12 +44,17 @@ typedef struct {
     int         nbg;    BgEvent bg[64];
     uint16_t    music;
     uint32_t    header_off;
+    /* per engine family: FireRed 640/1024 tiles, 640 primary metatiles, 7/13 palettes, u32 attributes;
+       Ruby/Sapphire/Emerald 512/1024, 512, 6/12 (E 6/13), u16 attributes */
+    int         prim_tiles, prim_meta, total_meta, prim_pals, total_pals, attr16;
+    uint32_t    tile_bits;                 /* RS/E sTileBitAttributes (wild encounter / surfable per behaviour) */
 } Map;
 
 typedef struct {
     const Rom    *rom;
     const SymMap *sym;
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
+    uint32_t      tile_bits;               /* RS/E: sTileBitAttributes, 0 if none */
 } World;
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);

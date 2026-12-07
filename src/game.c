@@ -124,13 +124,13 @@ static void draw_tile(const Map *m, uint32_t *fb, unsigned entry, int sx, int sy
 {
     unsigned tile = entry & 0x3FF, pal = entry >> 12;
     int hf = (entry >> 10) & 1, vf = (entry >> 11) & 1, px, py;
-    const Tileset *ts = tile < NUM_TILES_PRIMARY ? &m->pri : &m->sec;
+    const Tileset *ts = tile < (unsigned)m->prim_tiles ? &m->pri : &m->sec;
     const uint8_t *src;
     const uint32_t *pl;
-    if (tile >= NUM_TILES_PRIMARY) tile -= NUM_TILES_PRIMARY;
-    if (tile >= ts->ntiles || pal >= NUM_PALS_TOTAL) return;
+    if (tile >= (unsigned)m->prim_tiles) tile -= (unsigned)m->prim_tiles;
+    if (tile >= ts->ntiles || pal >= (unsigned)m->total_pals) return;
     src = ts->pix + (size_t)tile * 64;
-    pl = (pal < NUM_PALS_PRIMARY ? m->pri.pal : m->sec.pal)[pal];
+    pl = (pal < (unsigned)m->prim_pals ? m->pri.pal : m->sec.pal)[pal];
     for (py = 0; py < 8; py++) {
         int dy = sy + py;
         if (dy < 0 || dy >= view_h) continue;
@@ -152,10 +152,10 @@ static void draw_bg(const Map *m, uint32_t *fb, int pass, int camx, int camy)
             unsigned id = map_draw_id(m, bx, by), type, layer;
             uint32_t mo;
             int sx = bx * 16 - camx, sy = by * 16 - camy;
-            if (id >= NUM_METATILES_PRIMARY + 384) id = 0;
+            if (id >= (unsigned)m->total_meta) id = 0;
             type = (map_attr(m, id) >> 29) & 3;
             if (type > 2) type = 0;
-            mo = (id < NUM_METATILES_PRIMARY ? m->pri.meta_off + id * 16 : m->sec.meta_off + (id - NUM_METATILES_PRIMARY) * 16);
+            mo = (id < (unsigned)m->prim_meta ? m->pri.meta_off + id * 16 : m->sec.meta_off + (id - (unsigned)m->prim_meta) * 16);
             if (mo + 16 > r->size) continue;
             for (layer = 0; layer < 2; layer++) {
                 int k;
@@ -225,7 +225,7 @@ static void door_draw(Game *g, uint32_t *fb, int camx, int camy)
         int bx = g->door.x * 16 - camx, by = (g->door.y - (g->door.large ? 1 - part : 0)) * 16 - camy;
         for (k = 0; k < 4; k++) {
             unsigned pal = r->data[pals + part * 4 + k];
-            const uint32_t *pl = (pal < NUM_PALS_PRIMARY ? g->map.pri.pal : g->map.sec.pal)[pal % NUM_PALS_TOTAL];
+            const uint32_t *pl = (pal < (unsigned)g->map.prim_pals ? g->map.pri.pal : g->map.sec.pal)[pal % (unsigned)g->map.total_pals];
             uint32_t src = tiles + (uint32_t)(off + part * 4 + k) * 32;
             if (src + 32 > r->size) return;
             for (py = 0; py < 8; py++)

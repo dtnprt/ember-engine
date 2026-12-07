@@ -21,6 +21,7 @@ int world_init(World *w, const Rom *rom, const SymMap *sym, const char **err)
         *err = "required symbols missing from map file";
         return -1;
     }
+    if (rom_family(rom) != FAM_FRLG && symmap_lookup(sym, "sTileBitAttributes", &w->tile_bits)) w->tile_bits = 0;
     return 0;
 }
 
@@ -30,7 +31,9 @@ static uint32_t rgb(uint16_t c)
     return 0xFF000000u | b << 16 | g << 8 | r;
 }
 
-static int tileset_load(const Rom *r, uint32_t off, Tileset *t)
+#include "behavior_map.inc"
+
+static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int prim_tiles)
 {
     uint32_t tp, pp, mp, ap;
     uint8_t *raw = NULL;
@@ -40,13 +43,14 @@ static int tileset_load(const Rom *r, uint32_t off, Tileset *t)
     memset(t, 0, sizeof *t);
     if (off == 0xFFFFFFFFu || off + 0x18 > r->size) return -1;
     secondary = r->data[off + 1];
-    tp = ptr_at(r, off + 4); pp = ptr_at(r, off + 8); mp = ptr_at(r, off + 12); ap = ptr_at(r, off + 0x14);
+    tp = ptr_at(r, off + 4); pp = ptr_at(r, off + 8); mp = ptr_at(r, off + 12);
+    ap = ptr_at(r, off + (attr16 ? 0x10 : 0x14));              /* RS/E: attributes before the callback */
     if (tp == 0xFFFFFFFFu || pp == 0xFFFFFFFFu || mp == 0xFFFFFFFFu || ap == 0xFFFFFFFFu) return -1;
     if (r->data[off]) {
         raw = lz77_decompress(r->data + tp, r->size - tp, &raw_len);
         if (!raw) return -1;
     } else {
-        raw_len = (secondary ? NUM_TILES_TOTAL - NUM_TILES_PRIMARY : NUM_TILES_PRIMARY) * 32u;
+        raw_len = (secondary ? NUM_TILES_TOTAL - (unsigned)prim_tiles : (unsigned)prim_tiles) * 32u;
         if (tp + raw_len > r->size) raw_len = r->size - tp;
         raw = malloc(raw_len);
         if (!raw) return -1;
@@ -102,13 +106,22 @@ int map_load(const World *w, int group, int num, Map *m)
     m->grid = load_grid(r, lay, &m->w, &m->h);
     if (!m->grid) return -1;
     m->music = rd16(r, hdr + 0x10);
-    m->bw = r->data[lay + 0x18]; m->bh = r->data[lay + 0x19];
+    if (rom_family(r) == FAM_FRLG) {
+        m->prim_tiles = 640; m->prim_meta = 640; m->total_meta = 1024; m->prim_pals = 7; m->total_pals = 13; m->attr16 = 0;
+        m->bw = r->data[lay + 0x18]; m->bh = r->data[lay + 0x19];
+    } else {                                                /* RS/E: fixed 2x2 border, no size fields */
+        m->prim_tiles = 512; m->prim_meta = 512; m->total_meta = 1024; m->prim_pals = 6;
+        m->total_pals = rom_family(r) == FAM_E ? 13 : 12; m->attr16 = 1;
+        m->bw = 2; m->bh = 2;
+    }
+    m->tile_bits = w->tile_bits;
     if (m->bw < 1 || m->bh < 1 || m->bw * m->bh > 16) { m->bw = 2; m->bh = 2; }
     {
         uint32_t bo = ptr_at(r, lay + 8);
         for (i = 0; i < m->bw * m->bh; i++) m->border[i] = bo != 0xFFFFFFFFu ? rd16(r, bo + i * 2) : 0;
     }
-    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri) || tileset_load(r, ptr_at(r, lay + 0x14), &m->sec)) {
+    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri, m->attr16, m->prim_tiles) ||
+        tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles)) {
         map_free(m); return -1;
     }
     cn = ptr_at(r, hdr + 0x0C);
@@ -210,8 +223,25 @@ unsigned map_draw_id(const Map *m, int x, int y)
     return m->border[(((y % m->bh) + m->bh) % m->bh) * m->bw + (((x % m->bw) + m->bw) % m->bw)] & 0x3FF;
 }
 
+/* metatile attributes in the FireRed layout: behaviour (bits 0-8, FireRed MB_* ids), encounter type (24-26:
+   1 land, 2 water), layer type (29-30). RS/E u16 attributes (behaviour 0-7, layer 12-15) are converted. */
 uint32_t map_attr(const Map *m, unsigned id)
 {
-    uint32_t o = id < NUM_METATILES_PRIMARY ? m->pri.attr_off + id * 4 : m->sec.attr_off + (id - NUM_METATILES_PRIMARY) * 4;
-    return o + 4 <= m->rom->size ? rom_u32(m->rom, o) : 0;
+    unsigned pm = (unsigned)m->prim_meta;
+    if (m->attr16) {
+        uint32_t o = id < pm ? m->pri.attr_off + id * 2 : m->sec.attr_off + (id - pm) * 2;
+        unsigned a, beh, enc = 0;
+        if (o + 2 > m->rom->size) return 0;
+        a = m->rom->data[o] | m->rom->data[o + 1] << 8;
+        beh = a & 0xFF;
+        if (m->tile_bits) {
+            unsigned bits = m->rom->data[m->tile_bits + beh];
+            if (bits & 1) enc = (bits & 2) ? 2 : 1;
+        }
+        return (uint32_t)rs_behavior[beh] | (uint32_t)enc << 24 | (uint32_t)((a >> 12) & 3) << 29;
+    }
+    {
+        uint32_t o = id < pm ? m->pri.attr_off + id * 4 : m->sec.attr_off + (id - pm) * 4;
+        return o + 4 <= m->rom->size ? rom_u32(m->rom, o) : 0;
+    }
 }

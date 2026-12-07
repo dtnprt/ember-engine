@@ -6,7 +6,10 @@
 #define ROM_SIZE_16M 0x1000000u
 
 typedef enum { LANG_EN, LANG_DE } RomLang;
-typedef enum { GAME_FIRERED, GAME_LEAFGREEN } RomGame;
+typedef enum { GAME_FIRERED, GAME_LEAFGREEN, GAME_RUBY, GAME_SAPPHIRE, GAME_EMERALD } RomGame;
+/* engine family: the games of one family share data layouts, script commands and specials */
+typedef enum { FAM_FRLG, FAM_RS, FAM_E } RomFamily;
+#define GAME_FAMILY(g) ((g) <= GAME_LEAFGREEN ? FAM_FRLG : (g) <= GAME_SAPPHIRE ? FAM_RS : FAM_E)
 
 /* Known, verified ROM versions. A profile later carries the offset tables. */
 typedef struct {
@@ -38,6 +41,8 @@ int  rom_load(Rom *rom, const char *path, const char **err);
 void rom_free(Rom *rom);
 
 const RomProfile *rom_profiles(size_t *count);
+
+static inline RomFamily rom_family(const Rom *r) { return r->profile ? GAME_FAMILY(r->profile->game) : FAM_FRLG; }
 
 static inline uint32_t rom_u32(const Rom *r, uint32_t off)
 {

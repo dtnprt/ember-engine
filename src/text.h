@@ -10,6 +10,9 @@ typedef struct {
     uint32_t   glyphs, widths;      /* sFontNormalLatinGlyphs (2bpp, 64 bytes/glyph) and widths */
     uint8_t    frame_pix[20][64];   /* gMenuMessageWindow_Gfx expanded to 8bpp indices */
     uint32_t   pal[16];             /* text window palette 0 (RGBA) */
+    int        rs;                  /* Ruby/Sapphire: 4bpp 8x16 font (15 = text, 14 = shadow), other frame */
+    uint8_t    rs_frame[14][64];    /* RS gDialogueFrame_Gfx (14 tiles) */
+    uint32_t   rs_fpal[16];         /* RS gFontDefaultPalette: the frame's palette */
     int        ok;
 } TextRes;
 
