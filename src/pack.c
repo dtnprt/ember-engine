@@ -26,6 +26,9 @@ struct Pack {
     Rom        code;                                           /* assembled scripts (pack_scripts) */
     uint32_t   scratch;                                        /* 64 KiB scratch + 64 KiB free space after them */
     Rom        sound;                                          /* assembled sound data (pack_sound) */
+    Rom        assets;                                         /* assembled named assets (pack_assets) */
+    struct AssetName { char *name; uint32_t off; } *asset_names;
+    int        nasset_names;
     uint32_t   sound_table;
     int        labels;                                         /* registry ref: label -> offset in code */
 };
@@ -140,6 +143,8 @@ void pack_close(Pack *p)
     zip_close(p->zip);
     for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
     for (i = 0; i < 256; i++) free(p->obj_name[i]);
+    for (i = 0; i < p->nasset_names; i++) free(p->asset_names[i].name);
+    free(p->asset_names); free(p->assets.data);
     free(p->code.data); free(p->sound.data); free(p->maps); free(p);
 }
 
@@ -1938,4 +1943,180 @@ int pack_cry_id(Pack *p, unsigned hoenn_index)
     if (lua_isinteger(L, -1)) v = (int)lua_tointeger(L, -1);
     lua_settop(L, 0);
     return v;
+}
+
+typedef struct AssetName AssetName;
+
+/* ---- named assets (gfx/assets.lua) ----------------------------------------------------------------------------
+ * Tiles (PNG), maps, palettes, texts, bytes and tables are assembled into one image (World.assets); compressed
+ * ones are written as LZ77 again (literal blocks only), so the engine's readers stay as they are. */
+
+
+static void as_lz_store(SBuf *b, const uint8_t *d, size_t n)   /* LZ77 made of literal blocks */
+{
+    size_t i;
+    sb_le(b, 0x10 | (uint32_t)n << 8, 4);
+    for (i = 0; i < n; i += 8) {
+        size_t k = n - i < 8 ? n - i : 8;
+        sb_le(b, 0, 1);
+        sb_put(b, d + i, k);
+    }
+}
+
+static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 0; }
+static void hex_put(SBuf *b, const char *h)
+{
+    while (h && h[0] && h[1]) { uint8_t v = (uint8_t)(hexval(h[0]) << 4 | hexval(h[1])); sb_put(b, &v, 1); h += 2; }
+}
+
+static int as_cmp(const void *a, const void *b) { return strcmp(((const AssetName *)a)->name, ((const AssetName *)b)->name); }
+
+/* the asset at stack index e, named name: its bytes into out (0 on success) */
+static int as_build(Pack *p, int e, const char *name, SBuf *out)
+{
+    lua_State *L = p->L;
+    char kind[16] = "", file[200];
+    int lz;
+    SBuf raw = {0};
+    fstr(L, e, "kind", kind, sizeof kind);
+    lua_getfield(L, e, "lz"); lz = lua_toboolean(L, -1); lua_pop(L, 1);
+    if (!strcmp(kind, "tiles") || !strcmp(kind, "tiles8")) {
+        int bpp8 = kind[5] == '8', nt = fint(L, e, "tiles", 0), t, x, y;
+        uint32_t w = 0, h = 0;
+        size_t len;
+        uint8_t *png, *img;
+        snprintf(file, sizeof file, "gfx/");
+        fstr(L, e, "file", file + 4, sizeof file - 4);
+        if (!(png = read_file(p, file, &len))) { fprintf(stderr, "pack: %s missing\n", file); return -1; }
+        img = png_read_indexed_mem(png, len, &w, &h, NULL);
+        free(png);
+        if (!img || w < 8) { free(img); fprintf(stderr, "pack: %s is not an indexed PNG\n", file); return -1; }
+        for (t = 0; t < nt; t++) {
+            uint32_t tx = (uint32_t)t % (w / 8), ty = (uint32_t)t / (w / 8);
+            for (y = 0; y < 8; y++)
+                for (x = 0; x < 8; x += bpp8 ? 1 : 2) {
+                    size_t at = ((size_t)ty * 8 + (size_t)y) * w + tx * 8 + (size_t)x;
+                    uint8_t v = (ty * 8 + (uint32_t)y) < h ? (bpp8 ? img[at] : (uint8_t)((img[at] & 15) | (img[at + 1] & 15) << 4)) : 0;
+                    sb_put(&raw, &v, 1);
+                }
+        }
+        free(img);
+        lua_getfield(L, e, "tail"); hex_put(&raw, lua_tostring(L, -1)); lua_pop(L, 1);
+    } else if (!strcmp(kind, "map") || !strcmp(kind, "pal")) {
+        int n, i;
+        lua_getfield(L, e, "data");
+        n = (int)lua_rawlen(L, -1);
+        for (i = 1; i <= n; i++) { lua_rawgeti(L, -1, i); sb_le(&raw, (uint32_t)lua_tointeger(L, -1), 2); lua_pop(L, 1); }
+        lua_pop(L, 1);
+        lua_getfield(L, e, "last"); if (lua_isinteger(L, -1)) sb_le(&raw, (uint32_t)lua_tointeger(L, -1), 1); lua_pop(L, 1);
+    } else if (!strcmp(kind, "text")) {
+        uint8_t buf[4096];
+        int n;
+        lua_getfield(L, e, "text");
+        n = text_from_utf8(gen3_charmap(), lua_isstring(L, -1) ? lua_tostring(L, -1) : "", buf, (int)sizeof buf);
+        lua_pop(L, 1);
+        sb_put(&raw, buf, (size_t)n + 1);
+    } else if (!strcmp(kind, "bytes")) {
+        lua_getfield(L, e, "hex"); hex_put(&raw, lua_tostring(L, -1)); lua_pop(L, 1);
+    } else if (!strcmp(kind, "table")) {
+        char fields[200] = "", *f[16];
+        int nf = 0, r, nr, k;
+        fstr(L, e, "fields", fields, sizeof fields);
+        for (f[nf] = strtok(fields, " "); f[nf] && nf < 15; f[++nf] = strtok(NULL, " ")) {}
+        lua_getfield(L, e, "rows");
+        nr = (int)lua_rawlen(L, -1);
+        for (r = 1; r <= nr; r++) {
+            lua_rawgeti(L, -1, r);
+            for (k = 0; k < nf; k++) {
+                lua_rawgeti(L, -1, k + 1);
+                if (lua_type(L, -1) == LUA_TSTRING) {        /* a pointer: fixed up once everything is placed */
+                    if (SN.nfx == SN.capfx) { SN.capfx = SN.capfx ? SN.capfx * 2 : 4096; SN.fx = realloc(SN.fx, (size_t)SN.capfx * sizeof *SN.fx); }
+                    SN.fx[SN.nfx].pos = (uint32_t)(out->n + raw.n);
+                    SN.fx[SN.nfx].name = malloc(strlen(lua_tostring(L, -1)) + 1);
+                    if (SN.fx[SN.nfx].name) strcpy(SN.fx[SN.nfx].name, lua_tostring(L, -1));
+                    SN.nfx++;
+                    sb_le(&raw, 0, 4);
+                } else sb_le(&raw, (uint32_t)lua_tointeger(L, -1), f[k][0] == 'p' || !strcmp(f[k], "u32") ? 4 : !strcmp(f[k], "u16") ? 2 : 1);
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        lz = 0;
+    } else { fprintf(stderr, "pack: asset %s: unknown kind \"%s\"\n", name, kind); return -1; }
+    if (lz) as_lz_store(out, raw.d, raw.n); else sb_put(out, raw.d, raw.n);
+    free(raw.d);
+    return 0;
+}
+
+int pack_assets(Pack *p, World *w)
+{
+    lua_State *L = p->L;
+    int t, bad = 0, i, pass, n0 = 0;
+    size_t cap = 0;
+    SBuf img = {0};
+    if (p->assets.data) { w->assets = &p->assets; return 0; }
+    lua_settop(L, 0);
+    if (load_table(p, "gfx/assets.lua")) return 1;          /* none: they stay in the ROM */
+    t = lua_gettop(L);
+    memset(&SN, 0, sizeof SN);
+    sb_le(&img, 0, 4);                                       /* offset 0 means "none" */
+    for (pass = 0; pass < 2; pass++) {                      /* assets, then aliases */
+        lua_pushnil(L);
+        while (lua_next(L, t)) {
+            const char *name = lua_tostring(L, -2);
+            char kind[16] = "";
+            if (lua_istable(L, -1) && name) {
+                int e = lua_gettop(L);
+                fstr(L, e, "kind", kind, sizeof kind);
+                if ((pass == 1) == !strcmp(kind, "alias")) {
+                    uint32_t off = 0;
+                    if (pass == 0) {
+                        while (img.n & 3) sb_le(&img, 0, 1);
+                        off = (uint32_t)img.n;
+                        if (as_build(p, e, name, &img)) bad++;
+                    } else {
+                        char of[128] = "";
+                        AssetName key, *hit;
+                        fstr(L, e, "of", of, sizeof of);
+                        key.name = of;
+                        hit = bsearch(&key, p->asset_names, (size_t)n0, sizeof key, as_cmp);   /* sorted part */
+                        if (hit) off = hit->off; else bad++;
+                    }
+                    if ((size_t)p->nasset_names == cap) { cap = cap ? cap * 2 : 1024; p->asset_names = realloc(p->asset_names, cap * sizeof *p->asset_names); }
+                    p->asset_names[p->nasset_names].name = malloc(strlen(name) + 1);
+                    strcpy(p->asset_names[p->nasset_names].name, name);
+                    p->asset_names[p->nasset_names].off = off;
+                    p->nasset_names++;
+                }
+            }
+            lua_settop(L, t + 1);                            /* keep the key for lua_next */
+        }
+        qsort(p->asset_names, (size_t)p->nasset_names, sizeof *p->asset_names, as_cmp);
+        n0 = p->nasset_names;
+    }
+    for (i = 0; i < SN.nfx; i++) {                          /* table pointers */
+        AssetName key, *hit;
+        uint32_t v = 0;
+        key.name = SN.fx[i].name;
+        hit = key.name ? bsearch(&key, p->asset_names, (size_t)p->nasset_names, sizeof key, as_cmp) : NULL;
+        if (hit) v = 0x08000000u | hit->off; else if (bad++ < 10) fprintf(stderr, "pack: asset %s is not defined\n", key.name ? key.name : "?");
+        img.d[SN.fx[i].pos] = (uint8_t)v; img.d[SN.fx[i].pos + 1] = (uint8_t)(v >> 8);
+        img.d[SN.fx[i].pos + 2] = (uint8_t)(v >> 16); img.d[SN.fx[i].pos + 3] = (uint8_t)(v >> 24);
+        free(SN.fx[i].name);
+    }
+    free(SN.fx); memset(&SN, 0, sizeof SN);
+    lua_settop(L, 0);
+    p->assets.data = img.d; p->assets.size = img.n; p->assets.profile = w->rom ? w->rom->profile : NULL;
+    w->assets = &p->assets;
+    if (bad) fprintf(stderr, "pack: %d problems in gfx/assets.lua\n", bad);
+    return bad ? -1 : 0;
+}
+
+uint32_t pack_asset(const Pack *p, const char *name)
+{
+    AssetName key, *hit;
+    key.name = (char *)name;
+    hit = p->nasset_names ? bsearch(&key, p->asset_names, (size_t)p->nasset_names, sizeof key, as_cmp) : NULL;
+    return hit ? hit->off : 0;
 }

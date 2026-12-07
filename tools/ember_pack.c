@@ -7,6 +7,7 @@
 #include "../src/symmap.h"
 #include "../src/world.h"
 #include "../src/png.h"
+#include "../src/lz77.h"
 #include "../src/text.h"
 #include "../src/zip.h"
 #include "../src/gamedata.h"
@@ -485,6 +486,7 @@ static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua
 
 #include "pack/scripts.inc"
 #include "pack/sound.inc"
+#include "pack/assets.inc"
 
 static void write_texts(GameData *d)
 {
@@ -949,6 +951,7 @@ int main(int argc, char **argv)
         write_data();
         write_scripts();
         write_sound();
+        write_assets();
         printf("  %d object graphics, surf blob, doors\n", nobj);
     }
     if (zw && zip_finish(zw)) die("cannot write the pack file");

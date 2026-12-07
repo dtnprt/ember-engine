@@ -53,11 +53,10 @@ typedef struct {
 static Oak O;
 
 /* ---- ROM access --------------------------------------------------------------------------------------- */
-static const Rom *rom(void) { return O.g->world->rom; }
+static const Rom *rom(void) { return O.g->world->assets; }
 static uint32_t sym(const char *n)
 {
-    uint32_t o = 0;
-    return symmap_lookup(O.g->world->sym, n, &o) ? 0 : o;
+    return world_asset(O.g->world, n);
 }
 static uint32_t rd32(uint32_t o) { const Rom *r = rom(); return o + 4 <= r->size ? (uint32_t)(r->data[o] | r->data[o + 1] << 8 | r->data[o + 2] << 16 | (uint32_t)r->data[o + 3] << 24) : 0; }
 static uint32_t ptr(uint32_t o) { uint32_t p = rd32(o); return (p >> 24) == 8 && (p & 0x1FFFFFF) < rom()->size ? p & 0x1FFFFFF : 0; }

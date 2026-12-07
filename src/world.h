@@ -79,6 +79,7 @@ typedef struct {
     const SymMap *sym;
     const Rom    *sound;                   /* sound memory for the MP2K player: the ROM, or a pack's (pack_sound) */
     uint32_t      sound_table;             /* its song table */
+    const Rom    *assets;                  /* named assets (src/assets.inc): the ROM, or a pack's (pack_assets) */
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
     uint32_t      tile_bits;               /* RS/E: sTileBitAttributes, 0 if none */
     struct Pack  *pack;                    /* maps come from this game pack if set (pack.h) */
@@ -87,6 +88,8 @@ typedef struct {
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);
 /* an event script by its label (pret name), as a script address (0x08xxxxxx); 0 if there is none */
+/* offset of a named asset (src/assets.inc) in w->assets, 0 if none */
+uint32_t world_asset(const World *w, const char *name);
 uint32_t world_script(const World *w, const char *label);
 int      map_load(const World *w, int group, int num, Map *m);
 /* overworld graphics: object sprites (0 if loaded), the surf blob (no palette: drawn with the player's),

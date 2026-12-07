@@ -33,7 +33,7 @@ static void decode_64(const uint8_t *raw, uint8_t *pix)
 /* Loads a 64x64 picture + palette given table entries {ptr,...} (8 bytes each). */
 int load_pic_tables(const World *w, uint32_t pic_tbl, uint32_t pal_tbl, unsigned idx, uint8_t *pix, uint32_t *pal)
 {
-    const Rom *r = w->rom;
+    const Rom *r = w->assets;
     uint32_t o;
     size_t n;
     uint8_t *raw;
@@ -61,9 +61,8 @@ int load_pic_tables(const World *w, uint32_t pic_tbl, uint32_t pal_tbl, unsigned
 
 int load_mon_pic(const World *w, unsigned species, int front, uint8_t *pix, uint32_t *pal)
 {
-    uint32_t o;
-    uint32_t pt = symmap_lookup(w->sym, front ? "gMonFrontPicTable" : "gMonBackPicTable", &o) ? 0 : o;
-    uint32_t pa = symmap_lookup(w->sym, "gMonPaletteTable", &o) ? 0 : o;
+    uint32_t pt = world_asset(w, front ? "gMonFrontPicTable" : "gMonBackPicTable");
+    uint32_t pa = world_asset(w, "gMonPaletteTable");
     return load_pic_tables(w, pt, pa, species, pix, pal);
 }
 

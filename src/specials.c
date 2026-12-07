@@ -14,7 +14,6 @@
 #define SV(n) (g->save.svars[(n) & 0x1F])
 #define RES SV(0xD)
 
-static uint32_t symo(const Game *g, const char *n) { uint32_t o; return symmap_lookup(g->world->sym, n, &o) ? 0 : o; }
 static const uint8_t *rom_sym_text(const Game *g, const char *n) { return game_text(g->world, n, 0); }
 static void copy_str(uint8_t *dst, const uint8_t *src, int max)
 {
@@ -738,9 +737,9 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     }
     if (IS("IsPlayerLeftOfVermilionSailor")) { *ret = cur_map(g) == MAP_VERMILION_CITY && g->x < 24; return 1; }
     if (IS("DoSeagallopFerryScene")) {
-        uint32_t t = symo(g, "sSeag");
+        uint32_t t = world_asset(g->world, "sSeag");
         unsigned d = SV(6) < 11 ? SV(6) : 0;
-        if (t) { const uint8_t *p = g->world->rom->data + t + d * 4; game_warp(g, p[0], p[1], -1, p[2], p[3]); }
+        if (t && t + d * 4 + 4 <= g->world->assets->size) { const uint8_t *p = g->world->assets->data + t + d * 4; game_warp(g, p[0], p[1], -1, p[2], p[3]); }
         return 1;
     }
     /* VS Seeker / rematches */

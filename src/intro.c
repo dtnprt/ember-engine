@@ -48,10 +48,9 @@ static Intro I;
 
 static uint32_t sym(const char *n)
 {
-    uint32_t o = 0;
-    return symmap_lookup(I.g->world->sym, n, &o) ? 0 : o;
+    return world_asset(I.g->world, n);
 }
-static const Rom *rom(void) { return I.g->world->rom; }
+static const Rom *rom(void) { return I.g->world->assets; }
 static void pal(int index, const char *n, int count) { uint32_t o = sym(n); if (o) ppu_pal(&I.sc.ppu, index, rom(), o, count); }
 static void bg_load(int bg, const char *tiles, const char *map)
 {
@@ -754,10 +753,10 @@ void intro_start(Game *g)
     intro_end();
     memset(&I, 0, sizeof I);
     I.g = g;
-    scene_init(&I.sc, g->world->rom, sym("gSineTable"));
-    for (i = 0; i < SH_COUNT; i++) I.sheet[i] = ppu_lz(g->world->rom, sym(sheet_sym[i]), &I.sheet_len[i]);
-    I.gf_text = ppu_lz(g->world->rom, sym("sGameFreakText_Gfx"), &I.gf_text_len);
-    I.gf_logo = ppu_lz(g->world->rom, sym("sGameFreakLogo_Gfx"), &I.gf_logo_len);
+    scene_init(&I.sc, g->world->assets, sym("gSineTable"));
+    for (i = 0; i < SH_COUNT; i++) I.sheet[i] = ppu_lz(g->world->assets, sym(sheet_sym[i]), &I.sheet_len[i]);
+    I.gf_text = ppu_lz(g->world->assets, sym("sGameFreakText_Gfx"), &I.gf_text_len);
+    I.gf_logo = ppu_lz(g->world->assets, sym("sGameFreakLogo_Gfx"), &I.gf_logo_len);
     I.ymod = 0;
     set_stage(S_COPYRIGHT);
 }

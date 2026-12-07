@@ -11,6 +11,13 @@ static uint32_t ptr_off(const Rom *r, uint32_t p)
 static uint32_t ptr_at(const Rom *r, uint32_t o) { return o + 4 <= r->size ? ptr_off(r, rom_u32(r, o)) : 0xFFFFFFFFu; }
 static uint16_t rd16(const Rom *r, uint32_t o) { return o + 2 <= r->size ? r->data[o] | r->data[o + 1] << 8 : 0; }
 
+uint32_t world_asset(const World *w, const char *name)
+{
+    uint32_t o = 0;
+    if (w->pack && w->assets != w->rom) return pack_asset(w->pack, name);
+    return symmap_lookup(w->sym, name, &o) ? 0 : o;
+}
+
 uint32_t world_script(const World *w, const char *label)
 {
     uint32_t o;
@@ -30,7 +37,7 @@ int world_init(World *w, const Rom *rom, const SymMap *sym, const char **err)
         return -1;
     }
     if (rom_family(rom) != FAM_FRLG && symmap_lookup(sym, "sTileBitAttributes", &w->tile_bits)) w->tile_bits = 0;
-    w->sound = rom; w->sound_table = w->song_table;
+    w->sound = rom; w->sound_table = w->song_table; w->assets = rom;
     return 0;
 }
 

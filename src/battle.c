@@ -3201,7 +3201,7 @@ static void common_start(Game *g)
     if (b->dbl) p2 = first_alive(g, 0, p0);
     f0 = first_alive(g, 1, -1); if (f0 < 0) f0 = 0;
     if (b->dbl) { f2 = first_alive(g, 1, f0); if (f2 < 0) b->dbl = 0; }
-    b->ppic_ok = !load_pic_tables(g->world, symo(g->world, "gTrainerBackPicTable"), symo(g->world, "gTrainerBackPicPaletteTable"),
+    b->ppic_ok = !load_pic_tables(g->world, world_asset(g->world, "gTrainerBackPicTable"), world_asset(g->world, "gTrainerBackPicPaletteTable"),
                                   b->kind == BK_OLD_MAN ? 2u : g->save.gender ? 1u : 0u, b->ppic, b->ppal);
     b->prev_music = g->want_music;
     /* foes appear */
@@ -3308,7 +3308,7 @@ void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t 
     b->trainer = 1; b->trainer_id = (int)tid; b->nfoe = te->nparty;
     b->defeat_text = defeat_text; b->win_text = win_text; b->early_rival = 0; b->no_blackout = 0;
     b->music = tc->battle_music;
-    b->tpic_ok = !load_pic_tables(g->world, symo(g->world, "gTrainerFrontPicTable"), symo(g->world, "gTrainerFrontPicPaletteTable"),
+    b->tpic_ok = !load_pic_tables(g->world, world_asset(g->world, "gTrainerFrontPicTable"), world_asset(g->world, "gTrainerFrontPicPaletteTable"),
                                   te->pic, b->tpic, b->tpal);
     for (k = 0; k < b->nfoe; k++) {
         const TrainerMon *tm = &te->party[k];

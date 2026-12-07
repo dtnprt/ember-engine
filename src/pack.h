@@ -43,6 +43,11 @@ int      pack_sound(Pack *p, World *w);
 int      pack_cry(Pack *p, unsigned id, int8_t **pcm, uint32_t *n, uint32_t *pitch);   /* by cry id; pcm malloc'd */
 int      pack_cry_id(Pack *p, unsigned hoenn_index);       /* cry id of species 277 + hoenn_index, -1 if none */
 
+/* named assets (gfx/assets.lua, src/assets.inc): assembled into an image, w->assets points at it.
+   0 = done, 1 = none in the pack, -1 = errors. pack_asset: an asset's offset in that image, 0 if none. */
+int      pack_assets(Pack *p, World *w);
+uint32_t pack_asset(const Pack *p, const char *name);
+
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
 const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n);

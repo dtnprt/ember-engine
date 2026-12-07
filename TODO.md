@@ -169,9 +169,12 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [ ] mods in pack mode: map/event API on pack maps (M.set_script etc. still work on ROM data only)
 - [x] named text codes (pret names: {PLAYER}, {COLOR RED}, {PAUSE 30}, {A_BUTTON}, battle {B_BUFF1}, \f, \v)
       instead of {XX} bytes; lossless (ROM and pack data/texts compare equal, story frames identical)
-- [ ] still read from the ROM: Seagallop ferry warps (sSeag), Oak intro texts (intro stage), graphics
+- [x] named assets (src/assets.inc -> gfx/assets.lua + PNGs): intro, title, Oak's speech (graphics + texts),
+      Pokémon/trainer pictures, icons, window frames, Seagallop warps; ROM vs pack identical (5525 checks FR,
+      tools/scenecheck: 5936 cut-scene frames FR + LG, story frames)
 - [x] audio (songs + voicegroups + samples + cries; render-compared bit-exact, FR DE/US and Rubin)
-- [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine
+- [ ] remove ROM code from the engine (pack-only engine; the ROM mode becomes ember-pack's job)
+- [ ] fonts/text window graphics and the remaining battle UI graphics through the same asset list
 - [ ] first-start: build the pack automatically from a ROM next to the binary
 - [ ] GBA export: pack -> pret decomp export -> GBA ROM (see spec "Back to the GBA"); Ember-Only scripts excluded
 - [ ] ember-edit: compact editor for Linux/Windows: ROM -> pack, pack -> ROM (via GBA export), edit maps,

@@ -1366,6 +1366,7 @@ int main(int argc, char **argv)
         pack_lua_files(W.pack, mod_pack_file);
         if (pack_scripts(W.pack, &W, script_cmd_find, mod_named_scripts) < 0) return 2;
         if ((cm = pack_script_memory(W.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
+        if (pack_sound(W.pack, &W) < 0 || pack_assets(W.pack, &W) < 0) return 2;
     }
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);

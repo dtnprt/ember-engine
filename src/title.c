@@ -34,22 +34,21 @@ static Title T;
 
 static uint32_t sym(const char *n)
 {
-    uint32_t o = 0;
-    return symmap_lookup(T.g->world->sym, n, &o) ? 0 : o;
+    return world_asset(T.g->world, n);
 }
-static void pal(int index, const char *n, int count) { uint32_t o = sym(n); if (o) ppu_pal(&T.sc.ppu, index, T.g->world->rom, o, count); }
+static void pal(int index, const char *n, int count) { uint32_t o = sym(n); if (o) ppu_pal(&T.sc.ppu, index, T.g->world->assets, o, count); }
 static void bg_load(int bg, const char *tiles, const char *map)
 {
     Ppu *p = &T.sc.ppu;
     uint32_t t = sym(tiles), m = sym(map);
-    if (t) ppu_bg_tiles(p, bg, T.g->world->rom, t, 1);
+    if (t) ppu_bg_tiles(p, bg, T.g->world->assets, t, 1);
     memset(p->bg[bg].map, 0, sizeof p->bg[bg].map);
-    if (m) ppu_bg_map(p, bg, T.g->world->rom, m, 1, 0);
+    if (m) ppu_bg_map(p, bg, T.g->world->assets, m, 1, 0);
 }
 static void read_pal(const char *n, uint16_t *out)
 {
     uint32_t o = sym(n);
-    const Rom *r = T.g->world->rom;
+    const Rom *r = T.g->world->assets;
     int i;
     for (i = 0; i < 16; i++) out[i] = o && o + i * 2 + 1 < r->size ? (uint16_t)((r->data[o + i * 2] | r->data[o + i * 2 + 1] << 8) & 0x7FFF) : 0;
 }
@@ -415,9 +414,9 @@ void title_start(Game *g)
     title_end();
     memset(&T, 0, sizeof T);
     T.g = g;
-    scene_init(&T.sc, g->world->rom, 0);
+    scene_init(&T.sc, g->world->assets, 0);
     p = &T.sc.ppu;
-    for (i = 0; i < SH_COUNT; i++) T.sheet[i] = ppu_lz(g->world->rom, sym((leafgreen() ? lg_sheets : sheets)[i]), &T.sheet_len[i]);
+    for (i = 0; i < SH_COUNT; i++) T.sheet[i] = ppu_lz(g->world->assets, sym((leafgreen() ? lg_sheets : sheets)[i]), &T.sheet_len[i]);
     read_pal("gGraphics_TitleScreen_BackgroundPals", T.bgpal);
     read_pal("gGraphics_TitleScreen_BoxArtMonPals", T.monpal);
     p->bg[0].bpp8 = 1; p->bg[0].prio = 0;

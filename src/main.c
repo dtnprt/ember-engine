@@ -83,22 +83,23 @@ static uint32_t c555(uint16_t c)                            /* BGR555 -> frame b
     uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
     return 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
 }
-static uint32_t mm_sym(const char *n) { uint32_t o = 0; return symmap_lookup(game.world->sym, n, &o) ? 0 : o; }
-static uint32_t rd32(uint32_t o) { return o + 4 <= rom.size ? (uint32_t)(rom.data[o] | rom.data[o + 1] << 8 | rom.data[o + 2] << 16 | (uint32_t)rom.data[o + 3] << 24) : 0; }
+static uint32_t mm_sym(const char *n) { return world_asset(game.world, n); }
+static uint32_t rd32(uint32_t o) { const Rom *r = game.world->assets; return o + 4 <= r->size ? (uint32_t)(r->data[o] | r->data[o + 1] << 8 | r->data[o + 2] << 16 | (uint32_t)r->data[o + 3] << 24) : 0; }
 
 /* one tile of the user's window frame (gUserFrames[0]: 9 tiles TL T TR L C R BL B BR) */
 static void mm_frame_tile(uint32_t *fb, int x, int y, int t, int hf, int vf)
 {
+    const Rom *r = game.world->assets;
     uint32_t fr = mm_sym("gUserFrames"), tiles, palo;
     int px, py;
     if (!fr) return;
     tiles = rd32(fr) & 0x1FFFFFF; palo = rd32(fr + 4) & 0x1FFFFFF;
-    if (!tiles || !palo || tiles + 9 * 32 > rom.size) return;
+    if (!tiles || !palo || tiles + 9 * 32 > r->size || palo + 32 > r->size) return;
     for (py = 0; py < 8; py++)
         for (px = 0; px < 8; px++) {
             int sx = hf ? 7 - px : px, sy = vf ? 7 - py : py;
-            int v = (rom.data[tiles + t * 32 + sy * 4 + sx / 2] >> ((sx & 1) * 4)) & 15;
-            if (v) fb[(y + py) * view_w + x + px] = c555((uint16_t)(rom.data[palo + v * 2] | rom.data[palo + v * 2 + 1] << 8));
+            int v = (r->data[tiles + t * 32 + sy * 4 + sx / 2] >> ((sx & 1) * 4)) & 15;
+            if (v) fb[(y + py) * view_w + x + px] = c555((uint16_t)(r->data[palo + v * 2] | r->data[palo + v * 2 + 1] << 8));
         }
 }
 static void mm_window(uint32_t *fb, int tl, int tt, int tw, int th)
@@ -590,6 +591,7 @@ int main(int argc, char **argv)
         if (pack_scripts(world.pack, &world, script_cmd_find, mod_named_scripts) < 0) fprintf(stderr, "pack: script errors\n");
         if ((cm = pack_script_memory(world.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
         if (pack_sound(world.pack, &world) < 0) fprintf(stderr, "pack: sound errors\n");
+        if (pack_assets(world.pack, &world) < 0) fprintf(stderr, "pack: asset errors\n");
     }
     if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }

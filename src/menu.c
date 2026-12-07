@@ -8,11 +8,7 @@
 int ui_de(const Game *g) { return g->world->rom->profile && g->world->rom->profile->lang == LANG_DE; }
 #define DE(g, d, e) (ui_de(g) ? (d) : (e))
 
-static uint32_t symo(const Game *g, const char *n)
-{
-    uint32_t o;
-    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
-}
+static uint32_t symo(const Game *g, const char *n) { return world_asset(g->world, n); }   /* named assets */
 
 /* ---- drawing helpers --------------------------------------------------------------- */
 
@@ -78,7 +74,7 @@ void ui_cursor(uint32_t *fb, int x, int y)
 
 void ui_mon_icon(Game *g, uint32_t *fb, unsigned species, int x, int y, int frame)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->assets;
     uint32_t tbl = symo(g, "gMonIconTable"), idx = symo(g, "gMonIconPaletteIndices"), pals = symo(g, "gMonIconPalettes"), p;
     uint32_t pal[16];
     int i, t, k, pi;

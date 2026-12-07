@@ -190,6 +190,24 @@ reads, so playback is bit-identical to the ROM's.
 - `cries.lua` + `cries/*.wav`: cries by cry id, decoded to 8-bit WAV (compressed cries are stored decoded), with
   `pitch`. `species_cry` lists the cry ids of species 277 and up.
 
+## Assets
+
+`gfx/assets.lua` holds the named assets the engine reads directly: cut-scene graphics, Oak's speech, Pokémon
+and trainer pictures, icons, window frames and similar. The list of names and kinds is `src/assets.inc`. The
+engine assembles them into one memory image, so the readers work exactly as they do with the ROM.
+
+- `kind = "tiles"` / `"tiles8"`: `file` (an indexed PNG in `gfx/assets/`, 4 or 8 bits per pixel) and `tiles`
+  (how many 8x8 tiles, left to right, top to bottom). The PNG's palette is a preview. The real colours are the
+  palette asset the engine loads with it.
+- `kind = "map"` / `"pal"`: `data`, a list of 16-bit values (tilemap entries or RGB555 colours).
+- `kind = "text"`: `text`, a game string (UTF-8, named codes as in the texts).
+- `kind = "bytes"`: `hex`, raw bytes.
+- `kind = "table"`: `fields` (`p u16 u16`: p = pointer, u8/u16/u32 = numbers) and `rows`. A pointer field
+  holds an asset's name. That is how front pictures, palettes and icons per species are listed.
+- `kind = "alias"`: `of`, another asset's name.
+- `lz = true`: the engine compresses the asset again (the GBA data was LZ77-compressed).
+- `tail` (hex) and `last` keep bytes that do not fill a whole tile or 16-bit value.
+
 ## Back to the GBA (later)
 
 The format is kept so that a pack can be exported to a pret decompilation project (pokefirered/pokeemerald)
