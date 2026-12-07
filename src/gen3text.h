@@ -8,7 +8,7 @@
  * Returns the number of source bytes consumed including the terminator. */
 size_t gen3_decode(const uint8_t *src, size_t max_len, char *out, size_t out_size);
 /* Plain strings (names, labels) <-> UTF-8 through a character map (code -> UTF-8, NULL = none). Codes
-   without a unique mapping are written as {XX}; text_to_utf8 output always encodes back to the same bytes.
+   without a unique mapping are written as {XX}, a line break (0xFE) as \n; text_to_utf8 output always encodes back to the same bytes.
    text_from_utf8 writes a 0xFF-terminated string and returns its length. */
 const char *const *gen3_charmap(void);
 size_t text_to_utf8(const char *const map[256], const uint8_t *src, size_t n, char *out, size_t sz);

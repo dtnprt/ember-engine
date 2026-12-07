@@ -147,7 +147,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
       fonts both decode to it); Prof. Oak's intro uses the same data
 - [x] data tables I: species, moves, abilities, types + chart, experience, learnsets, evolutions, TM/HM and
       tutor moves, egg moves (src/gamedata.c; ROM and pack data compare equal for FireRed, Feuerrot, Rubin)
-- [ ] data tables II: items, trainers, encounters, trades, texts outside scripts
+- [x] data tables II: items (with descriptions), trainer classes (money, rival, music), trainers + parties,
+      wild encounters; Hoenn bag pockets are mapped onto the engine's pockets
+- [ ] data tables III: in-game trades, rematches, Pokédex entries, heal locations, map names, texts outside scripts
 - [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine

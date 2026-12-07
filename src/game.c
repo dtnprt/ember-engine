@@ -1,5 +1,6 @@
 /* Overworld: map, player, objects, scripts hooks, encounters, trainers' line of sight. */
 #include "game.h"
+#include "gamedata.h"
 #include "gfx.h"
 #include "frconst.h"
 #include <stdio.h>
@@ -504,44 +505,27 @@ void game_respawn(Game *g)
 
 /* ---- wild encounters ------------------------------------------------------------- */
 
-static uint32_t wild_info(Game *g, int water)
-{
-    const Rom *r = g->world->rom;
-    uint32_t t = sym(g, "gWildMonHeaders"), o;
-    if (!t) return 0;
-    for (o = t; o + 20 <= r->size && r->data[o] != 0xFF; o += 20)
-        if (r->data[o] == g->map.group && r->data[o + 1] == g->map.num) {
-            uint32_t p = ptr_off(r, rom_u32(r, o + 4 + (water ? 4 : 0)));
-            return p == 0xFFFFFFFFu ? 0 : p;
-        }
-    return 0;
-}
-
 static int try_encounter(Game *g)
 {
     static const int land_pct[12] = { 20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1 }, water_pct[5] = { 60, 30, 5, 4, 1 };
     const int *slot_pct;
     int water, nslots;
-    const Rom *r = g->world->rom;
     unsigned et = encounter_type_at(g, g->x, g->y), beh = behavior_at(g, g->x, g->y);
-    uint32_t info, mons;
+    const WildArea *wa;
     int rate, roll, k, acc, lv, mn, mx, prev = g->last_behavior;
     g->last_behavior = (int)beh;
     water = et == 2 && g->save.avatar == 2;
     if ((et != 1 && !water) || !g->save.nparty || getenv("POKE_NO_WILD")) return 0;
     slot_pct = water ? water_pct : land_pct; nslots = water ? 5 : 12;
-    info = wild_info(g, water);
-    if (!info) return 0;
-    rate = r->data[info] * 16;
-    mons = ptr_off(r, rom_u32(r, info + 4));
-    if (mons == 0xFFFFFFFFu) return 0;
+    if (!(wa = wild_area(g->world, g->map.group, g->map.num, water ? WILD_WATER : WILD_LAND))) return 0;
+    rate = wa->rate * 16;
     if (prev != (int)beh && grnd(g, 100) >= 60) return 0;
     rate += g->encounter_buff * 16 / 200;
-    if ((int)grnd(g, 1600) >= rate) { g->encounter_buff += r->data[info]; return 0; }
+    if ((int)grnd(g, 1600) >= rate) { g->encounter_buff += wa->rate; return 0; }
     g->encounter_buff = 0;
     roll = (int)grnd(g, 100);
     for (k = 0, acc = 0; k < nslots - 1; k++) { acc += slot_pct[k]; if (roll < acc) break; }
-    mn = r->data[mons + k * 4]; mx = r->data[mons + k * 4 + 1];
+    mn = wa->slot[k].min; mx = wa->slot[k].max;
     if (mx < mn) { int t = mn; mn = mx; mx = t; }
     lv = mn + (int)grnd(g, (unsigned)(mx - mn + 1));
     if (g->repel_steps > 0) {
@@ -549,7 +533,7 @@ static int try_encounter(Game *g)
         for (j = 0; j < g->save.nparty; j++) if (g->save.party[j].hp) { lead = g->save.party[j].level; break; }
         if (lv < lead) return 0;
     }
-    battle_start_wild(g, (unsigned)(r->data[mons + k * 4 + 2] | r->data[mons + k * 4 + 3] << 8), lv);
+    battle_start_wild(g, wa->slot[k].species, lv);
     return g->bt.active;
 }
 

@@ -23,6 +23,118 @@ static void name_at(const Rom *r, uint32_t t, unsigned i, unsigned stride, uint8
     out[k] = 0xFF;
 }
 
+static uint32_t ptr8(const Rom *r, uint32_t o)            /* a ROM pointer at o as an offset, 0 if none */
+{
+    uint32_t p = o + 4 <= r->size ? rom_u32(r, o) : 0;
+    return (p >> 24) == 8 && (p & 0xFFFFFF) < r->size ? p & 0xFFFFFF : 0;
+}
+
+static void items_from_rom(const World *w, GameData *d)
+{
+    const Rom *r = w->rom;
+    static const uint8_t rs_pocket[6] = { 0, POCKET_ITEMS, POCKET_POKE_BALLS, POCKET_TM_CASE, POCKET_BERRY_POUCH, POCKET_KEY_ITEMS };
+    uint32_t t = symv(w, "gItems", NULL);
+    int fam = rom_family(r), i;
+    d->nitems = fam == FAM_FRLG ? 375 : fam == FAM_RS ? 349 : 377;
+    if (!t || !(d->items = calloc((size_t)d->nitems, sizeof *d->items))) { d->nitems = 0; return; }
+    for (i = 0; i < d->nitems; i++) {
+        ItemEntry *e = &d->items[i];
+        uint32_t o = t + (uint32_t)i * 44, ds;
+        if (o + 44 > r->size) { e->name[0] = 0xFF; continue; }
+        name_at(r, t, (unsigned)i, 44, e->name, 14);
+        e->price = (uint16_t)u16at(r, o + 16);
+        e->hold = r->data[o + 18]; e->hold_param = r->data[o + 19];
+        e->pocket = r->data[o + 26];
+        if (fam != FAM_FRLG) e->pocket = e->pocket < 6 ? rs_pocket[e->pocket] : 0;
+        if ((ds = ptr8(r, o + 20)) != 0) {
+            int n = 0;
+            while (n < 512 && ds + (uint32_t)n < r->size && r->data[ds + (uint32_t)n] != 0xFF) n++;
+            if ((e->desc = malloc((size_t)n + 1))) { memcpy(e->desc, r->data + ds, (size_t)n); e->desc[n] = 0xFF; e->ndesc = n + 1; }
+        }
+    }
+}
+
+static void trainers_from_rom(const World *w, GameData *d)
+{
+    const Rom *r = w->rom;
+    uint32_t t = symv(w, "gTrainers", NULL), cn = symv(w, "gTrainerClassNames", NULL), money = symv(w, "gTrainerMoneyTable", NULL), o;
+    int fam = rom_family(r), i, k, maxcls = 0, defmoney = 5;
+    d->ntrainers = fam == FAM_FRLG ? 743 : fam == FAM_RS ? 694 : 855;
+    if (!t || !(d->trainers = calloc((size_t)d->ntrainers, sizeof *d->trainers))) { d->ntrainers = 0; return; }
+    for (i = 0; i < d->ntrainers; i++) {
+        TrainerEntry *e = &d->trainers[i];
+        uint32_t party;
+        int flags, n;
+        o = t + (uint32_t)i * 40;
+        if (o + 40 > r->size) break;
+        flags = r->data[o]; n = r->data[o + 0x20];
+        e->cls = r->data[o + 1]; e->music = r->data[o + 2]; e->pic = r->data[o + 3];
+        for (k = 0; k < 12; k++) e->name[k] = r->data[o + 4 + (uint32_t)k];
+        for (k = 0; k < 4; k++) e->items[k] = (uint16_t)u16at(r, o + 0x10 + (uint32_t)k * 2);
+        e->dbl = r->data[o + 0x18] != 0;
+        e->ai_flags = rom_u32(r, o + 0x1C);
+        e->custom_moves = flags & 1; e->held_items = (flags >> 1) & 1;
+        if (e->cls > maxcls) maxcls = e->cls;
+        if (!(party = ptr8(r, o + 0x24)) || n < 1) continue;
+        e->nparty = (uint8_t)(n > 6 ? 6 : n);
+        for (k = 0; k < e->nparty; k++) {
+            TrainerMon *m = &e->party[k];
+            uint32_t p = party + (uint32_t)k * ((flags & 1) ? 16u : 8u), mo;
+            int q;
+            m->iv = (uint16_t)u16at(r, p); m->level = (uint16_t)u16at(r, p + 2); m->species = (uint16_t)u16at(r, p + 4);
+            if (flags & 2) m->item = (uint16_t)u16at(r, p + 6);
+            mo = p + ((flags & 2) ? 8u : 6u);
+            if (flags & 1) for (q = 0; q < 4; q++) m->moves[q] = (uint16_t)u16at(r, mo + (uint32_t)q * 2);
+        }
+    }
+    d->nclasses = maxcls + 1;
+    if (!(d->classes = calloc((size_t)d->nclasses, sizeof *d->classes))) { d->nclasses = 0; return; }
+    if (money) {                                            /* (class, factor) pairs; the 0xFF entry is the default */
+        for (o = money; o + 4 <= r->size && r->data[o] != 0xFF; o += 4) ;
+        if (o + 4 <= r->size) defmoney = r->data[o + 1];
+    }
+    for (i = 0; i < d->nclasses; i++) {
+        TrainerClassEntry *c = &d->classes[i];
+        name_at(r, cn, (unsigned)i, 13, c->name, 13);
+        c->money = (uint8_t)defmoney;
+        if (money) for (o = money; o + 4 <= r->size && r->data[o] != 0xFF; o += 4) if (r->data[o] == i) { c->money = r->data[o + 1]; break; }
+        /* the engine's battle music and rivals (FireRed classes; the Hoenn games keep these for now) */
+        c->battle_music = 297; c->victory_music = 310;
+        if (i == 90) { c->battle_music = 299; c->victory_music = 312; }
+        if (i == 84 || i == 87) { c->battle_music = 296; c->victory_music = 312; }
+        c->rival = i == 81 || i == 89 || i == 90;
+    }
+}
+
+static void wild_from_rom(const World *w, GameData *d)
+{
+    const Rom *r = w->rom;
+    static const int nslots[WILD_KINDS] = { 12, 5, 5, 10 };
+    uint32_t t = symv(w, "gWildMonHeaders", NULL), o;
+    int n = 0, i, k, q;
+    if (!t) return;
+    for (o = t; o + 20 <= r->size && r->data[o] != 0xFF; o += 20) n++;
+    if (!n || !(d->wild = calloc((size_t)n, sizeof *d->wild))) return;
+    d->nwild = n;
+    for (i = 0; i < n; i++) {
+        WildEntry *e = &d->wild[i];
+        o = t + (uint32_t)i * 20;
+        e->group = (int8_t)r->data[o]; e->num = (int8_t)r->data[o + 1];
+        for (k = 0; k < WILD_KINDS; k++) {
+            uint32_t info = ptr8(r, o + 4 + (uint32_t)k * 4), mons;
+            if (!info || !(mons = ptr8(r, info + 4))) continue;
+            e->area[k].rate = r->data[info];
+            e->area[k].n = (uint8_t)nslots[k];
+            for (q = 0; q < nslots[k]; q++) {
+                uint32_t m = mons + (uint32_t)q * 4;
+                if (m + 4 > r->size) break;
+                e->area[k].slot[q].min = r->data[m]; e->area[k].slot[q].max = r->data[m + 1];
+                e->area[k].slot[q].species = (uint16_t)u16at(r, m + 2);
+            }
+        }
+    }
+}
+
 int gamedata_from_rom(const World *w, GameData *d)
 {
     const Rom *r = w->rom;
@@ -128,6 +240,9 @@ int gamedata_from_rom(const World *w, GameData *d)
         if (d->nspecies > 9) { d->species[3].tutors |= 1u << 15; d->species[6].tutors |= 1u << 16; d->species[9].tutors |= 1u << 17; }
         d->ntutor = 18;
     }
+    items_from_rom(w, d);
+    trainers_from_rom(w, d);
+    wild_from_rom(w, d);
     return 0;
 }
 
@@ -136,7 +251,9 @@ void gamedata_free(GameData *d)
     int s;
     if (!d) return;
     for (s = 0; s < d->nspecies && d->species; s++) { free(d->species[s].learnset); free(d->species[s].egg_moves); }
+    for (s = 0; s < d->nitems && d->items; s++) free(d->items[s].desc);
     free(d->species); free(d->moves); free(d->ability_names); free(d->chart);
+    free(d->items); free(d->classes); free(d->trainers); free(d->wild);
     memset(d, 0, sizeof *d);
 }
 
@@ -151,4 +268,32 @@ const GameData *game_data(const World *w)
         mw->data = d;
     }
     return w->data;
+}
+
+const ItemEntry *item_entry(const World *w, unsigned item)
+{
+    const GameData *d = game_data(w);
+    return item < (unsigned)d->nitems ? &d->items[item] : NULL;
+}
+
+const TrainerEntry *trainer_entry(const World *w, unsigned id)
+{
+    const GameData *d = game_data(w);
+    return id < (unsigned)d->ntrainers ? &d->trainers[id] : NULL;
+}
+
+const TrainerClassEntry *trainer_class_entry(const World *w, unsigned cls)
+{
+    static const TrainerClassEntry none = { { 0xFF }, 5, 0, 297, 310 };
+    const GameData *d = game_data(w);
+    return cls < (unsigned)d->nclasses ? &d->classes[cls] : &none;
+}
+
+const WildArea *wild_area(const World *w, int group, int num, int kind)
+{
+    const GameData *d = game_data(w);
+    int i;
+    for (i = 0; i < d->nwild; i++)
+        if (d->wild[i].group == group && d->wild[i].num == num) return d->wild[i].area[kind].n ? &d->wild[i].area[kind] : NULL;
+    return NULL;
 }

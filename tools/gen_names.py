@@ -48,6 +48,8 @@ with open('src/data_names.inc', 'w') as f:
     vocab(f, 'evo_names', defs(fr + '/include/constants/pokemon.h', 'EVO_'), 32)
     vocab(f, 'growth_names', defs(fr + '/include/constants/pokemon.h', 'GROWTH_'), 8)
     vocab(f, 'egg_group_names', defs(fr + '/include/constants/pokemon.h', 'EGG_GROUP_'), 16)
+    vocab(f, 'hold_effect_names', defs(fr + '/include/constants/hold_effects.h', 'HOLD_EFFECT_'), 128)
+    vocab(f, 'pocket_names', defs(fr + '/include/constants/global.h', 'POCKET_'), 8)
     vocab(f, 'effect_names', defs(fr + '/include/constants/battle_move_effects.h', 'EFFECT_'), 256)
 
 def maps_fr():
@@ -78,11 +80,15 @@ for fam, maps, pret in (('frlg', maps_fr(), fr), ('rs', maps_rs(), rs)):
             seen_g.add(v); f.write('    {%d, "%s"},\n' % (v, n))
         f.write('};\n#define NUM_OBJ_GFX_%s %d\n' % (fam.upper(), nobj))
         for tab, hdr, pre in (('species_ids', 'species', 'SPECIES_'), ('move_ids', 'moves', 'MOVE_'),
-                              ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_')):
+                              ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_'),
+                              ('trainer_ids', 'opponents', 'TRAINER_'), ('trainer_class_ids', 'trainers', 'TRAINER_CLASS_'),
+                              ('trainer_pic_ids', 'trainers', 'TRAINER_PIC_')):
             f.write('static const char *const %s[] = {\n' % tab)
-            ids = first_per_value(defs(pret + '/include/constants/%s.h' % hdr, pre))
+            ids = first_per_value([(n, v) for n, v in defs(pret + '/include/constants/%s.h' % hdr, pre)
+                                   if pre != 'TRAINER_' or not re.match(r'TRAINER_(CLASS|PIC|ENCOUNTER|PARTY|TYPE)_', n)])
             top = max(ids) if ids else -1
             for i in range(top + 1): f.write('    %s,\n' % ('"%s"' % ids[i] if i in ids else 'NULL'))
+            if top < 0: f.write('    NULL,\n')                  # no names in this decomp: PREFIX_<n> is used
             f.write('};\n')
     print(fam, len(maps), 'maps', len(seen), 'songs', len(seen_g), 'object graphics')
 print(sum(1 for n in names if n), 'behaviour names')

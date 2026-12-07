@@ -35,6 +35,9 @@ static const char *const behavior_names[512] = {
 #define move_ids move_ids_rs
 #define item_ids item_ids_rs
 #define ability_ids ability_ids_rs
+#define trainer_pic_ids trainer_pic_ids_rs
+#define trainer_class_ids trainer_class_ids_rs
+#define trainer_ids trainer_ids_rs
 #include "pack/names_rs.inc"
 #undef map_names
 #undef song_names
@@ -43,6 +46,9 @@ static const char *const behavior_names[512] = {
 #undef move_ids
 #undef item_ids
 #undef ability_ids
+#undef trainer_pic_ids
+#undef trainer_class_ids
+#undef trainer_ids
 #include "../src/data_names.inc"
 
 /* text.c's drawing code refers to the engine's screen; the converter never draws */
@@ -431,6 +437,9 @@ static const char *species_id(unsigned i) { return fam_rs() ? idn(species_ids_rs
 static const char *move_id(unsigned i) { return fam_rs() ? idn(move_ids_rs, N(move_ids_rs), i, "MOVE_") : idn(move_ids, N(move_ids), i, "MOVE_"); }
 static const char *item_id(unsigned i) { return fam_rs() ? idn(item_ids_rs, N(item_ids_rs), i, "ITEM_") : idn(item_ids, N(item_ids), i, "ITEM_"); }
 static const char *ability_id(unsigned i) { return fam_rs() ? idn(ability_ids_rs, N(ability_ids_rs), i, "ABILITY_") : idn(ability_ids, N(ability_ids), i, "ABILITY_"); }
+static const char *trainer_id(unsigned i) { return fam_rs() ? idn(trainer_ids_rs, N(trainer_ids_rs), i, "TRAINER_") : idn(trainer_ids, N(trainer_ids), i, "TRAINER_"); }
+static const char *class_id(unsigned i) { return fam_rs() ? idn(trainer_class_ids_rs, N(trainer_class_ids_rs), i, "TRAINER_CLASS_") : idn(trainer_class_ids, N(trainer_class_ids), i, "TRAINER_CLASS_"); }
+static const char *pic_id(unsigned i) { return fam_rs() ? idn(trainer_pic_ids_rs, N(trainer_pic_ids_rs), i, "TRAINER_PIC_") : idn(trainer_pic_ids, N(trainer_pic_ids), i, "TRAINER_PIC_"); }
 static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i, "TYPE_"); }
 
 static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua string literal */
@@ -439,7 +448,11 @@ static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua
     const char *c;
     text_to_utf8(gen3_charmap(), s, (size_t)max, u, sizeof u);
     oputc(f, '"');
-    for (c = u; *c; c++) { if (*c == '"' || *c == '\\') oputc(f, '\\'); oputc(f, *c); }
+    for (c = u; *c; c++) {
+        if (*c == '\n') { oputc(f, '\\'); oputc(f, 'n'); continue; }
+        if (*c == '"' || *c == '\\') oputc(f, '\\');
+        oputc(f, *c);
+    }
     oputc(f, '"');
 }
 
@@ -461,10 +474,83 @@ static void write_data(void)
     close_out(f);
 
     f = open_out("data/items.lua");
+    oprintf(f, "-- items in id order\nreturn {\n");
+    for (i = 0; i < d.nitems; i++) {
+        const ItemEntry *e = &d.items[i];
+        oprintf(f, "  { id = \"%s\", name = ", item_id((unsigned)i)); ostr(f, e->name, 14);
+        oprintf(f, ", price = %d, pocket = \"%s\"", e->price, idn(pocket_names, N(pocket_names), e->pocket, "POCKET_"));
+        if (e->hold || e->hold_param) oprintf(f, ", hold = \"%s\", hold_param = %d", idn(hold_effect_names, N(hold_effect_names), e->hold, "HOLD_EFFECT_"), e->hold_param);
+        if (e->desc) { oprintf(f, ",\n    description = "); ostr(f, e->desc, e->ndesc); }
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/trainer_classes.lua");
+    oprintf(f, "-- trainer classes in id order: name, prize money factor, rival (shown with the rival's name), music\nreturn {\n");
+    for (i = 0; i < d.nclasses; i++) {
+        const TrainerClassEntry *c = &d.classes[i];
+        oprintf(f, "  { id = \"%s\", name = ", class_id((unsigned)i)); ostr(f, c->name, 13);
+        oprintf(f, ", money = %d%s, battle_music = \"%s\", battle_music_id = %d", c->money, c->rival ? ", rival = true" : "", song_name(c->battle_music), c->battle_music);
+        oprintf(f, ", victory_music = \"%s\", victory_music_id = %d },\n", song_name(c->victory_music), c->victory_music);
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/trainer_pics.lua");
     {
-        int nitems = fam_rs() ? (int)N(item_ids_rs) : (int)N(item_ids);
-        oprintf(f, "-- items in id order\nreturn {\n");
-        for (i = 0; i < nitems; i++) oprintf(f, "  { id = \"%s\" },\n", item_id((unsigned)i));
+        int npics = fam_rs() ? (int)N(trainer_pic_ids_rs) : (int)N(trainer_pic_ids);
+        for (i = 0; i < d.ntrainers; i++) if (d.trainers[i].pic + 1 > npics) npics = d.trainers[i].pic + 1;
+        oprintf(f, "-- trainer pictures in id order (the images follow with the battle graphics)\nreturn {\n");
+        for (i = 0; i < npics; i++) oprintf(f, "  \"%s\",\n", pic_id((unsigned)i));
+        oprintf(f, "}\n");
+    }
+    close_out(f);
+
+    f = open_out("data/trainers.lua");
+    oprintf(f, "-- trainers in id order; music: encounter music id (| 0x80 female); ai: AI flag bits\nreturn {\n");
+    for (i = 0; i < d.ntrainers; i++) {
+        const TrainerEntry *t = &d.trainers[i];
+        oprintf(f, "  { id = \"%s\", class = \"%s\", name = ", trainer_id((unsigned)i), class_id(t->cls)); ostr(f, t->name, 12);
+        oprintf(f, ", pic = \"%s\", music = %d", pic_id(t->pic), t->music);
+        if (t->dbl) oprintf(f, ", double = true");
+        if (t->ai_flags) oprintf(f, ", ai = %u", (unsigned)t->ai_flags);
+        if (t->items[0] || t->items[1] || t->items[2] || t->items[3])
+            oprintf(f, ", items = { \"%s\", \"%s\", \"%s\", \"%s\" }", item_id(t->items[0]), item_id(t->items[1]), item_id(t->items[2]), item_id(t->items[3]));
+        if (t->nparty) {
+            oprintf(f, ",\n    party = {\n");
+            for (k = 0; k < t->nparty; k++) {
+                const TrainerMon *m = &t->party[k];
+                oprintf(f, "      { species = \"%s\", level = %d, iv = %d", species_id(m->species), m->level, m->iv);
+                if (t->held_items) oprintf(f, ", item = \"%s\"", item_id(m->item));
+                if (t->custom_moves) oprintf(f, ", moves = { \"%s\", \"%s\", \"%s\", \"%s\" }", move_id(m->moves[0]), move_id(m->moves[1]), move_id(m->moves[2]), move_id(m->moves[3]));
+                oprintf(f, " },\n");
+            }
+            oprintf(f, "    }");
+        }
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/encounters.lua");
+    {
+        static const char *const kinds[WILD_KINDS] = { "land", "water", "rock_smash", "fishing" };
+        oprintf(f, "-- wild encounters per map (the first entry of a map counts): rate, then { min level, max level, species }\n");
+        oprintf(f, "-- per slot. Slots: land 12, water 5, rock_smash 5, fishing 10 (old rod 2, good rod 3, super rod 5)\nreturn {\n");
+        for (i = 0; i < d.nwild; i++) {
+            const WildEntry *e = &d.wild[i];
+            int q;
+            oprintf(f, "  { map = \"%s\"", map_name(e->group, e->num));
+            for (k = 0; k < WILD_KINDS; k++) {
+                if (!e->area[k].n) continue;
+                oprintf(f, ",\n    %s = { rate = %d", kinds[k], e->area[k].rate);
+                for (q = 0; q < e->area[k].n; q++)
+                    oprintf(f, ", { %d, %d, \"%s\" }", e->area[k].slot[q].min, e->area[k].slot[q].max, species_id(e->area[k].slot[q].species));
+                oprintf(f, " }");
+            }
+            oprintf(f, " },\n");
+        }
         oprintf(f, "}\n");
     }
     close_out(f);
@@ -557,7 +643,7 @@ static void write_data(void)
     }
     oprintf(f, "}\n");
     close_out(f);
-    printf("  data: %d species, %d moves, %d abilities, %d type chart entries\n", d.nspecies, d.nmoves, d.nabilities, d.nchart);
+    printf("  data: %d species, %d moves, %d abilities, %d items, %d trainers, %d encounter tables\n", d.nspecies, d.nmoves, d.nabilities, d.nitems, d.ntrainers, d.nwild);
     gamedata_free(&d);
 }
 

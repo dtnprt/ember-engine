@@ -1,6 +1,7 @@
 /* Field mechanics: elevation, surfing, waterfall, currents and spin/ice tiles, Strength boulders,
  * dark caves and Flash, field moves from the party menu, Fly, Dig/Teleport/Escape Rope, bike, fishing. */
 #include "game.h"
+#include "gamedata.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -363,7 +364,6 @@ void field_update_fishing(Game *g)
 {
     static const int old_p[2] = {70, 30}, good_p[3] = {60, 20, 20}, super_p[5] = {40, 40, 15, 4, 1};
     static const int base[3] = {0, 2, 5}, cnt[3] = {2, 3, 5};
-    const Rom *r = g->world->rom;
     if (!g->fish_state) return;
     if (g->fish_state == 1) {
         if (--g->fish_t > 0) return;
@@ -374,24 +374,19 @@ void field_update_fishing(Game *g)
         return;
     }
     if (g->fish_state == 2) {
-        uint32_t t = symo(g, "gWildMonHeaders"), o, info = 0, mons;
+        const WildArea *wa = wild_area(g->world, g->map.group, g->map.num, WILD_FISH);
         int roll, k, acc, lv, mn, mx;
         const int *pp = g->fish_rod == 0 ? old_p : g->fish_rod == 1 ? good_p : super_p;
         if (!(g->pressed & BTN_A)) { if (--g->fish_t <= 0) { g->fish_state = 0; note(g, DE(g, "Es ist entkommen...", "It got away...")); } return; }
         g->fish_state = 0; g->ui.note_t = 0;
-        for (o = t; t && o + 20 <= r->size && r->data[o] != 0xFF; o += 20)
-            if (r->data[o] == g->map.group && r->data[o + 1] == g->map.num) { uint32_t p = rom_u32(r, o + 16); if ((p >> 24) == 8) info = p & 0xFFFFFF; break; }
-        if (!info) { note(g, DE(g, "Nicht mal ein Knabbern...", "Not even a nibble...")); return; }
-        mons = rom_u32(r, info + 4);
-        if ((mons >> 24) != 8) return;
-        mons &= 0xFFFFFF;
+        if (!wa) { note(g, DE(g, "Nicht mal ein Knabbern...", "Not even a nibble...")); return; }
         roll = rand() % 100;
         for (k = 0, acc = 0; k < cnt[g->fish_rod] - 1; k++) { acc += pp[k]; if (roll < acc) break; }
         k += base[g->fish_rod];
-        mn = r->data[mons + k * 4]; mx = r->data[mons + k * 4 + 1];
+        mn = wa->slot[k].min; mx = wa->slot[k].max;
         if (mx < mn) { int x = mn; mn = mx; mx = x; }
         lv = mn + rand() % (mx - mn + 1);
-        battle_start_wild(g, (unsigned)(r->data[mons + k * 4 + 2] | r->data[mons + k * 4 + 3] << 8), lv);
+        battle_start_wild(g, wa->slot[k].species, lv);
     }
 }
 
@@ -464,21 +459,15 @@ void field_render_ui(Game *g, uint32_t *fb)
 /* Rock Smash: FR rolls the area's rock encounter rate (x16 out of 2880), then one of five slots. */
 int field_rock_smash_encounter(Game *g)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g, "gWildMonHeaders"), o, info = 0, mons;
+    const WildArea *wa = wild_area(g->world, g->map.group, g->map.num, WILD_ROCK);
     static const int prob[5] = { 60, 30, 5, 4, 1 };
     int roll, k, acc, mn, mx;
-    for (o = t; t && o + 20 <= r->size && r->data[o] != 0xFF; o += 20)
-        if (r->data[o] == g->map.group && r->data[o + 1] == g->map.num) { uint32_t p = rom_u32(r, o + 12); if ((p >> 24) == 8) info = p & 0xFFFFFF; break; }
-    if (!info || rand() % 2880 >= r->data[info] * 16) return 0;
-    mons = rom_u32(r, info + 4);
-    if ((mons >> 24) != 8) return 0;
-    mons &= 0xFFFFFF;
+    if (!wa || rand() % 2880 >= wa->rate * 16) return 0;
     roll = rand() % 100;
     for (k = 0, acc = 0; k < 4; k++) { acc += prob[k]; if (roll < acc) break; }
-    mn = r->data[mons + k * 4]; mx = r->data[mons + k * 4 + 1];
+    mn = wa->slot[k].min; mx = wa->slot[k].max;
     if (mx < mn) { int x = mn; mn = mx; mx = x; }
     if (g->repel_steps > 0 && g->save.nparty && mn + (mx - mn) < g->save.party[0].level) return 0;
-    battle_start_wild(g, (unsigned)(r->data[mons + k * 4 + 2] | r->data[mons + k * 4 + 3] << 8), mn + rand() % (mx - mn + 1));
+    battle_start_wild(g, wa->slot[k].species, mn + rand() % (mx - mn + 1));
     return 1;
 }

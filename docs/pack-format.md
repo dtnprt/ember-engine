@@ -22,12 +22,16 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       data/species.lua          species in id order (entry k = id k-1): name, national dex number, base stats,
                                 types, growth, egg groups, abilities, learnset, evolutions, TM/tutor moves, egg moves
       data/moves.lua            moves in id order: name, effect (EFFECT_*), power, type, accuracy, pp, ...
-      data/items.lua            items in id order (ids; the item data follows)
+      data/items.lua            items in id order: name, price, pocket (POCKET_*), hold effect, description
+      data/trainer_classes.lua  trainer classes: name, prize money factor, rival flag, battle/victory music
+      data/trainer_pics.lua     trainer picture ids (the images follow with the battle graphics)
+      data/trainers.lua         trainers in id order: class, name, picture, AI, items, double, party
+      data/encounters.lua       wild encounters per map: land, water, rock_smash, fishing (rate + slots)
       data/abilities.lua        abilities in id order: name
       data/types.lua            type names and the type chart ("foresight" marks where Foresight stops)
       data/experience.lua       experience for levels 0-100 per growth rate (GROWTH_*)
       data/teachable.lua        the moves of the TMs/HMs and the move tutors, in their order
-      data/                     to follow: trainers, encounters, ...
+      data/                     to follow: in-game trades, rematches, Pokédex entries, heal locations, ...
       maps/<MAP_ID>.lua         map header + events (warps, objects, signs, triggers), connections
       layouts/<LAYOUT_ID>.bin   u16 block grid (metatile id | collision << 10 | elevation << 12), w*h, little endian
       layouts/<LAYOUT_ID>.lua   size, border, tilesets

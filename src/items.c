@@ -1,39 +1,29 @@
-/* Bag and item effects. Names, prices and pockets come from the ROM's gItems table. */
+/* Bag and item effects. Names, prices and pockets come from the game data (gamedata.h). */
 #include "game.h"
+#include "gamedata.h"
 #include <stdio.h>
 #include <string.h>
 
-static uint32_t items_table(const World *w)
-{
-    uint32_t o;
-    return symmap_lookup(w->sym, "gItems", &o) ? 0 : o;
-}
-
-#define ITEM_SIZE 44
-#define NUM_ITEMS 375
-
 void item_name(const World *w, unsigned item, uint8_t *out)
 {
-    uint32_t t = items_table(w);
+    const ItemEntry *e = item_entry(w, item);
     int k;
     out[0] = 0xFF;
-    if (!t || item >= NUM_ITEMS || t + (item + 1) * ITEM_SIZE > w->rom->size) return;
-    for (k = 0; k < 14 && w->rom->data[t + item * ITEM_SIZE + k] != 0xFF; k++) out[k] = w->rom->data[t + item * ITEM_SIZE + k];
+    if (!e) return;
+    for (k = 0; k < 14 && e->name[k] != 0xFF; k++) out[k] = e->name[k];
     out[k] = 0xFF;
 }
 
 unsigned item_price(const World *w, unsigned item)
 {
-    uint32_t t = items_table(w);
-    if (!t || item >= NUM_ITEMS) return 0;
-    return w->rom->data[t + item * ITEM_SIZE + 16] | w->rom->data[t + item * ITEM_SIZE + 17] << 8;
+    const ItemEntry *e = item_entry(w, item);
+    return e ? e->price : 0;
 }
 
 int item_pocket(const World *w, unsigned item)
 {
-    uint32_t t = items_table(w);
-    if (!t || item >= NUM_ITEMS) return 1;
-    return w->rom->data[t + item * ITEM_SIZE + 26];
+    const ItemEntry *e = item_entry(w, item);
+    return e ? e->pocket : 1;
 }
 
 int item_is_ball(unsigned item) { return item >= 1 && item <= 12; }

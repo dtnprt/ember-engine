@@ -75,6 +75,7 @@ int text_from_utf8(const char *const map[256], const char *s, uint8_t *out, int 
     while (*s && n < max - 1) {
         int best = -1, k;
         size_t bl = 0;
+        if (*s == '\n') { out[n++] = 0xFE; s++; continue; }           /* line break */
         if (s[0] == '{' && hexv(s[1]) >= 0 && hexv(s[2]) >= 0 && s[3] == '}') {   /* {XX}: a raw code */
             out[n++] = (uint8_t)(hexv(s[1]) * 16 + hexv(s[2]));
             s += 4;
@@ -100,6 +101,7 @@ static size_t decode_plain(const char *const map[256], const uint8_t *src, size_
         const char *m = map[src[i]];
         char esc[8];
         uint8_t one[4];
+        if (src[i] == 0xFE) { put(out, sz, &pos, "\n"); continue; }
         if (!escape_all && m && *m && m[0] != '{' && text_from_utf8(map, m, one, 4) == 1 && one[0] == src[i]) put(out, sz, &pos, m);
         else { snprintf(esc, sizeof esc, "{%02X}", src[i]); put(out, sz, &pos, esc); }
     }

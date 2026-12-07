@@ -4,6 +4,7 @@
  * Battle texts are the ROM's own (gBattleStringsTable) with the placeholders expanded here.
  * The player's input and the drawing live in battle_ui.c. */
 #include "game.h"
+#include "gamedata.h"
 #include "battle_int.h"
 #include "frconst.h"
 #include "bstrings.h"
@@ -49,12 +50,9 @@ static int foe_of(Game *g, int b)
 
 uint16_t item_hold(Game *g, unsigned item, int *param)
 {
-    uint32_t t = symo(g->world, "gItems");
-    const Rom *r = g->world->rom;
-    if (param) *param = 0;
-    if (!t || !item || item > 376) return 0;
-    if (param) *param = r->data[t + item * 44 + 19];
-    return r->data[t + item * 44 + 18];
+    const ItemEntry *e = item ? item_entry(g->world, item) : NULL;
+    if (param) *param = e ? e->hold_param : 0;
+    return e ? e->hold : 0;
 }
 static int hold(Game *g, int b, int *param)
 {
@@ -3084,15 +3082,13 @@ static void victory(Game *g)
     b->outcome = 0;
     if (b->trainer) {
         unsigned money = 0;
-        const Rom *r = g->world->rom;
-        uint32_t t = symo(g->world, "gTrainerMoneyTable"), o;
-        int last = b->foe[b->nfoe - 1].level, value = 5, k;
-        if (t) { for (o = t; o + 4 <= r->size && r->data[o] != 0xFF; o += 4) if (r->data[o] == b->trainer_class) break; value = r->data[o + 1]; }
+        const TrainerClassEntry *tc = trainer_class_entry(g->world, (unsigned)b->trainer_class);
+        int last = b->foe[b->nfoe - 1].level, value = tc->money, k;
         money = (unsigned)(4 * last * value * (b->dbl ? 2 : 1));
         for (k = 0; k < g->save.nparty; k++) if (item_hold(g, g->save.party[k].item, NULL) == HOLD_EFFECT_DOUBLE_PRIZE && b->participated_any[k]) { money *= 2; break; }
         ctx(0, 1);
         e = bt_msg(g, STRINGID_PLAYERDEFEATEDTRAINER1);
-        e->music = b->trainer_class == 84 || b->trainer_class == 87 || b->trainer_class == 90 ? 312 : 310;
+        e->music = tc->victory_music;
         e->trainer_pic = 1;
         if (b->defeat_text) bt_msg(g, STRINGID_TRAINER1LOSETEXT)->trainer_pic = 1;
         g->save.money += money;
@@ -3284,62 +3280,50 @@ void battle_start_wild(Game *g, unsigned species, int level)
 void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t win_text)
 {
     Battle *b = &g->bt;
-    const Rom *r = g->world->rom;
-    uint32_t t, o, party, cn;
-    int k, flags, n, c, pic;
-    t = symo(g->world, "gTrainers");
-    if (!g->save.nparty || !t) return;
-    o = t + tid * 40;
-    if (o + 40 > r->size) return;
-    flags = r->data[o]; n = r->data[o + 0x20];
-    party = rom_u32(r, o + 0x24);
-    if ((party >> 24) != 8 || n < 1) return;
-    party &= 0xFFFFFF;
-    b->trainer_class = r->data[o + 1];
-    pic = r->data[o + 3];
-    b->dbl = r->data[o + 0x18] != 0;
-    b->ai_flags = (int)rom_u32(r, o + 0x1C);
-    for (k = 0; k < 4; k++) b->trainer_items[k] = rom_u16(r, o + 0x10 + (uint32_t)k * 2);
+    const TrainerEntry *te = trainer_entry(g->world, tid);
+    const TrainerClassEntry *tc;
+    int k, c;
+    if (!g->save.nparty || !te || !te->nparty) return;
+    tc = trainer_class_entry(g->world, te->cls);
+    b->trainer_class = te->cls;
+    b->dbl = te->dbl;
+    b->ai_flags = (int)te->ai_flags;
+    for (k = 0; k < 4; k++) b->trainer_items[k] = te->items[k];
     memset(b->trainer_name, 0xFF, sizeof b->trainer_name);
     memset(b->tclass_name, 0xFF, sizeof b->tclass_name); memset(b->tname, 0xFF, sizeof b->tname);
     c = 0;
-    cn = symo(g->world, "gTrainerClassNames");
-    if (cn && b->trainer_class != 81 && b->trainer_class != 89 && b->trainer_class != 90) {   /* class + name; rivals by name only */
-        uint32_t co = cn + (uint32_t)b->trainer_class * 13;
-        while (c < 12 && r->data[co + c] != 0xFF) { b->trainer_name[c] = b->tclass_name[c] = r->data[co + c]; c++; }
+    if (!tc->rival) {                                                    /* class + name; rivals by name only */
+        while (c < 12 && tc->name[c] != 0xFF) { b->trainer_name[c] = b->tclass_name[c] = tc->name[c]; c++; }
         b->trainer_name[c++] = 0x00;
     }
     {
         int nn = 0;
         /* rivals and the champion always carry the player's chosen rival name (battle_message.c: by trainer
            class; the German ROM stores "BJÖRN" there, not the {RIVAL} placeholder) */
-        if ((r->data[o + 4] == 0xFD && r->data[o + 5] == 0x06) ||
-            b->trainer_class == 81 || b->trainer_class == 89 || b->trainer_class == 90) {
+        if ((te->name[0] == 0xFD && te->name[1] == 0x06) || tc->rival) {
             for (k = 0; g->save.rival_name[k] != 0xFF && c < 23 && k < 8; k++) { b->trainer_name[c++] = g->save.rival_name[k]; b->tname[nn++] = g->save.rival_name[k]; }
         } else
-            for (k = 0; k < 11 && r->data[o + 4 + k] != 0xFF && c < 23; k++) { b->trainer_name[c++] = r->data[o + 4 + k]; b->tname[nn++] = r->data[o + 4 + k]; }
+            for (k = 0; k < 11 && te->name[k] != 0xFF && c < 23; k++) { b->trainer_name[c++] = te->name[k]; b->tname[nn++] = te->name[k]; }
         b->tname[nn] = 0xFF;
     }
     b->trainer_name[c] = 0xFF;
-    b->trainer = 1; b->trainer_id = (int)tid; b->nfoe = n > 6 ? 6 : n;
+    b->trainer = 1; b->trainer_id = (int)tid; b->nfoe = te->nparty;
     b->defeat_text = defeat_text; b->win_text = win_text; b->early_rival = 0; b->no_blackout = 0;
-    b->music = b->trainer_class == 90 ? 299 : (b->trainer_class == 84 || b->trainer_class == 87) ? 296 : 297;
+    b->music = tc->battle_music;
     b->tpic_ok = !load_pic_tables(g->world, symo(g->world, "gTrainerFrontPicTable"), symo(g->world, "gTrainerFrontPicPaletteTable"),
-                                  (unsigned)pic, b->tpic, b->tpal);
+                                  te->pic, b->tpic, b->tpal);
     for (k = 0; k < b->nfoe; k++) {
-        int stride = (flags & 1) ? 16 : 8, m;
-        uint32_t e = party + (uint32_t)k * (uint32_t)stride;
-        unsigned iv = rom_u16(r, e), lvl = rom_u16(r, e + 2), sp = rom_u16(r, e + 4);
+        const TrainerMon *tm = &te->party[k];
         Mon *f = &b->foe[k];
-        mon_create(g->world, f, sp, (int)lvl, tid * 7919u + (uint32_t)k * 104729u);
-        { int q; for (q = 0; q < 6; q++) f->iv[q] = (uint8_t)(iv * 31 / 255); mon_calc_stats(g->world, f); f->hp = f->maxhp; }
-        if (flags & 2) f->item = rom_u16(r, e + 6);
-        if (flags & 1) {
+        int m;
+        mon_create(g->world, f, tm->species, (int)tm->level, tid * 7919u + (uint32_t)k * 104729u);
+        { int q; for (q = 0; q < 6; q++) f->iv[q] = (uint8_t)(tm->iv * 31 / 255); mon_calc_stats(g->world, f); f->hp = f->maxhp; }
+        if (te->held_items) f->item = tm->item;
+        if (te->custom_moves) {
             MoveData md;
-            uint32_t mo = e + ((flags & 2) ? 8 : 6);
             memset(f->moves, 0, sizeof f->moves);
             for (m = 0; m < 4; m++) {
-                unsigned mv = rom_u16(r, mo + (uint32_t)m * 2);
+                unsigned mv = tm->moves[m];
                 f->moves[m] = (uint16_t)mv;
                 f->pp[m] = (mv && !move_data(g->world, mv, &md)) ? md.pp : 0;
             }

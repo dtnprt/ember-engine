@@ -587,7 +587,7 @@ int pack_text(Pack *p, TextRes *t)
 #include "data_names.inc"
 
 /* name -> id lookup tables live in the Lua registry-free stack: one table per kind, at fixed indexes */
-enum { K_TYPE = 1, K_EFFECT, K_EVO, K_GROWTH, K_EGG, K_SPECIES, K_MOVE, K_ITEM, K_ABILITY, K_COUNT };
+enum { K_TYPE = 1, K_EFFECT, K_EVO, K_GROWTH, K_EGG, K_HOLD, K_POCKET, K_SPECIES, K_MOVE, K_ITEM, K_ABILITY, K_CLASS, K_PIC, K_COUNT };
 
 static void vocab_table(lua_State *L, const char *const *names, int n)
 {
@@ -665,23 +665,170 @@ static int field_ids(lua_State *L, int t, const char *k, int kind, uint16_t **ou
 
 static int list_len(lua_State *L, int t) { return lua_istable(L, t) ? (int)lua_rawlen(L, t) : 0; }
 
+static int field_bool(lua_State *L, int t, const char *k)
+{
+    int v;
+    lua_getfield(L, t, k);
+    v = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return v;
+}
+
+static void pack_items(Pack *p, GameData *d, int it)
+{
+    lua_State *L = p->L;
+    int i, t;
+    d->nitems = list_len(L, it);
+    if (!d->nitems || !(d->items = calloc((size_t)d->nitems, sizeof *d->items))) { d->nitems = 0; return; }
+    for (i = 0; i < d->nitems; i++) {
+        ItemEntry *e = &d->items[i];
+        lua_rawgeti(L, it, i + 1);
+        t = lua_gettop(L);
+        e->name[0] = 0xFF;
+        if (lua_istable(L, t)) {
+            field_text(L, t, "name", e->name, 14);
+            e->price = (uint16_t)fint(L, t, "price", 0);
+            e->pocket = (uint8_t)field_id(L, t, "pocket", K_POCKET);
+            e->hold = (uint8_t)field_id(L, t, "hold", K_HOLD);
+            e->hold_param = (uint8_t)fint(L, t, "hold_param", 0);
+            lua_getfield(L, t, "description");
+            if (lua_isstring(L, -1)) {
+                size_t n = lua_rawlen(L, -1) + 1;                  /* never more bytes than UTF-8 bytes */
+                if ((e->desc = malloc(n + 1))) e->ndesc = text_from_utf8(gen3_charmap(), lua_tostring(L, -1), e->desc, (int)n + 1) + 1;
+            }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, t - 1);
+    }
+}
+
+static void pack_trainers(Pack *p, GameData *d, int cl, int tr)
+{
+    lua_State *L = p->L;
+    int i, k, t, l;
+    d->nclasses = list_len(L, cl);
+    if (d->nclasses && !(d->classes = calloc((size_t)d->nclasses, sizeof *d->classes))) d->nclasses = 0;
+    for (i = 0; i < d->nclasses; i++) {
+        TrainerClassEntry *c = &d->classes[i];
+        lua_rawgeti(L, cl, i + 1);
+        t = lua_gettop(L);
+        c->name[0] = 0xFF; c->money = 5; c->battle_music = 297; c->victory_music = 310;
+        if (lua_istable(L, t)) {
+            field_text(L, t, "name", c->name, 13);
+            c->money = (uint8_t)fint(L, t, "money", 5);
+            c->rival = (uint8_t)field_bool(L, t, "rival");
+            c->battle_music = (uint16_t)fint(L, t, "battle_music_id", 297);
+            c->victory_music = (uint16_t)fint(L, t, "victory_music_id", 310);
+        }
+        lua_settop(L, t - 1);
+    }
+    d->ntrainers = list_len(L, tr);
+    if (!d->ntrainers || !(d->trainers = calloc((size_t)d->ntrainers, sizeof *d->trainers))) { d->ntrainers = 0; return; }
+    for (i = 0; i < d->ntrainers; i++) {
+        TrainerEntry *e = &d->trainers[i];
+        lua_rawgeti(L, tr, i + 1);
+        t = lua_gettop(L);
+        if (!lua_istable(L, t)) { lua_settop(L, t - 1); continue; }
+        e->cls = (uint8_t)field_id(L, t, "class", K_CLASS);
+        lua_getfield(L, t, "name");                            /* the raw 12 bytes: 0xFF-terminated, rest kept as 0 */
+        if (lua_isstring(L, -1)) { uint8_t tmp[24]; int n = text_from_utf8(gen3_charmap(), lua_tostring(L, -1), tmp, 13);
+                                   memcpy(e->name, tmp, (size_t)(n + 1 < 12 ? n + 1 : 12)); }
+        else e->name[0] = 0xFF;
+        lua_pop(L, 1);
+        e->pic = (uint8_t)field_id(L, t, "pic", K_PIC);
+        e->music = (uint8_t)fint(L, t, "music", 0);
+        e->dbl = (uint8_t)field_bool(L, t, "double");
+        lua_getfield(L, t, "ai");
+        e->ai_flags = lua_isnumber(L, -1) ? (uint32_t)lua_tointeger(L, -1) : 0;
+        lua_pop(L, 1);
+        lua_getfield(L, t, "items"); l = lua_gettop(L);
+        if (lua_istable(L, l)) for (k = 0; k < 4; k++) e->items[k] = (uint16_t)at_id(L, l, k + 1, K_ITEM);
+        lua_settop(L, t);
+        lua_getfield(L, t, "party"); l = lua_gettop(L);
+        for (k = 0; k < 6 && k < list_len(L, l); k++) {
+            TrainerMon *m = &e->party[k];
+            int mt, q;
+            lua_rawgeti(L, l, k + 1);
+            mt = lua_gettop(L);
+            if (lua_istable(L, mt)) {
+                m->species = (uint16_t)field_id(L, mt, "species", K_SPECIES);
+                m->level = (uint16_t)fint(L, mt, "level", 1);
+                m->iv = (uint16_t)fint(L, mt, "iv", 0);
+                lua_getfield(L, mt, "item");
+                if (!lua_isnil(L, -1)) { e->held_items = 1; m->item = (uint16_t)id_of(L, K_ITEM); } else lua_pop(L, 1);
+                lua_getfield(L, mt, "moves");
+                if (lua_istable(L, -1)) { int mv = lua_gettop(L); e->custom_moves = 1; for (q = 0; q < 4; q++) m->moves[q] = (uint16_t)at_id(L, mv, q + 1, K_MOVE); }
+                lua_settop(L, mt);
+                e->nparty = (uint8_t)(k + 1);
+            }
+            lua_settop(L, l);
+        }
+        lua_settop(L, t - 1);
+    }
+}
+
+static void pack_wild(Pack *p, GameData *d, int en)
+{
+    static const char *const kinds[WILD_KINDS] = { "land", "water", "rock_smash", "fishing" };
+    lua_State *L = p->L;
+    int i, k, q, t, a, n;
+    char map[96];
+    n = list_len(L, en);
+    if (!n || !(d->wild = calloc((size_t)n, sizeof *d->wild))) return;
+    for (i = 0; i < n; i++) {
+        WildEntry *e = &d->wild[d->nwild];
+        int group, num;
+        lua_rawgeti(L, en, i + 1);
+        t = lua_gettop(L);
+        if (!lua_istable(L, t)) { lua_settop(L, t - 1); continue; }
+        fstr(L, t, "map", map, sizeof map);
+        if (pack_map_find(p, map, &group, &num)) { fprintf(stderr, "pack: encounters: unknown map %s\n", map); lua_settop(L, t - 1); continue; }
+        e->group = (int8_t)group; e->num = (int8_t)num;
+        for (k = 0; k < WILD_KINDS; k++) {
+            lua_getfield(L, t, kinds[k]);
+            a = lua_gettop(L);
+            if (lua_istable(L, a)) {
+                int ns = list_len(L, a) < 12 ? list_len(L, a) : 12;
+                e->area[k].rate = (uint8_t)fint(L, a, "rate", 0);
+                e->area[k].n = (uint8_t)ns;
+                for (q = 0; q < ns; q++) {
+                    lua_rawgeti(L, a, q + 1);
+                    if (lua_istable(L, -1)) {
+                        e->area[k].slot[q].min = (uint8_t)idx_int(L, a + 1, 1, 1);
+                        e->area[k].slot[q].max = (uint8_t)idx_int(L, a + 1, 2, 1);
+                        e->area[k].slot[q].species = (uint16_t)at_id(L, a + 1, 3, K_SPECIES);
+                    }
+                    lua_settop(L, a);
+                }
+            }
+            lua_settop(L, t);
+        }
+        d->nwild++;
+        lua_settop(L, t - 1);
+    }
+}
+
 int pack_gamedata(Pack *p, GameData *d)
 {
     lua_State *L = p->L;
-    enum { SP = K_COUNT, MV, IT, AB, TY, EX, TE };                 /* the data files, after the name tables */
-    static const char *const files[] = { "data/species.lua", "data/moves.lua", "data/items.lua", "data/abilities.lua",
-                                         "data/types.lua", "data/experience.lua", "data/teachable.lua" };
+    enum { SP = K_COUNT, MV, IT, AB, TY, EX, TE, CL, PI, TR, EN, NFILES = EN - SP + 1 };   /* data files, after the name tables */
+    static const char *const files[NFILES] = { "data/species.lua", "data/moves.lua", "data/items.lua", "data/abilities.lua",
+                                         "data/types.lua", "data/experience.lua", "data/teachable.lua", "data/trainer_classes.lua",
+                                         "data/trainer_pics.lua", "data/trainers.lua", "data/encounters.lua" };
     int i, k, n, t;
     memset(d, 0, sizeof *d);
     lua_settop(L, 0);
     vocab_table(L, type_names, 32); vocab_table(L, effect_names, 256); vocab_table(L, evo_names, 32);
     vocab_table(L, growth_names, 8); vocab_table(L, egg_group_names, 16);
+    vocab_table(L, hold_effect_names, 128); vocab_table(L, pocket_names, 8);
     for (i = K_SPECIES; i < K_COUNT; i++) lua_pushnil(L);
-    for (i = 0; i < 7; i++) if (load_table(p, files[i])) lua_pushnil(L);
+    for (i = 0; i < NFILES; i++) if (load_table(p, files[i])) lua_pushnil(L);
     order_table(L, lua_istable(L, SP) ? SP : 0); lua_replace(L, K_SPECIES);
     order_table(L, lua_istable(L, MV) ? MV : 0); lua_replace(L, K_MOVE);
     order_table(L, lua_istable(L, IT) ? IT : 0); lua_replace(L, K_ITEM);
     order_table(L, lua_istable(L, AB) ? AB : 0); lua_replace(L, K_ABILITY);
+    order_table(L, lua_istable(L, CL) ? CL : 0); lua_replace(L, K_CLASS);
+    order_table(L, lua_istable(L, PI) ? PI : 0); lua_replace(L, K_PIC);
     if (!lua_istable(L, SP) || !lua_istable(L, MV)) { lua_settop(L, 0); return -1; }
 
     /* types */
@@ -843,6 +990,9 @@ int pack_gamedata(Pack *p, GameData *d)
         e->negg = field_ids(L, t, "egg_moves", K_MOVE, &e->egg_moves);
         lua_settop(L, t - 1);
     }
+    pack_items(p, d, IT);
+    pack_trainers(p, d, CL, TR);
+    pack_wild(p, d, EN);
     lua_settop(L, 0);
     return 0;
 }
