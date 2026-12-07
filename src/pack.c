@@ -1304,11 +1304,17 @@ static void s_value4(lua_State *L, int i, int in_data)
     }
 }
 
-static int s_emit(lua_State *L, int op, const char *sizes)
+static int s_emit(lua_State *L, int op, const char *sizes, const char *name)
 {
     char tb[16];
     int i = 1, nargs = lua_gettop(L);
     uint8_t o = (uint8_t)op;
+    if (strstr(name, "warp") && sizes[0] == '1' && sizes[1] == '1' && nargs == (int)strlen(sizes) - 1) {
+        lua_Integer map = luaL_checkinteger(L, 1);           /* warps: one MAP_* (group << 8 | num) for group, num */
+        lua_pushinteger(L, map & 0xFF); lua_insert(L, 2);
+        lua_pushinteger(L, map >> 8); lua_replace(L, 1);
+        nargs++;
+    }
     if (*sizes == 'V') {                                    /* trainerbattle: type trainer local pointers... */
         int k, np = nargs - 3;
         snprintf(tb, sizeof tb, "122");
@@ -1324,7 +1330,7 @@ static int s_emit(lua_State *L, int op, const char *sizes)
     return 0;
 }
 
-static int l_s_cmd(lua_State *L) { return s_emit(L, (int)lua_tointeger(L, lua_upvalueindex(1)), lua_tostring(L, lua_upvalueindex(2))); }
+static int l_s_cmd(lua_State *L) { return s_emit(L, (int)lua_tointeger(L, lua_upvalueindex(1)), lua_tostring(L, lua_upvalueindex(2)), lua_tostring(L, lua_upvalueindex(3))); }
 
 static int l_s_index(lua_State *L)                          /* env.<name>: a command, else a label */
 {
@@ -1336,8 +1342,8 @@ static int l_s_index(lua_State *L)                          /* env.<name>: a com
         op = SA.find(n, &sz);
     }
     if (op >= 0) {
-        lua_pushinteger(L, op); lua_pushstring(L, sz);
-        lua_pushcclosure(L, l_s_cmd, 2);
+        lua_pushinteger(L, op); lua_pushstring(L, sz); lua_pushstring(L, k);
+        lua_pushcclosure(L, l_s_cmd, 3);
         lua_pushvalue(L, 2); lua_pushvalue(L, -2); lua_rawset(L, 1);   /* cache */
         return 1;
     }

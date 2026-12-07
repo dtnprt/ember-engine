@@ -133,12 +133,15 @@ for fam, maps, pret in (('frlg', maps_fr(), fr), ('rs', maps_rs(), rs)):
             if v in seen_g: continue
             seen_g.add(v); f.write('    {%d, "%s"},\n' % (v, n))
         f.write('};\n#define NUM_OBJ_GFX_%s %d\n' % (fam.upper(), nobj))
-        for tab, pre in (('flag_names', 'FLAG_'), ('var_names', 'VAR_'), ('movement_names', 'MOVEMENT_ACTION_')):
+        for tab, pre in (('flag_names', 'FLAG_'), ('var_names', 'VAR_'), ('movement_names', 'MOVEMENT_ACTION_'),
+                         ('map_script_names', 'MAP_SCRIPT_'), ('fade_names', 'FADE_'), ('movement_type_names', 'MOVEMENT_TYPE_'),
+                         ('text_color_names', 'NPC_TEXT_COLOR_')):
             f.write('static const struct { int id; const char *name; } %s[] = {\n' % tab)
             seen_v = set()
             for n, v in evaluated(pret, pre):          # header order: the first name of a value wins
                 if v in seen_v or SKIP.search(n) or v < 0: continue
                 seen_v.add(v); f.write('    {0x%X, "%s"},\n' % (v, n))
+            if not seen_v: f.write('    {-1, NULL},\n')    # not in this decomp
             f.write('};\n')
         for tab, hdr, pre in (('species_ids', 'species', 'SPECIES_'), ('move_ids', 'moves', 'MOVE_'),
                               ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_'),

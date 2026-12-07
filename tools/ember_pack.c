@@ -44,10 +44,18 @@ static const char *const behavior_names[512] = {
 #define flag_names flag_names_rs
 #define var_names var_names_rs
 #define movement_names movement_names_rs
+#define map_script_names map_script_names_rs
+#define fade_names fade_names_rs
+#define movement_type_names movement_type_names_rs
+#define text_color_names text_color_names_rs
 #include "pack/names_rs.inc"
 #undef flag_names
 #undef var_names
 #undef movement_names
+#undef map_script_names
+#undef fade_names
+#undef movement_type_names
+#undef text_color_names
 #undef map_names
 #undef song_names
 #undef obj_gfx_names

@@ -159,7 +159,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
       (World.code) and maps refer to labels. FireRed story 15/15 from the pack, same frames; Rubin assembles clean
 - [x] scripts: names instead of numbers (FLAG_*, VAR_*, ITEM_*, SPECIES_*, MOVE_*, TRAINER_*, songs, MSGBOX_*,
       specials, multichoice lists, movement actions); scripts/constants.lua defines them
-- [ ] scripts: names for goto_if conditions, warp maps, object local ids, map script types
+- [x] scripts: names for goto_if conditions (EQ, NE, ...), std scripts, warp maps (MAP_*), LOCALID_PLAYER/CAMERA,
+      map script types, fades, movement types, text colours
+- [ ] scripts: per-map local ids for objects (LOCALID_*), compare values (TRUE/FALSE, item/species by context)
 - [ ] Ember-Only scripts: free Lua (coroutines, mods/lib/script.lua style) next to the portable statements;
       mods in pack mode (mod.c still writes stubs into the ROM image)
 - [x] named text codes (pret names: {PLAYER}, {COLOR RED}, {PAUSE 30}, {A_BUTTON}, battle {B_BUFF1}, \f, \v)

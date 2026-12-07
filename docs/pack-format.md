@@ -124,18 +124,20 @@ lockall()
 applymovement(1, {MOVEMENT_ACTION_WALK_NORMAL_LEFT, MOVEMENT_ACTION_WALK_NORMAL_UP})   -- movement list
 waitmovement(0)
 checkflag(FLAG_SYS_POKEDEX_GET)
-goto_if(0, PalletTown_EventScript_NoDex)    -- a script by its label name
+goto_if(EQ, PalletTown_EventScript_NoDex)    -- a script by its label name
 trainerbattle(0, TRAINER_YOUNGSTER_BEN, 0, "intro text", "defeat text")
 pokemart(mart{13, 14, 17})                 -- item lists
 ```
 
 Values: numbers or names from `scripts/constants.lua` (`FLAG_*`, `VAR_*`, `ITEM_*`, `SPECIES_*`, `MOVE_*`,
-`TRAINER_*`, songs, `MSGBOX_*`, `MOVEMENT_ACTION_*`, multichoice lists, specials by their name:
-`special(HealPlayerParty)`); strings are texts (see Text); plain tables are movement lists; `mart{...}` is an item list;
+`TRAINER_*`, `MAP_*`, songs, `MSGBOX_*`/`STD_*`, `MOVEMENT_ACTION_*`, `MOVEMENT_TYPE_*`, `MAP_SCRIPT_*`, `FADE_*`,
+`NPC_TEXT_COLOR_*`, `LOCALID_PLAYER`, conditions `LT EQ GT LE GE NE`, multichoice lists, specials by their name:
+`special(HealPlayerParty)`); warps take one `MAP_*` for the map's group and number (`warp(MAP_CINNABAR_ISLAND,
+255, 14, 11)`); strings are texts (see Text); plain tables are movement lists; `mart{...}` is an item list;
 bare names are labels (defined anywhere, labels are global); `native"Fn"` is a native function of the
 original game (ignored). Helpers: `label "Name"`, `msgbox(text, type)` (= `loadword 0, text` + `callstd type`),
 `pointers("Name", {labels})` (a pointer table, e.g. `gStdScripts`),
-`mapscripts("Name", { {type, Label}, {2, { {var, value, Label}, ... }} })` (a map's script table).
+`mapscripts("Name", { {MAP_SCRIPT_ON_TRANSITION, Label}, {MAP_SCRIPT_ON_FRAME_TABLE, { {VAR_X, value, Label}, ... }} })` (a map's script table).
 
 Maps refer to their scripts by label: `map_scripts = "PalletTown_MapScripts"`, `script = "Label"` in objects,
 signs and triggers. The scripts the engine starts by label are listed in `src/script_labels.inc`.
