@@ -16,6 +16,7 @@ void    symmap_free(SymMap *m);
 int     symmap_lookup(const SymMap *m, const char *name, uint32_t *off);
 int     symmap_lookup_col(const SymMap *m, const char *name, int col, uint32_t *off);
 int     symmap_set(SymMap *m, const char *name, uint32_t off);     /* a mod moved a table */
+const char *symmap_name_at(SymMap *m, uint32_t off);              /* a data/label symbol at off, or NULL */
 #include <stddef.h>
 /* ROM hacks: how many of 1000 code blocks match the reference ROM (FireRed USA Rev 0) of refs_path, and moving
    the reference offsets of tables the hack placed elsewhere (by reading the code's pointers). */

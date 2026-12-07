@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { char name[64]; uint32_t ref, tgt; } Entry;
-struct SymMap { Entry *e; size_t n; int *hash; size_t hcap; int col; };
+typedef struct { char name[64]; uint32_t ref, tgt; char kind; } Entry;
+struct SymMap { Entry *e; size_t n; int *hash; size_t hcap; int col; int *byoff; int byoff_col; };
 
 static unsigned name_hash(const char *s) { unsigned h = 2166136261u; while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; } return h; }
 
@@ -22,7 +22,7 @@ SymMap *symmap_load(const char *path)
         Entry en; char kind; unsigned r, t; float c;
         if (line[0] == '#') continue;
         if (sscanf(line, "%63s %c %x %x %f", en.name, &kind, &r, &t, &c) != 5) continue;
-        en.ref = r; en.tgt = t;
+        en.ref = r; en.tgt = t; en.kind = kind;
         if (m->n == cap) { cap *= 2; m->e = realloc(m->e, cap * sizeof *m->e); }
         m->e[m->n++] = en;
     }
@@ -57,7 +57,34 @@ static Entry *find(const SymMap *m, const char *name)
     return NULL;
 }
 
-void symmap_free(SymMap *m) { if (m) { free(m->e); free(m->hash); free(m); } }
+void symmap_free(SymMap *m) { if (m) { free(m->e); free(m->hash); free(m->byoff); free(m); } }
+
+static const SymMap *sort_map;
+static uint32_t off_of(const Entry *e) { return sort_map->col ? e->tgt : e->ref; }
+static int by_off(const void *a, const void *b)
+{
+    uint32_t x = off_of(&sort_map->e[*(const int *)a]), y = off_of(&sort_map->e[*(const int *)b]);
+    return x < y ? -1 : x > y ? 1 : *(const int *)a - *(const int *)b;
+}
+
+const char *symmap_name_at(SymMap *m, uint32_t off)
+{
+    size_t lo = 0, hi, i;
+    if (!m->byoff || m->byoff_col != m->col) {
+        free(m->byoff);
+        if (!(m->byoff = malloc((m->n ? m->n : 1) * sizeof *m->byoff))) return NULL;
+        for (i = 0; i < m->n; i++) m->byoff[i] = (int)i;
+        sort_map = m; qsort(m->byoff, m->n, sizeof *m->byoff, by_off);
+        m->byoff_col = m->col;
+    }
+    sort_map = m; hi = m->n;
+    while (lo < hi) { size_t mid = (lo + hi) / 2; if (off_of(&m->e[m->byoff[mid]]) < off) lo = mid + 1; else hi = mid; }
+    for (i = lo; i < m->n && off_of(&m->e[m->byoff[i]]) == off; i++) {
+        const Entry *e = &m->e[m->byoff[i]];
+        if (e->kind != 'T' && e->kind != 'A' && off) return e->name;    /* data/label names, not functions */
+    }
+    return NULL;
+}
 
 int symmap_lookup_col(const SymMap *m, const char *name, int col, uint32_t *off)
 {

@@ -22,10 +22,17 @@ function S.asm(name, ...)
   if not op then error("unknown script command " .. name) end
   local args, out = { ... }, { string.char(op) }
   local k = 1
+  if sizes == "V" then                                     -- trainerbattle: type, trainer, local id, pointers
+    sizes = "122" .. ("4"):rep(#args - 3)
+  end
   for sz in sizes:gmatch("%d") do
     local v = args[k]; k = k + 1
     if type(v) == "string" then v = 0x08000000 + ember.scratch_text(text.encode(v)) end
     if type(v) == "boolean" then v = v and 1 or 0 end
+    if type(v) == "table" then                             -- movement list: bytes + 0xFE in scratch space
+      local b = { table.unpack(v) }; b[#b + 1] = 0xFE
+      v = 0x08000000 + ember.scratch_text(string.char(table.unpack(b)))
+    end
     out[#out + 1] = le(v or 0, tonumber(sz))
   end
   return table.concat(out)
@@ -34,6 +41,10 @@ end
 function S.cmd(name, ...) ember.run(S.asm(name, ...)) end
 function S.new(fn) return ember.script(fn) end
 function S.ptr(off) return 0x08000000 + off end
+
+-- run a ROM/Lua special by name (pret name), e.g. S.special_named("HealPlayerParty")
+function S.special_named(name) S.cmd("special", ember.special(name) or error("unknown special " .. name)) end
+function S.cond(c) return ember.cond(c) end                -- goto_if condition c (0 < 1 = 2 > 3 <= 4 >= 5 !=) on the last compare
 
 -- results and state
 function S.flag(id, v) if v == nil then return ember.flag(id) end ember.flag(id, v) end

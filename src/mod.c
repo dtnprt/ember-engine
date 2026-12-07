@@ -12,7 +12,7 @@ static lua_State *L;
 static Rom *RM;
 static SymMap *SM;
 static Game *G;
-static char mod_dir[1024], mname[64];
+static char mod_dir[1024], mname[64], mod_arg_str[1024];
 static uint32_t alloc_pos, alloc_end;
 static int nfuncs;                          /* Lua functions callable from scripts: registry table "ember_fn" */
 
@@ -185,6 +185,36 @@ static int l_log(lua_State *l)
     fputc('\n', stderr);
     return 0;
 }
+static int l_sym_at(lua_State *l)                          /* ember.sym_at(off) -> name or nil */
+{
+    const char *n = symmap_name_at(SM, (uint32_t)luaL_checkinteger(l, 1));
+    if (n) lua_pushstring(l, n); else lua_pushnil(l);
+    return 1;
+}
+static int l_cmd_info(lua_State *l)                        /* ember.cmd_info(opcode) -> name, argument sizes */
+{
+    const char *sz, *n = script_cmd_name((int)luaL_checkinteger(l, 1), &sz);
+    if (!n) return 0;
+    lua_pushstring(l, n); lua_pushstring(l, sz);
+    return 2;
+}
+static int l_special(lua_State *l)                         /* ember.special(name) -> id / ember.special(id) -> name */
+{
+    if (lua_type(l, 1) == LUA_TNUMBER) {
+        const char *n = script_special_name((unsigned)lua_tointeger(l, 1));
+        if (n) lua_pushstring(l, n); else lua_pushnil(l);
+    } else {
+        int id = script_special_find(luaL_checkstring(l, 1));
+        if (id < 0) lua_pushnil(l); else lua_pushinteger(l, id);
+    }
+    return 1;
+}
+static int l_cond(lua_State *l)                            /* ember.cond(c): goto_if condition c on the last compare */
+{
+    if (!G) return luaL_error(l, "no game yet");
+    lua_pushboolean(l, script_cond(G, (int)luaL_checkinteger(l, 1)));
+    return 1;
+}
 static int l_on(lua_State *l)                               /* ember.on(event, fn) */
 {
     const char *ev = luaL_checkstring(l, 1);
@@ -200,6 +230,7 @@ static const luaL_Reg api[] = {
     { "w8", l_w8 }, { "w16", l_w16 }, { "w32", l_w32 }, { "size", l_size }, { "alloc", l_alloc }, { "reserve", l_reserve },
     { "sym", l_sym }, { "sym_set", l_sym_set }, { "script", l_script }, { "run", l_run }, { "scratch_text", l_scratch_text },
     { "cmd", l_cmd }, { "flag", l_flag }, { "var", l_var }, { "lang", l_lang }, { "game", l_game }, { "log", l_log }, { "on", l_on },
+    { "sym_at", l_sym_at }, { "cmd_info", l_cmd_info }, { "special", l_special }, { "cond", l_cond },
     { NULL, NULL }
 };
 
@@ -230,6 +261,7 @@ int mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err)
     lua_newtable(L); lua_setfield(L, LUA_REGISTRYINDEX, "ember_hooks");
     luaL_newlib(L, api);
     lua_pushstring(L, mod_dir); lua_setfield(L, -2, "dir");
+    lua_pushstring(L, mod_arg_str); lua_setfield(L, -2, "arg");
     lua_setglobal(L, "ember");
     /* require() looks in the mod, then in mods/lib next to it */
     lua_getglobal(L, "package");
@@ -245,6 +277,7 @@ int mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err)
     return 0;
 }
 
+void mod_set_arg(const char *arg) { snprintf(mod_arg_str, sizeof mod_arg_str, "%s", arg ? arg : ""); }
 int mod_active(void) { return L != NULL; }
 const char *mod_name(void) { return mname; }
 void mod_bind_game(Game *g) { G = g; }

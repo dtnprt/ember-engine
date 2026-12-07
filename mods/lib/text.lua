@@ -48,7 +48,10 @@ local rev
 function M.decode(off, max)
   if not rev then
     rev = {}
-    for ch, code in pairs(charmap.chars) do if #code == 1 and not rev[code[1]] then rev[code[1]] = ch end end
+    for ch, code in pairs(charmap.chars) do                -- prefer the plain (shortest) spelling: " " over "　"
+      local o = code[1] and rev[code[1]]
+      if #code == 1 and (not o or #ch < #o or (#ch == #o and ch < o)) then rev[code[1]] = ch end
+    end
     rev[0xFA], rev[0xFB], rev[0xFE] = "\\v", "\\f", "\\n"
   end
   local t, n = {}, 0

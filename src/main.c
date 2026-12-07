@@ -25,12 +25,17 @@
 #include "oak.h"
 #include "frconst.h"
 #include "mod.h"
+#include "touch.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef __SWITCH__
 #include <switch.h>
+#endif
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <dirent.h>
 #endif
 
@@ -54,6 +59,7 @@ static void save_shot(const char *path, int scale)
     uint32_t *big = malloc((size_t)view_w * view_h * scale * scale * 4);
     if (!big) return;
     gfx_present(fb, view_w, view_h, big, view_w * scale, view_h * scale);
+    touch_draw(big, view_w * scale, view_h * scale, 0);
     png_write_rgba(path, (const uint8_t *)big, (uint32_t)(view_w * scale), (uint32_t)(view_h * scale));
     free(big);
 }
@@ -245,7 +251,7 @@ static unsigned keyboard_buttons(void)
     if (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S]) b |= BTN_DOWN;
     if (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]) b |= BTN_LEFT;
     if (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D]) b |= BTN_RIGHT;
-    if (k[SDL_SCANCODE_X] || k[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_LSHIFT]) b |= BTN_B;
+    if (k[SDL_SCANCODE_X] || k[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_AC_BACK]) b |= BTN_B;
     if (k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_SPACE]) b |= BTN_A;
     if (k[SDL_SCANCODE_RETURN]) b |= BTN_START;
     if (k[SDL_SCANCODE_RSHIFT]) b |= BTN_SELECT;
@@ -319,10 +325,20 @@ static void open_pads(void)
 
 /* ---- paths --------------------------------------------------------------------- */
 
-#ifdef __SWITCH__
+/* the first .gba file in dir (dir ends with a separator) */
 static int find_rom(char *out, size_t n, const char *dir)
 {
-    DIR *d = opendir(dir);
+#ifdef _WIN32
+    char pat[1100];
+    struct _finddata_t fd;
+    intptr_t h;
+    snprintf(pat, sizeof pat, "%s*.gba", dir);
+    if ((h = _findfirst(pat, &fd)) == -1) return -1;
+    snprintf(out, n, "%s%s", dir, fd.name);
+    _findclose(h);
+    return 0;
+#else
+    DIR *d = opendir(dir[0] ? dir : ".");
     struct dirent *e;
     if (!d) return -1;
     while ((e = readdir(d))) {
@@ -335,6 +351,28 @@ static int find_rom(char *out, size_t n, const char *dir)
     }
     closedir(d);
     return -1;
+#endif
+}
+
+#ifdef __ANDROID__
+/* the symbol maps live in the APK (assets/data, listed in index.txt); copy them out once so fopen finds them */
+static void android_copy_data(const char *dst)
+{
+    SDL_RWops *idx = SDL_RWFromFile("data/index.txt", "rb");
+    char list[4096], *line, *save;
+    size_t n;
+    if (!idx) return;
+    n = SDL_RWread(idx, list, 1, sizeof list - 1); list[n] = 0; SDL_RWclose(idx);
+    for (line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        char src[256], out[1200], buf[65536];
+        SDL_RWops *r; FILE *f; size_t k;
+        snprintf(out, sizeof out, "%s%s", dst, line);
+        snprintf(src, sizeof src, "data/%s", line);
+        if (file_exists(out)) continue;
+        if (!(r = SDL_RWFromFile(src, "rb"))) continue;
+        if ((f = fopen(out, "wb"))) { while ((k = SDL_RWread(r, buf, 1, sizeof buf)) > 0) fwrite(buf, 1, k, f); fclose(f); }
+        SDL_RWclose(r);
+    }
 }
 #endif
 
@@ -373,7 +411,8 @@ int main(int argc, char **argv)
     unsigned flags[32]; int use_item = 0, nflags = 0, teach[8][2], nteach = 0, items[8][2], nitems = 0;
     Title title = {0};
     const char *optv[64]; int optn = 0;
-    const char *mod_arg = NULL;
+    const char *mod_arg = NULL, *export_dir = NULL;
+    char export_mod[1100];
     int intro_on = 0, no_intro = 0, tscreen_on = 0;
 
     for (i = 1; i < argc; i++) {
@@ -385,7 +424,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_arg = argv[++i];
         else if (!strcmp(argv[i], "--mute")) muted = 1;
+        else if (!strcmp(argv[i], "--touch")) touch_show(1);
         else if (!strcmp(argv[i], "--mod") && i + 1 < argc) mod_arg = argv[++i];
+        else if (!strcmp(argv[i], "--export-lua") && i + 1 < argc) export_dir = argv[++i];
         else if (!strcmp(argv[i], "--opt") && i + 1 < argc) { if (optn < 64) optv[optn++] = argv[i + 1]; i++; }
         else if (!strcmp(argv[i], "--new")) direct = 1;
         else if (!strcmp(argv[i], "--continue")) direct = 2;
@@ -411,12 +452,40 @@ int main(int argc, char **argv)
     else if (file_exists("sdmc:/switch/ember/firered_de_rev0.map")) snprintf(map_path, sizeof map_path, "sdmc:/switch/ember/firered_de_rev0.map");
     else snprintf(map_path, sizeof map_path, "romfs:/firered_de_rev0.map");
     snprintf(save_path, sizeof save_path, "sdmc:/switch/ember/ember.sav");
+#elif defined(__ANDROID__)
+    {   /* ROM, saves and config in the app's external files folder (Android/data/<package>/files) */
+        const char *ext = SDL_AndroidGetExternalStoragePath(), *in = SDL_AndroidGetInternalStoragePath();
+        char dir[1024], idir[1024];
+        snprintf(dir, sizeof dir, "%s/", ext ? ext : ".");
+        snprintf(idir, sizeof idir, "%s/", in ? in : ".");
+        android_copy_data(idir);
+        touch_show(1);
+        if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
+        else if (find_rom(rom_path, sizeof rom_path, dir)) {
+            snprintf(msg, sizeof msg, "Keine ROM gefunden / no ROM found.\n\nCopy your FireRed/LeafGreen .gba file to\n%s", dir);
+            fatal_screen(msg);
+            return 1;
+        }
+        snprintf(map_path, sizeof map_path, "%sfirered_de_rev0.map", idir);
+        {
+            const char *dot = strrchr(rom_path, '.');
+            size_t l = dot ? (size_t)(dot - rom_path) : strlen(rom_path);
+            snprintf(save_path, sizeof save_path, "%.*s.esav", (int)(l < 1000 ? l : 1000), rom_path);
+        }
+    }
 #else
-    snprintf(rom_path, sizeof rom_path, "%s", rom_arg ? rom_arg : "rom.gba");
+    if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
+    else {                                                  /* no argument: a .gba next to the program, then here */
+        char *base = SDL_GetBasePath();
+        if (!base || find_rom(rom_path, sizeof rom_path, base))
+            if (find_rom(rom_path, sizeof rom_path, "")) snprintf(rom_path, sizeof rom_path, "rom.gba");
+        SDL_free(base);
+    }
     if (map_arg) snprintf(map_path, sizeof map_path, "%s", map_arg);
     else {
         char *base = SDL_GetBasePath();
         snprintf(map_path, sizeof map_path, "%sfirered_de_rev0.map", base ? base : "");
+        if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "%sdata/firered_de_rev0.map", base ? base : "");
         if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "%s../data/firered_de_rev0.map", base ? base : "");
         if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "data/firered_de_rev0.map");
         SDL_free(base);
@@ -477,6 +546,17 @@ int main(int argc, char **argv)
     }
     sym = symmap_open(map_path, &rom);
     if (sym && rom.hack) printf("  %d tables moved by the hack\n", symmap_follow_refs(sym, hack_refs, rom.data, rom.size, 1));
+    if (sym && export_dir) {                                /* ROM scripts -> Lua files (mods/export), then quit */
+        char *base = SDL_GetBasePath();
+        snprintf(export_mod, sizeof export_mod, "%s../mods/export/main.lua", base ? base : "");
+        if (!file_exists(export_mod)) snprintf(export_mod, sizeof export_mod, "mods/export/main.lua");
+        export_mod[strlen(export_mod) - 9] = 0;
+        SDL_free(base);
+        mod_set_arg(export_dir);
+        if (mod_load(export_mod, &rom, sym, &err)) { fprintf(stderr, "export: %s\n", err); return 1; }
+        mod_unload();
+        return 0;
+    }
     if (sym && mod_arg) {
         if (mod_load(mod_arg, &rom, sym, &err)) { fatal_screen(err); return 1; }
         printf("mod %s loaded\n", mod_name());
@@ -600,6 +680,9 @@ int main(int argc, char **argv)
 #endif
                     open_pads();
                 }
+                if (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP)
+                    touch_finger((long)e.tfinger.fingerId, e.type != SDL_FINGERUP, e.tfinger.x, e.tfinger.y);
+                if (e.type == SDL_APP_WILLENTERBACKGROUND) touch_reset();
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                     if (e.key.keysym.sym == SDLK_ESCAPE) running = 0;
                     if (e.key.keysym.sym == SDLK_m) muted = !muted;
@@ -608,7 +691,7 @@ int main(int argc, char **argv)
                     if (e.key.keysym.sym == SDLK_F11) { fullscreen = !fullscreen; SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); }
                 }
             }
-            b = keyboard_buttons() | pad_buttons(&quit);
+            b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(tw, th);
             if (quit) running = 0;
             now = SDL_GetPerformanceCounter();
             acc += (double)(now - last) / (double)freq; last = now;
@@ -652,6 +735,7 @@ int main(int argc, char **argv)
                 gfx_window(ow, oh);                         /* view=auto follows the window */
                 if (tex && outbuf) {
                     gfx_present(fb, view_w, view_h, outbuf, ow, oh);
+                    touch_draw(outbuf, ow, oh, b);
                     SDL_UpdateTexture(tex, NULL, outbuf, ow * 4);
                 }
             }

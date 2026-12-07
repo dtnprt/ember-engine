@@ -13,6 +13,7 @@ struct Game;
 #define MOD_SCRATCH  0x00FF0000u    /* ROM area for the commands a Lua script runs (top 64 KiB) */
 
 int  mod_load(const char *dir, Rom *rom, SymMap *sym, const char **err);   /* runs <dir>/main.lua */
+void mod_set_arg(const char *arg);                                       /* ember.arg for the next mod_load */
 int  mod_active(void);
 const char *mod_name(void);
 void mod_bind_game(struct Game *g);

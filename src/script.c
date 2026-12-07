@@ -116,6 +116,20 @@ static uint16_t *var_ptr(Game *g, unsigned id)
 static unsigned var_get(Game *g, unsigned id) { return *var_ptr(g, id); }
 unsigned var_value(Game *g, unsigned id) { return var_get(g, id); }
 void var_set(Game *g, unsigned id, unsigned v) { *var_ptr(g, id) = (uint16_t)v; }
+const char *script_cmd_name(int op, const char **sizes)
+{
+    if (op < 0 || op >= NCMDS) return NULL;
+    if (sizes) *sizes = cmd_info[op].sizes;
+    return cmd_info[op].name;
+}
+const char *script_special_name(unsigned id) { return id < NSPECIALS ? special_names[id] : NULL; }
+int script_special_find(const char *name)
+{
+    unsigned i;
+    for (i = 0; i < NSPECIALS; i++) if (!strcmp(special_names[i], name)) return (int)i;
+    return -1;
+}
+int script_cond(Game *g, int cond);
 int script_cmd_find(const char *name, const char **sizes)
 {
     int i;
@@ -153,6 +167,8 @@ static int cond_true(int cond, int cmp)
     static const uint8_t t[6][3] = { {1,0,0}, {0,1,0}, {0,0,1}, {1,1,0}, {0,1,1}, {1,0,1} };
     return cond >= 0 && cond < 6 && t[cond][cmp];
 }
+
+int script_cond(Game *g, int cond) { return cond_true(cond, g->script.cmp); }
 
 static void jump(Script *s, uint32_t w) { uint32_t t = rom_target(w); if (t == 0xFFFFFFFFu) s->active = 0; else s->pc = t; }
 static void call(Script *s, uint32_t w)

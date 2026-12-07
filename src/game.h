@@ -266,6 +266,10 @@ void script_run(Game *g);
 unsigned var_value(Game *g, unsigned id);
 void var_set(Game *g, unsigned id, unsigned v);
 int  script_cmd_find(const char *name, const char **sizes);
+const char *script_cmd_name(int op, const char **sizes);       /* NULL past the table */
+const char *script_special_name(unsigned id);
+int  script_special_find(const char *name);
+int  script_cond(Game *g, int cond);                           /* goto_if condition against the last compare */
 int  flag_get(const Game *g, unsigned id);
 void flag_set(Game *g, unsigned id, int v);
 /* game.c: used by scripts */

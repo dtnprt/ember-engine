@@ -43,6 +43,14 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 - [ ] Miyoo Mini Plus with **Onion OS** (ARM32, SDL2 / framebuffer)
 - [ ] Switch: test the .nro on hardware, check button mapping
 
+## Multiplayer and cloud saves (added 2026-12-07)
+- [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players
+  (same device / split view, or LAN between devices)
+- [ ] **Remote multiplayer**: the same features over the internet (server or P2P, lobby/pairing)
+- [ ] **Save games via Campsite** (../campsite, see SPEC.md + docs/IMPLEMENTING.md + clib/): sync .esav files
+  as a Campsite-aware engine under `engines/<engine_id>/<game_id>/saves/`, device pairing via code/QR,
+  three-way merge, conflicts left to the user
+
 ## Mods (later)
 - [x] **ROM hacks on FireRed (USA) Rev 0 (binary patches)**: recognised by code-block checksums
   (data/firered_us_rev0.refs, from tools/gen_refs.py: offsets/CRCs only); tables a hack moved are followed via the
@@ -54,7 +62,8 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
   coroutines running the game's own script commands, map/event lib, text encoder, constants from pret.
 - [ ] Data API: wild encounters, learnsets, evolutions, base stats, trades, marts, trainers; new maps from Lua.
 - [ ] Mod "leafgreen": LeafGreen gameplay on a FireRed ROM (wild tables, trades, prizes, Deoxys form).
-- [ ] Script export: ROM scripts -> readable Lua (`--export-lua DIR`), local only.
+- [x] Script export: ROM scripts -> readable Lua (`--export-lua DIR`, mods/export), local only. Verified: the
+  exported Pallet Town scripts run in the game in place of the ROM ones.
 - [ ] Ultra Violet as a Lua mod (converter from the user's IPS + US ROM, German texts), playable on the German ROM.
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
 - [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an

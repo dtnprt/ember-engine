@@ -39,7 +39,21 @@ waits until the command is done (messages, movements, battles …).
 - `S.msgbox(text [, MSGBOX_*])`, `S.yesno(text)` → bool, `S.giveitem(item, qty)` → bool, `S.move(obj, {actions})`
 - `S.cmd("name", args…)` runs any script command by its pret name (strings become text)
 - `S.flag(id [, v])`, `S.var(id [, v])`, `S.result()` (VAR_RESULT)
+- tables as arguments become movement lists (`S.cmd("applymovement", 3, {0x12, 0x11})`); `S.special_named(name)`;
+  `S.cond(c)`
 - `S.goto_rom(off)`, `S.call_rom(off)`: continue in / call a ROM script
+
+## Script export
+
+    ./build/ember rom.gba --export-lua OUTDIR
+
+writes every map's event scripts (map scripts, NPCs, signs, triggers and all scripts they reach) as Lua in the
+style above: `OUTDIR/maps/MAP_*.lua`, `OUTDIR/common.lua` (scripts used by several maps) and `OUTDIR/scripts.lua`
+(the shared table `X`). Labels come from the symbol map where known, otherwise `<Map>_Object<id>`,
+`<Map>_Sign_<x>_<y>`, `<Map>_Trigger_<x>_<y>`, `<Map>_MapScript<type>`, `<Map>_Script_<offset>`. Control flow:
+`goto L` → `return X.L()`, `call L` → `X.L()`, `goto_if c L` → `if S.cond(c) then return X.L() end`. The files
+run as they are: put OUTDIR on `package.path` in a mod and point events at them with `M.set_script(ev, S.new(X.name))`.
+The output is made from your ROM: keep it local. The exporter itself is `mods/export/main.lua`.
 
 ## Core API (`ember`)
 
@@ -47,9 +61,10 @@ waits until the command is done (messages, movements, battles …).
   `ember.size()`, `ember.alloc(n [, align])` (free space), `ember.reserve(off, n)`
 - symbols: `ember.sym(name [, us])` → offset in this ROM (or the US one), `ember.sym_set(name, off)` (a table moved)
 - scripts: `ember.script(fn)` → offset of a script stub that runs `fn`; `ember.run(bytecode)` (inside a script);
-  `ember.cmd(name)` → opcode, argument sizes
+  `ember.cmd(name)` → opcode, argument sizes; `ember.cmd_info(op)` → name, sizes; `ember.special(name|id)` → id|name;
+  `ember.cond(c)` (goto_if condition on the last compare); `ember.sym_at(off)` → data symbol at an offset
 - game: `ember.flag(id [, v])`, `ember.var(id [, v])`, `ember.lang()` ("de"/"en"), `ember.game()`, `ember.log(...)`,
-  `ember.on(event, fn)` (hooks, more to come), `ember.dir` (the mod folder)
+  `ember.on(event, fn)` (hooks, more to come), `ember.dir` (the mod folder), `ember.arg` (a string from the command line)
 
 ## Rules
 
