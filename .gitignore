@@ -16,3 +16,4 @@ textures/
 *.sav
 *.gba
 *.cfg
+__pycache__/
