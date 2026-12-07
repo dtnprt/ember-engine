@@ -18,8 +18,7 @@ static uint32_t symo(const Game *g, const char *n)
 }
 static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
 static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }
-static unsigned hdr(const Game *g, int off) { return g->map.header_off + (uint32_t)off < g->world->rom->size ? g->world->rom->data[g->map.header_off + (uint32_t)off] : 0; }
-static int map_type(const Game *g) { return (int)hdr(g, 0x17); }
+static int map_type(const Game *g) { return g->map.map_type; }
 static int outdoors(int t) { return t == 1 || t == 2 || t == 3 || t == 6; }
 
 int field_surfable(unsigned b)
@@ -192,8 +191,8 @@ void field_effect(Game *g, int id)
 }
 
 int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
-int field_weather(const Game *g) { return (int)hdr(g, 0x16); }
-int field_map_is_dark(const Game *g) { return hdr(g, 0x15) && !flag_get(g, 0x806); }
+int field_weather(const Game *g) { return g->map.weather; }
+int field_map_is_dark(const Game *g) { return g->map.cave && !flag_get(g, 0x806); }
 
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y)
 {
@@ -205,7 +204,7 @@ void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int pre
         flag_set(g, 0x806, 0);
     }
     if (g->save.avatar == 2 && !field_surfable(game_behavior_at(g, g->x, g->y))) g->save.avatar = 0;
-    if (g->save.avatar == 1 && !hdr(g, 0x18)) g->save.avatar = 0;
+    if (g->save.avatar == 1 && !g->map.allow_bike) g->save.avatar = 0;
     if (g->save.avatar == 2) g->want_music = SONG_SURF;
     else if (g->save.avatar == 1 && g->saved_music <= 0) g->want_music = SONG_CYCLING;
     (void)prev_group; (void)prev_num; (void)prev_x; (void)prev_y;
@@ -275,7 +274,7 @@ static void warp_heal(Game *g, int idx, int to_center)
     }
 }
 
-static int can_escape(Game *g) { return (hdr(g, 0x19) & 1) && g->save.escape_group >= 0 && !outdoors(map_type(g)); }
+static int can_escape(Game *g) { return g->map.allow_escape && g->save.escape_group >= 0 && !outdoors(map_type(g)); }
 
 static void do_escape(Game *g)
 {
@@ -302,7 +301,7 @@ void field_use_move(Game *g, int slot, unsigned move)
         if (!game_interact(g)) note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here."));
         return;
     case MV_FLASH:
-        if (!hdr(g, 0x15) || flag_get(g, 0x806)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        if (!g->map.cave || flag_get(g, 0x806)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
         flag_set(g, 0x806, 1); close_ui(g); game_play_se(g, 121);
         return;
     case MV_FLY:
@@ -310,7 +309,7 @@ void field_use_move(Game *g, int slot, unsigned move)
         memset(&g->ui, 0, sizeof g->ui); g->ui.mode = UI_FLY;
         return;
     case MV_TELEPORT:
-        if (!outdoors(map_type(g)) && !(hdr(g, 0x19) & 1)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        if (!outdoors(map_type(g)) && !g->map.allow_escape) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
         close_ui(g); g->save.avatar = 0;
         game_warp(g, g->save.respawn_group, g->save.respawn_num, -1, g->save.respawn_x, g->save.respawn_y);
         return;
@@ -336,7 +335,7 @@ int field_use_key_item(Game *g, unsigned item)
 {
     if (item == 362) return vs_seeker_use(g);                          /* VS SEEKER */
     if (item == 360) {                                                  /* BICYCLE */
-        if (g->save.avatar == 2 || !hdr(g, 0x18)) { note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1; }
+        if (g->save.avatar == 2 || !g->map.allow_bike) { note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1; }
         g->save.avatar = g->save.avatar == 1 ? 0 : 1;
         g->want_music = g->save.avatar == 1 ? SONG_CYCLING : g->map_music;
         game_play_se(g, 11);
@@ -416,7 +415,7 @@ static void heal_name(Game *g, int heal, uint8_t *out)
         uint32_t e = t + (uint32_t)(heal - 1) * 8;
         Map m;
         if (!map_load(g->world, (int8_t)r->data[e], (int8_t)r->data[e + 1], &m)) {
-            unsigned sec = m.header_off + 0x14 < r->size ? r->data[m.header_off + 0x14] : 0;
+            unsigned sec = m.mapsec;
             map_free(&m);
             if (sec >= 0x58) {
                 uint32_t p = rom_u32(r, names + (sec - 0x58) * 4);

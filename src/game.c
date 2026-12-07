@@ -146,22 +146,20 @@ static void draw_tile(const Map *m, uint32_t *fb, unsigned entry, int sx, int sy
 static void draw_bg(const Map *m, uint32_t *fb, int pass, int camx, int camy)
 {
     int bx0 = camx >> 4, by0 = camy >> 4, bx, by;
-    const Rom *r = m->rom;
     for (by = by0; by <= (camy + view_h - 1) >> 4; by++)
         for (bx = bx0; bx <= (camx + view_w - 1) >> 4; bx++) {
             unsigned id = map_draw_id(m, bx, by), type, layer;
-            uint32_t mo;
+            const uint16_t *mt;
             int sx = bx * 16 - camx, sy = by * 16 - camy;
             if (id >= (unsigned)m->total_meta) id = 0;
             type = (map_attr(m, id) >> 29) & 3;
             if (type > 2) type = 0;
-            mo = (id < (unsigned)m->prim_meta ? m->pri.meta_off + id * 16 : m->sec.meta_off + (id - (unsigned)m->prim_meta) * 16);
-            if (mo + 16 > r->size) continue;
+            if (!(mt = map_metatile(m, id))) continue;
             for (layer = 0; layer < 2; layer++) {
                 int k;
                 if (bg_of_layer[type][layer] != pass) continue;
                 for (k = 0; k < 4; k++)
-                    draw_tile(m, fb, r->data[mo + (layer * 4 + k) * 2] | r->data[mo + (layer * 4 + k) * 2 + 1] << 8,
+                    draw_tile(m, fb, mt[layer * 4 + k],
                               sx + (k & 1) * 8, sy + (k >> 1) * 8);
             }
         }
@@ -285,7 +283,7 @@ static void init_objects(Game *g);
 static uint32_t map_script_entry(const Game *g, int type)
 {
     const Rom *r = g->world->rom;
-    uint32_t t = rom_u32(r, g->map.header_off + 8), o;
+    uint32_t t = g->map.map_scripts, o;
     if ((t >> 24) != 8) return 0;
     for (o = t & 0xFFFFFF; o + 5 <= r->size && r->data[o]; o += 5)
         if (r->data[o] == type) return rom_u32(r, o + 1);
@@ -438,8 +436,14 @@ void game_new(Game *g)
     g->save.respawn_group = 4; g->save.respawn_num = 0; g->save.respawn_x = 8; g->save.respawn_y = 5;
     g->save.escape_group = -1;
     if (reset) { script_start(g, 0x08000000u | reset, -1); script_run(g); g->script.active = 0; }
-    game_warp(g, 4, 1, -1, 6, 6);                              /* MAP_PALLET_TOWN_PLAYERS_HOUSE_2F */
-    g->facing = DIR_NORTH;
+    if (rom_family(g->world->rom) == FAM_FRLG) {
+        game_warp(g, 4, 1, -1, 6, 6);                          /* MAP_PALLET_TOWN_PLAYERS_HOUSE_2F */
+        g->facing = DIR_NORTH;
+    } else {                                                   /* Hoenn: WarpToTruck(), centre of the map */
+        g->save.respawn_group = 1; g->save.respawn_num = 0; g->save.respawn_x = 5; g->save.respawn_y = 8; /* Littleroot house (set by the story) */
+        game_warp(g, 25, 40, -1, -1, -1);                      /* MAP_INSIDE_OF_TRUCK */
+        g->facing = DIR_SOUTH;
+    }
     naming_open_new_game(g);                                   /* boy/girl, player and rival names */
 }
 
@@ -501,7 +505,7 @@ static void load_map_at(Game *g, int group, int num, int x, int y, int warped)
 {
     Map nm;
     if (map_load(g->world, group, num, &nm)) return;
-    if (warped) field_before_warp(g, nm.header_off + 0x17 < g->world->rom->size ? g->world->rom->data[nm.header_off + 0x17] : 0);
+    if (warped) field_before_warp(g, nm.map_type);
     map_free(&g->map);
     g->map = nm;
     g->step_cb = 0;

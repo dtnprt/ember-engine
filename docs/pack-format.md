@@ -1,0 +1,89 @@
+# ember game packs (format 1, draft)
+
+The engine runs **packs**, not ROMs. A pack is a folder with everything a game needs: Lua scripts and data,
+graphics, text, maps, music. `ember-pack` builds a pack from the user's own ROM on the user's machine:
+
+    ember-pack "Pokemon Feuerrote (G).gba" packs/firered_de
+
+All knowledge about ROM layouts (FireRed/LeafGreen, Ruby/Sapphire, Emerald, hacks) lives in the converter.
+The engine has no per-game branches: whatever differs between games is data in the pack.
+
+**Packs built from a ROM contain the ROM's content. They are for local use only and are never committed or
+distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its own changes can be shared.
+
+## Layout
+
+    packs/<id>/
+      manifest.lua              id, name, language, format version, source ROM sha1, new-game start, base pack
+      data/                     Lua tables: species, moves, items, trainers, encounters, types, behaviours, ...
+      maps/<MAP_ID>.lua         map header + events (warps, objects, signs, triggers), connections
+      layouts/<LAYOUT_ID>.bin   u16 block grid (metatile id | collision << 10 | elevation << 12), w*h, little endian
+      layouts/<LAYOUT_ID>.lua   size, border, tilesets
+      tilesets/<TILESET>.png    tiles, indexed PNG (palette index 0-15 per pixel), 16 tiles per row
+      tilesets/<TILESET>.lua    palettes, animations, behaviour names used by the attribute table
+      tilesets/<TILESET>.meta   metatiles: u16[8] each (2 layers x 4 tiles: tile | hflip<<10 | vflip<<11 | pal<<12)
+      tilesets/<TILESET>.attr   u16 per metatile: behaviour index (into tilesets/<TILESET>.lua) | layer type << 12
+      gfx/                      sprites, fonts, UI, battle graphics: indexed PNG + Lua sidecar (palettes, frames)
+      text/                     strings that are not inside scripts (UTF-8 with {CODES}, see Text)
+      scripts/*.lua             event scripts as Lua functions (see Scripts)
+      audio/songs/<SONG>.bin    song event streams (MP2K semantics, own container, offsets relative to the file)
+      audio/voicegroups.lua     instruments; samples in audio/samples/*.wav
+
+All references between files are **names**, never offsets: `MAP_PALLET_TOWN`, `SPECIES_BULBASAUR`,
+`MB_TALL_GRASS`, `MUS_PALLET`. Names come from the pret decompilations' constants; the converter maps a ROM's
+numeric ids to them.
+
+## manifest.lua
+
+```lua
+return {
+  format = 1,
+  id = "firered_de", name = "Pokémon Feuerrote", lang = "de",
+  source = { game = "BPRD", sha1 = "..." },       -- which ROM the pack was built from (no ROM data)
+  base = nil,                                    -- a mod pack names the pack it patches
+  start = { map = "MAP_PALLET_TOWN_PLAYERS_HOUSE_2F", x = 6, y = 6, facing = "north",
+            intro = "intro.lua" },               -- new game
+  limits = { metatiles_primary = 640, tiles_primary = 640, pals_primary = 7 },  -- tileset split
+}
+```
+
+## Graphics
+
+Indexed PNGs keep palette indices, so palette effects (fades, day/night, weather, palette swaps) work as on
+the GBA and modders can still edit the images in any editor. The PNG's own palette is a preview; the real
+palettes are in the Lua sidecar (`palettes = { {0x7FFF, ...}, ... }` as RGB555, or `"#rrggbb"` strings).
+Truecolor PNGs are allowed for replacements; the engine then draws them as they are.
+
+## Text
+
+UTF-8 with control codes in braces: `{PLAYER}`, `{RIVAL}`, `{STR_VAR_1}`, `{COLOR 2}`, `{PAUSE 30}`,
+`{PROMPT}` (wait for a button, new box), `{SCROLL}`, `{PLAY_SE 5}`, `\n`. The engine lays text out with the
+pack's font (`gfx/font/*.png` + widths).
+
+## Scripts
+
+Event scripts are Lua functions run as coroutines; waiting commands (messages, movement, fades, battles)
+yield. Format 1 keeps the Gen 3 command set by name, so converted scripts stay close to the original:
+
+```lua
+X.PalletTown_Sign1 = function()
+  S.cmd("lockall")
+  S.msg("PALLET TOWN\nShades of your journey await!")
+  S.cmd("releaseall")
+end
+```
+
+Command names are pokefirered's (`tools/gen_scriptcmds.py` normalises Ruby/Sapphire/Emerald names); specials
+are called by name (`S.special("HealPlayerParty")`). Game-specific specials are Lua in the pack, the engine
+provides the primitives they need.
+
+## Mods
+
+A mod pack sets `base = "<id>"`. Files are looked up in the mod first, then in its base. Lua data files can
+patch the base table instead of replacing it:
+
+```lua
+local species = base("data/species.lua")
+species.SPECIES_PIKACHU.base_stats.speed = 120
+return species
+```

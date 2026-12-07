@@ -17,7 +17,9 @@ typedef struct {
     uint8_t  *pix;                 /* 8bpp palette indices, 64 bytes per 8x8 tile */
     unsigned  ntiles;
     uint32_t  pal[16][16];         /* RGBA (R in the low byte), colour 0 = transparent flag handled by index */
-    uint32_t  meta_off, attr_off;  /* file offsets of metatile u16[8] / attribute arrays */
+    uint16_t *meta;                /* metatiles: u16[8] each (2 layers x 4 tiles) */
+    uint32_t *attr;                /* per metatile, engine layout: behaviour (0-8), encounter (24-26), layer type (29-30) */
+    unsigned  nmeta;
 } Tileset;
 
 typedef struct { int dir, offset, group, num, w, h; uint16_t *grid; } Connection;
@@ -43,7 +45,10 @@ typedef struct {
     int         ncoord; struct { int16_t x, y; uint16_t var, value; uint32_t script; } coord[64];   /* Route 23: 42 */
     int         nbg;    BgEvent bg[64];
     uint16_t    music;
-    uint32_t    header_off;
+    uint32_t    header_off;                /* ROM backend only; going away */
+    uint32_t    map_scripts;               /* ROM address of the map script table (until scripts are Lua) */
+    uint8_t     mapsec, cave, weather, map_type, floor, battle_scene;
+    uint8_t     allow_bike, allow_escape, allow_run, show_name;
     /* per engine family: FireRed 640/1024 tiles, 640 primary metatiles, 7/13 palettes, u32 attributes;
        Ruby/Sapphire/Emerald 512/1024, 512, 6/12 (E 6/13), u16 attributes */
     int         prim_tiles, prim_meta, total_meta, prim_pals, total_pals, attr16;
@@ -67,6 +72,7 @@ uint16_t map_block(const Map *m, int x, int y);
 /* Metatile id to draw at (x,y): block lookup, falling back to the map border. */
 unsigned map_draw_id(const Map *m, int x, int y);
 uint32_t map_attr(const Map *m, unsigned metatile);
+const uint16_t *map_metatile(const Map *m, unsigned metatile);   /* 8 tile entries, NULL if out of range */
 /* Resolve a position outside the map into the connected map; returns the connection index or -1. */
 int      map_connection_at(const Map *m, int x, int y, int *nx, int *ny);
 #endif

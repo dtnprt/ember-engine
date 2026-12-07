@@ -20,3 +20,4 @@ __pycache__/
 build-win/
 build-android/
 build-linux/
+packs/

@@ -822,14 +822,14 @@ static int remote_door(int tg, int tn)
     static int order[4096];
     MInfo *tm = info(tg, tn);
     if (door_depth > 2 || !tm) return 0;
-    sec = W.rom->data[tm->m.header_off + 0x14];                /* only maps of the same place (all Silph Co. floors) */
+    sec = tm->m.mapsec;                /* only maps of the same place (all Silph Co. floors) */
     next_node(-1, -1, -1);                                  /* BFS over everything reachable */
     n = gtail < 4096 ? gtail : 4096;
     memcpy(order, gq, sizeof(int) * (size_t)n);
     for (qi = 0; qi < n; qi++) {
         int nd = order[qi], grp = nd / 256 / MAXN, num = nd / 256 % MAXN, c = nd % 256;
         MInfo *mi = info(grp, num);
-        if (!mi || W.rom->data[mi->m.header_off + 0x14] != sec) continue;
+        if (!mi || mi->m.mapsec != sec) continue;
         for (i = 0; i < mi->m.nbg; i++) {
             BgEvent e = mi->m.bg[i];
             int tried = 0, d;

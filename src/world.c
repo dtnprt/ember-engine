@@ -33,7 +33,7 @@ static uint32_t rgb(uint16_t c)
 
 #include "behavior_map.inc"
 
-static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int prim_tiles)
+static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int prim_tiles, int prim_meta, uint32_t tile_bits)
 {
     uint32_t tp, pp, mp, ap;
     uint8_t *raw = NULL;
@@ -69,7 +69,21 @@ static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int 
     for (i = 0; i < 16; i++)
         for (p = 0; p < 16; p++)
             t->pal[i][p] = rgb(rd16(r, pp + i * 32 + p * 2));
-    t->meta_off = mp; t->attr_off = ap;
+    {   /* metatiles and attributes: as many as the tileset half can address */
+        unsigned n = secondary ? 1024u - (unsigned)prim_meta : (unsigned)prim_meta, k;
+        t->meta = malloc(n * 16); t->attr = malloc(n * sizeof *t->attr);
+        if (!t->meta || !t->attr) { free(t->pix); free(t->meta); free(t->attr); memset(t, 0, sizeof *t); return -1; }
+        for (k = 0; k < n; k++) {
+            unsigned j;
+            for (j = 0; j < 8; j++) t->meta[k * 8 + j] = rd16(r, mp + k * 16 + j * 2);
+            if (attr16) {
+                unsigned a = rd16(r, ap + k * 2), beh = a & 0xFF, enc = 0;
+                if (tile_bits && tile_bits + beh < r->size) { unsigned b = r->data[tile_bits + beh]; if (b & 1) enc = (b & 2) ? 2 : 1; }
+                t->attr[k] = (uint32_t)rs_behavior[beh] | (uint32_t)enc << 24 | (uint32_t)((a >> 12) & 3) << 29;
+            } else t->attr[k] = ap + k * 4 + 4 <= r->size ? rom_u32(r, ap + k * 4) : 0;
+        }
+        t->nmeta = n;
+    }
     return 0;
 }
 
@@ -106,6 +120,22 @@ int map_load(const World *w, int group, int num, Map *m)
     m->grid = load_grid(r, lay, &m->w, &m->h);
     if (!m->grid) return -1;
     m->music = rd16(r, hdr + 0x10);
+    m->map_scripts = rom_u32(r, hdr + 8);
+    m->mapsec = r->data[hdr + 0x14]; m->cave = r->data[hdr + 0x15]; m->weather = r->data[hdr + 0x16];
+    m->map_type = r->data[hdr + 0x17]; m->battle_scene = r->data[hdr + 0x1B];
+    switch (rom_family(r)) {                                   /* the flag bytes differ per game */
+    case FAM_FRLG:
+        m->allow_bike = r->data[hdr + 0x18]; m->allow_escape = r->data[hdr + 0x19] & 1;
+        m->allow_run = (r->data[hdr + 0x19] >> 1) & 1; m->show_name = r->data[hdr + 0x19] >> 2; m->floor = r->data[hdr + 0x1A];
+        break;
+    case FAM_RS:                                               /* no cycling byte: bikes everywhere but indoors */
+        m->allow_bike = m->map_type != 8 && m->map_type != 9; m->allow_escape = r->data[hdr + 0x19];
+        m->allow_run = 1; m->show_name = r->data[hdr + 0x1A]; break;
+    default:                                                   /* Emerald: bitfield */
+        m->allow_bike = r->data[hdr + 0x18] & 1; m->allow_escape = (r->data[hdr + 0x18] >> 1) & 1;
+        m->allow_run = (r->data[hdr + 0x18] >> 2) & 1; m->show_name = r->data[hdr + 0x18] >> 3; m->floor = r->data[hdr + 0x1A];
+        break;
+    }
     if (rom_family(r) == FAM_FRLG) {
         m->prim_tiles = 640; m->prim_meta = 640; m->total_meta = 1024; m->prim_pals = 7; m->total_pals = 13; m->attr16 = 0;
         m->bw = r->data[lay + 0x18]; m->bh = r->data[lay + 0x19];
@@ -120,8 +150,8 @@ int map_load(const World *w, int group, int num, Map *m)
         uint32_t bo = ptr_at(r, lay + 8);
         for (i = 0; i < m->bw * m->bh; i++) m->border[i] = bo != 0xFFFFFFFFu ? rd16(r, bo + i * 2) : 0;
     }
-    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri, m->attr16, m->prim_tiles) ||
-        tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles)) {
+    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits) ||
+        tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits)) {
         map_free(m); return -1;
     }
     cn = ptr_at(r, hdr + 0x0C);
@@ -187,6 +217,7 @@ void map_free(Map *m)
 {
     int i;
     free(m->grid); free(m->pri.pix); free(m->sec.pix);
+    free(m->pri.meta); free(m->sec.meta); free(m->pri.attr); free(m->sec.attr);
     for (i = 0; i < m->nconn; i++) free(m->conn[i].grid);
     memset(m, 0, sizeof *m);
 }
@@ -223,25 +254,20 @@ unsigned map_draw_id(const Map *m, int x, int y)
     return m->border[(((y % m->bh) + m->bh) % m->bh) * m->bw + (((x % m->bw) + m->bw) % m->bw)] & 0x3FF;
 }
 
-/* metatile attributes in the FireRed layout: behaviour (bits 0-8, FireRed MB_* ids), encounter type (24-26:
-   1 land, 2 water), layer type (29-30). RS/E u16 attributes (behaviour 0-7, layer 12-15) are converted. */
+/* metatile attributes, engine layout: behaviour (bits 0-8), encounter type (24-26: 1 land, 2 water), layer type (29-30) */
 uint32_t map_attr(const Map *m, unsigned id)
 {
     unsigned pm = (unsigned)m->prim_meta;
-    if (m->attr16) {
-        uint32_t o = id < pm ? m->pri.attr_off + id * 2 : m->sec.attr_off + (id - pm) * 2;
-        unsigned a, beh, enc = 0;
-        if (o + 2 > m->rom->size) return 0;
-        a = m->rom->data[o] | m->rom->data[o + 1] << 8;
-        beh = a & 0xFF;
-        if (m->tile_bits) {
-            unsigned bits = m->rom->data[m->tile_bits + beh];
-            if (bits & 1) enc = (bits & 2) ? 2 : 1;
-        }
-        return (uint32_t)rs_behavior[beh] | (uint32_t)enc << 24 | (uint32_t)((a >> 12) & 3) << 29;
-    }
-    {
-        uint32_t o = id < pm ? m->pri.attr_off + id * 4 : m->sec.attr_off + (id - pm) * 4;
-        return o + 4 <= m->rom->size ? rom_u32(m->rom, o) : 0;
-    }
+    if (id < pm) return id < m->pri.nmeta ? m->pri.attr[id] : 0;
+    id -= pm;
+    return id < m->sec.nmeta ? m->sec.attr[id] : 0;
+}
+
+/* the metatile's 8 tile entries, or NULL */
+const uint16_t *map_metatile(const Map *m, unsigned id)
+{
+    unsigned pm = (unsigned)m->prim_meta;
+    if (id < pm) return id < m->pri.nmeta ? m->pri.meta + id * 8 : NULL;
+    id -= pm;
+    return id < m->sec.nmeta ? m->sec.meta + id * 8 : NULL;
 }
