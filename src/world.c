@@ -32,6 +32,7 @@ static uint32_t rgb(uint16_t c)
 }
 
 #include "behavior_map.inc"
+#include "pack.h"
 
 static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int prim_tiles, int prim_meta, uint32_t tile_bits)
 {
@@ -110,8 +111,10 @@ static uint32_t header_of(const World *w, int group, int num)
 int map_load(const World *w, int group, int num, Map *m)
 {
     const Rom *r = w->rom;
-    uint32_t hdr = header_of(w, group, num), lay, ev, cn;
+    uint32_t hdr, lay, ev, cn;
     int i;
+    if (w->pack) return pack_map_load(w->pack, w, group, num, m);
+    hdr = header_of(w, group, num);
     memset(m, 0, sizeof *m);
     if (hdr == 0xFFFFFFFFu) return -1;
     lay = ptr_at(r, hdr);

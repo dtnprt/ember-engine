@@ -1,0 +1,21 @@
+#ifndef PACK_H
+#define PACK_H
+/* Game packs (docs/pack-format.md): reading a pack folder. Shared by the engine, ember-pack and the editor. */
+#include "world.h"
+
+typedef struct Pack Pack;
+
+Pack *pack_open(const char *dir, const char **err);
+void  pack_close(Pack *p);
+const char *pack_dir(const Pack *p);
+
+/* maps: by save game id (group/num) or by name */
+int   pack_map_load(Pack *p, const World *w, int group, int num, Map *m);
+int   pack_map_find(const Pack *p, const char *id, int *group, int *num);
+const char *pack_map_id(const Pack *p, int group, int num);
+int   pack_map_count(const Pack *p);
+
+/* manifest values; def if missing */
+int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
+const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n);
+#endif

@@ -1,0 +1,397 @@
+/* Game packs: reads a pack folder (docs/pack-format.md) into the engine's structures.
+ * Pack Lua files are data: they run in a Lua state without libraries (no io/os), and only their returned
+ * table is used. */
+#include "pack.h"
+#include "png.h"
+#include "../third_party/lua/lua.h"
+#include "../third_party/lua/lauxlib.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *const behavior_names[512] = {
+#include "behavior_names.inc"
+};
+
+typedef struct { int group, num; char *id; } MapEntry;
+
+struct Pack {
+    char       dir[1024];
+    lua_State *L;
+    MapEntry  *maps; int nmaps;
+    int        tiles_primary, meta_primary, meta_total, pals_primary, pals_total;
+};
+
+const char *pack_dir(const Pack *p) { return p->dir; }
+
+/* ---- files ------------------------------------------------------------------------ */
+
+static uint8_t *read_file(const Pack *p, const char *rel, size_t *len)
+{
+    char path[1400];
+    FILE *f;
+    uint8_t *d;
+    long n;
+    snprintf(path, sizeof path, "%s/%s", p->dir, rel);
+    if (!(f = fopen(path, "rb"))) return NULL;
+    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+    d = malloc(n > 0 ? (size_t)n : 1);
+    if (!d || fread(d, 1, (size_t)n, f) != (size_t)n) { free(d); fclose(f); return NULL; }
+    fclose(f);
+    *len = (size_t)n;
+    return d;
+}
+
+/* runs a pack Lua file and leaves its table on the stack; -1 on error (nothing pushed) */
+static int load_table(Pack *p, const char *rel)
+{
+    size_t len;
+    uint8_t *src = read_file(p, rel, &len);
+    int ok;
+    if (!src) return -1;
+    ok = !luaL_loadbufferx(p->L, (const char *)src, len, rel, "t") && !lua_pcall(p->L, 0, 1, 0);
+    free(src);
+    if (!ok) { fprintf(stderr, "pack: %s: %s\n", rel, lua_tostring(p->L, -1)); lua_pop(p->L, 1); return -1; }
+    if (!lua_istable(p->L, -1)) { lua_pop(p->L, 1); return -1; }
+    return 0;
+}
+
+static int fint(lua_State *L, int t, const char *k, int def)
+{
+    int v = def;
+    lua_getfield(L, t, k);
+    if (lua_isnumber(L, -1)) v = (int)lua_tointeger(L, -1);
+    else if (lua_isboolean(L, -1)) v = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return v;
+}
+
+static void fstr(lua_State *L, int t, const char *k, char *buf, size_t n)
+{
+    lua_getfield(L, t, k);
+    snprintf(buf, n, "%s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+    lua_pop(L, 1);
+}
+
+static int idx_int(lua_State *L, int t, int i, int def)
+{
+    int v = def;
+    lua_rawgeti(L, t, i);
+    if (lua_isnumber(L, -1)) v = (int)lua_tointeger(L, -1);
+    lua_pop(L, 1);
+    return v;
+}
+
+/* ---- open / close -------------------------------------------------------------------- */
+
+Pack *pack_open(const char *dir, const char **err)
+{
+    Pack *p = calloc(1, sizeof *p);
+    int i, n, t;
+    if (!p) { *err = "out of memory"; return NULL; }
+    snprintf(p->dir, sizeof p->dir, "%s", dir);
+    if (!(p->L = luaL_newstate())) { free(p); *err = "out of memory"; return NULL; }
+    if (load_table(p, "manifest.lua")) { *err = "pack: cannot read manifest.lua"; pack_close(p); return NULL; }
+    t = lua_gettop(p->L);
+    if (fint(p->L, t, "format", 0) != 1) { *err = "pack: unsupported format"; pack_close(p); return NULL; }
+    lua_getfield(p->L, t, "limits");
+    if (lua_istable(p->L, -1)) {
+        int l = lua_gettop(p->L);
+        p->tiles_primary = fint(p->L, l, "tiles_primary", 640);
+        p->meta_primary = fint(p->L, l, "metatiles_primary", 640);
+        p->meta_total = fint(p->L, l, "metatiles_total", 1024);
+        p->pals_primary = fint(p->L, l, "pals_primary", 7);
+        p->pals_total = fint(p->L, l, "pals_total", 13);
+    }
+    lua_settop(p->L, 0);
+    if (load_table(p, "maps/index.lua")) { *err = "pack: cannot read maps/index.lua"; pack_close(p); return NULL; }
+    n = (int)lua_rawlen(p->L, 1);
+    p->maps = calloc((size_t)n + 1, sizeof *p->maps);
+    for (i = 1; i <= n && p->maps; i++) {
+        char id[96];
+        lua_rawgeti(p->L, 1, i);
+        if (lua_istable(p->L, -1)) {
+            MapEntry *e = &p->maps[p->nmaps];
+            e->group = fint(p->L, 2, "group", -1); e->num = fint(p->L, 2, "num", -1);
+            fstr(p->L, 2, "id", id, sizeof id);
+            if ((e->id = malloc(strlen(id) + 1))) { strcpy(e->id, id); p->nmaps++; }
+        }
+        lua_pop(p->L, 1);
+    }
+    lua_settop(p->L, 0);
+    return p;
+}
+
+void pack_close(Pack *p)
+{
+    int i;
+    if (!p) return;
+    if (p->L) lua_close(p->L);
+    for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
+    free(p->maps); free(p);
+}
+
+int pack_map_count(const Pack *p) { return p->nmaps; }
+
+const char *pack_map_id(const Pack *p, int group, int num)
+{
+    int i;
+    for (i = 0; i < p->nmaps; i++) if (p->maps[i].group == group && p->maps[i].num == num) return p->maps[i].id;
+    return NULL;
+}
+
+int pack_map_find(const Pack *p, const char *id, int *group, int *num)
+{
+    int i;
+    for (i = 0; i < p->nmaps; i++)
+        if (!strcmp(p->maps[i].id, id)) { *group = p->maps[i].group; *num = p->maps[i].num; return 0; }
+    return -1;
+}
+
+int pack_manifest_int(Pack *p, const char *section, const char *key, int def)
+{
+    int v = def;
+    if (load_table(p, "manifest.lua")) return def;
+    if (section) { lua_getfield(p->L, -1, section); if (!lua_istable(p->L, -1)) { lua_settop(p->L, 0); return def; } }
+    v = fint(p->L, lua_gettop(p->L), key, def);
+    lua_settop(p->L, 0);
+    return v;
+}
+
+const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n)
+{
+    buf[0] = 0;
+    if (load_table(p, "manifest.lua")) return NULL;
+    if (section) { lua_getfield(p->L, -1, section); if (!lua_istable(p->L, -1)) { lua_settop(p->L, 0); return NULL; } }
+    fstr(p->L, lua_gettop(p->L), key, buf, n);
+    lua_settop(p->L, 0);
+    return buf[0] ? buf : NULL;
+}
+
+/* ---- tilesets ------------------------------------------------------------------------ */
+
+static unsigned behavior_id(const char *name)
+{
+    unsigned i;
+    for (i = 0; i < 512; i++) if (behavior_names[i] && !strcmp(behavior_names[i], name)) return i;
+    return 0;                                                      /* unknown: normal ground */
+}
+
+static uint32_t parse_colour(const char *s)
+{
+    unsigned long v;
+    if (!s || s[0] != '#') return 0xFF000000u;
+    v = strtoul(s + 1, NULL, 16);
+    return 0xFF000000u | (uint32_t)(v & 0xFF) << 16 | (uint32_t)(v & 0xFF00) | (uint32_t)((v >> 16) & 0xFF);
+}
+
+static int tileset_load(Pack *p, const char *name, Tileset *t)
+{
+    char rel[1400];
+    unsigned beh[1024], nbeh = 0, i, k, ntiles;
+    uint32_t w, h;
+    uint8_t *img, *raw;
+    size_t len;
+    int top;
+    memset(t, 0, sizeof *t);
+    snprintf(rel, sizeof rel, "tilesets/%s.lua", name);
+    if (load_table(p, rel)) return -1;
+    top = lua_gettop(p->L);
+    ntiles = (unsigned)fint(p->L, top, "tiles", 0);
+    lua_getfield(p->L, top, "palettes");
+    for (i = 0; i < 16 && lua_istable(p->L, -1); i++) {
+        lua_rawgeti(p->L, -1, (int)i + 1);
+        for (k = 0; k < 16 && lua_istable(p->L, -1); k++) {
+            lua_rawgeti(p->L, -1, (int)k + 1);
+            t->pal[i][k] = parse_colour(lua_tostring(p->L, -1));
+            lua_pop(p->L, 1);
+        }
+        lua_pop(p->L, 1);
+    }
+    lua_pop(p->L, 1);
+    lua_getfield(p->L, top, "behaviours");
+    if (lua_istable(p->L, -1))
+        for (nbeh = 0; nbeh < 1024; nbeh++) {
+            lua_rawgeti(p->L, -1, (int)nbeh + 1);
+            if (!lua_isstring(p->L, -1)) { lua_pop(p->L, 1); break; }
+            beh[nbeh] = behavior_id(lua_tostring(p->L, -1));
+            lua_pop(p->L, 1);
+        }
+    lua_settop(p->L, top - 1);
+
+    snprintf(rel, sizeof rel, "%s/tilesets/%s.png", p->dir, name);
+    img = png_read_indexed(rel, &w, &h, NULL);
+    if (!img || w % 8 || (w / 8) * (h / 8) < ntiles) { free(img); return -1; }
+    t->ntiles = ntiles;
+    t->pix = malloc((size_t)ntiles * 64 + 1);
+    if (!t->pix) { free(img); return -1; }
+    for (i = 0; i < ntiles; i++) {
+        unsigned tx = i % (w / 8), ty = i / (w / 8), y, x;
+        for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) t->pix[i * 64 + y * 8 + x] = img[(ty * 8 + y) * w + tx * 8 + x] & 15;
+    }
+    free(img);
+
+    snprintf(rel, sizeof rel, "tilesets/%s.meta", name);
+    if (!(raw = read_file(p, rel, &len))) return -1;
+    t->nmeta = (unsigned)(len / 16);
+    t->meta = malloc((size_t)t->nmeta * 16 + 1);
+    for (i = 0; t->meta && i < t->nmeta * 8; i++) t->meta[i] = (uint16_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
+    free(raw);
+    snprintf(rel, sizeof rel, "tilesets/%s.attr", name);
+    if (!(raw = read_file(p, rel, &len))) return -1;
+    t->attr = calloc((size_t)t->nmeta + 1, sizeof *t->attr);
+    for (i = 0; t->attr && i < t->nmeta && i * 4 + 4 <= len; i++) {
+        uint32_t a = (uint32_t)raw[i * 4] | (uint32_t)raw[i * 4 + 1] << 8 | (uint32_t)raw[i * 4 + 2] << 16 | (uint32_t)raw[i * 4 + 3] << 24;
+        unsigned b = a & 0x3FF;
+        t->attr[i] = (b < nbeh ? beh[b] : 0) | (a & 0x07000000u) | (a & 0x60000000u);
+    }
+    free(raw);
+    return t->meta && t->attr ? 0 : -1;
+}
+
+/* ---- layouts and maps ----------------------------------------------------------------------- */
+
+/* layout of a map: size and grid (and, if m, border and tilesets) */
+static uint16_t *layout_load(Pack *p, const char *layout, int *w, int *h, Map *m)
+{
+    char rel[300], pri[96], sec[96];
+    uint16_t *g;
+    uint8_t *raw;
+    size_t len;
+    int top, i;
+    snprintf(rel, sizeof rel, "layouts/%s.lua", layout);
+    if (load_table(p, rel)) return NULL;
+    top = lua_gettop(p->L);
+    *w = fint(p->L, top, "width", 0); *h = fint(p->L, top, "height", 0);
+    if (m) {
+        m->bw = fint(p->L, top, "border_width", 2); m->bh = fint(p->L, top, "border_height", 2);
+        if (m->bw < 1 || m->bh < 1 || m->bw * m->bh > 16) { m->bw = 2; m->bh = 2; }
+        lua_getfield(p->L, top, "border");
+        for (i = 0; i < m->bw * m->bh; i++) m->border[i] = (uint16_t)(lua_istable(p->L, -1) ? idx_int(p->L, top + 1, i + 1, 0) : 0);
+        lua_pop(p->L, 1);
+        fstr(p->L, top, "primary", pri, sizeof pri); fstr(p->L, top, "secondary", sec, sizeof sec);
+    }
+    lua_settop(p->L, top - 1);
+    if (*w <= 0 || *h <= 0 || *w > 512 || *h > 512) return NULL;
+    snprintf(rel, sizeof rel, "layouts/%s.bin", layout);
+    if (!(raw = read_file(p, rel, &len)) || len < (size_t)(*w) * (*h) * 2) { free(raw); return NULL; }
+    g = malloc((size_t)(*w) * (*h) * sizeof *g);
+    for (i = 0; g && i < *w * *h; i++) g[i] = (uint16_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
+    free(raw);
+    if (m && g && (tileset_load(p, pri, &m->pri) || tileset_load(p, sec, &m->sec))) { free(g); return NULL; }
+    return g;
+}
+
+static int dir_of(const char *s)
+{
+    return !strcmp(s, "south") ? DIR_SOUTH : !strcmp(s, "north") ? DIR_NORTH : !strcmp(s, "west") ? DIR_WEST :
+           !strcmp(s, "east") ? DIR_EAST : DIR_NONE;
+}
+
+/* the layout name of map id; 0 on success */
+static int map_layout_name(Pack *p, const char *id, char *layout, size_t n)
+{
+    char rel[160];
+    snprintf(rel, sizeof rel, "maps/%s.lua", id);
+    if (load_table(p, rel)) return -1;
+    fstr(p->L, lua_gettop(p->L), "layout", layout, n);
+    lua_pop(p->L, 1);
+    return layout[0] ? 0 : -1;
+}
+
+/* the i-th entry (1-based) of list field k of table t pushed; 0 if missing */
+static int list_item(lua_State *L, int t, const char *k, int i)
+{
+    lua_getfield(L, t, k);
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); return 0; }
+    lua_rawgeti(L, -1, i);
+    lua_remove(L, -2);
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); return 0; }
+    return 1;
+}
+
+int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
+{
+    const char *id = pack_map_id(p, group, num);
+    char rel[160], layout[96], s[96];
+    int top, i, e;
+    memset(m, 0, sizeof *m);
+    if (!id) return -1;
+    snprintf(rel, sizeof rel, "maps/%s.lua", id);
+    if (load_table(p, rel)) return -1;
+    top = lua_gettop(p->L);
+    m->rom = w ? w->rom : NULL; m->group = group; m->num = num;
+    m->prim_tiles = p->tiles_primary; m->prim_meta = p->meta_primary; m->total_meta = p->meta_total;
+    m->prim_pals = p->pals_primary; m->total_pals = p->pals_total;
+    m->music = (uint16_t)fint(p->L, top, "music_id", 0);
+    m->map_scripts = (uint32_t)fint(p->L, top, "map_scripts", 0);
+    m->mapsec = (uint8_t)fint(p->L, top, "mapsec", 0); m->cave = (uint8_t)fint(p->L, top, "cave", 0);
+    m->weather = (uint8_t)fint(p->L, top, "weather", 0); m->map_type = (uint8_t)fint(p->L, top, "map_type", 0);
+    m->floor = (uint8_t)fint(p->L, top, "floor", 0); m->battle_scene = (uint8_t)fint(p->L, top, "battle_scene", 0);
+    m->allow_bike = (uint8_t)fint(p->L, top, "allow_bike", 0); m->allow_escape = (uint8_t)fint(p->L, top, "allow_escape", 0);
+    m->allow_run = (uint8_t)fint(p->L, top, "allow_run", 0); m->show_name = (uint8_t)fint(p->L, top, "show_name", 0);
+
+    for (i = 1; list_item(p->L, top, "objects", i) && m->nobj < (int)(sizeof m->obj / sizeof m->obj[0]); i++) {
+        ObjectEvent *o = &m->obj[m->nobj++];
+        e = lua_gettop(p->L);
+        o->local_id = (uint8_t)fint(p->L, e, "id", 0); o->gfx = (uint8_t)fint(p->L, e, "gfx", 0);
+        o->x = (int16_t)fint(p->L, e, "x", 0); o->y = (int16_t)fint(p->L, e, "y", 0);
+        o->elevation = (uint8_t)fint(p->L, e, "elevation", 0); o->movement = (uint8_t)fint(p->L, e, "movement", 0);
+        o->range_x = (uint8_t)fint(p->L, e, "range_x", 0); o->range_y = (uint8_t)fint(p->L, e, "range_y", 0);
+        o->trainer_type = (uint8_t)fint(p->L, e, "trainer_type", 0); o->trainer_range = (uint8_t)fint(p->L, e, "trainer_range", 0);
+        o->reveal_flag = (uint16_t)fint(p->L, e, "reveal_flag", 0);
+        o->script = (uint32_t)fint(p->L, e, "script", 0); o->flag = (uint16_t)fint(p->L, e, "flag", 0);
+        lua_pop(p->L, 1);
+    }
+    for (i = 1; list_item(p->L, top, "warps", i) && m->nwarp < (int)(sizeof m->warp / sizeof m->warp[0]); i++) {
+        WarpEvent *wp = &m->warp[m->nwarp++];
+        int g = 0x7F, n = 0x7F;
+        e = lua_gettop(p->L);
+        wp->x = (int16_t)fint(p->L, e, "x", 0); wp->y = (int16_t)fint(p->L, e, "y", 0);
+        wp->elevation = (uint8_t)fint(p->L, e, "elevation", 0); wp->warp_id = (uint8_t)fint(p->L, e, "warp", 0);
+        fstr(p->L, e, "map", s, sizeof s);
+        pack_map_find(p, s, &g, &n);
+        wp->group = (uint8_t)g; wp->num = (uint8_t)n;
+        lua_pop(p->L, 1);
+    }
+    for (i = 1; list_item(p->L, top, "triggers", i) && m->ncoord < (int)(sizeof m->coord / sizeof m->coord[0]); i++) {
+        e = lua_gettop(p->L);
+        m->coord[m->ncoord].x = (int16_t)fint(p->L, e, "x", 0); m->coord[m->ncoord].y = (int16_t)fint(p->L, e, "y", 0);
+        m->coord[m->ncoord].var = (uint16_t)fint(p->L, e, "var", 0); m->coord[m->ncoord].value = (uint16_t)fint(p->L, e, "value", 0);
+        m->coord[m->ncoord].script = (uint32_t)fint(p->L, e, "script", 0);
+        m->ncoord++;
+        lua_pop(p->L, 1);
+    }
+    for (i = 1; list_item(p->L, top, "signs", i) && m->nbg < (int)(sizeof m->bg / sizeof m->bg[0]); i++) {
+        BgEvent *b = &m->bg[m->nbg++];
+        e = lua_gettop(p->L);
+        b->x = (int16_t)fint(p->L, e, "x", 0); b->y = (int16_t)fint(p->L, e, "y", 0);
+        b->elevation = (uint8_t)fint(p->L, e, "elevation", 0); b->kind = (uint8_t)fint(p->L, e, "kind", 0);
+        b->script = (uint32_t)fint(p->L, e, "data", 0);
+        lua_pop(p->L, 1);
+    }
+    {   /* connections: neighbours' grids, walkable directions only */
+        struct { int dir, offset; char map[96]; } cl[16];
+        int nc = 0;
+        for (i = 1; list_item(p->L, top, "connections", i) && nc < 16; i++) {
+            e = lua_gettop(p->L);
+            fstr(p->L, e, "dir", s, sizeof s);
+            cl[nc].dir = dir_of(s); cl[nc].offset = fint(p->L, e, "offset", 0);
+            fstr(p->L, e, "map", cl[nc].map, sizeof cl[nc].map);
+            nc++;
+            lua_pop(p->L, 1);
+        }
+        fstr(p->L, top, "layout", layout, sizeof layout);
+        lua_settop(p->L, top - 1);
+        for (i = 0; i < nc && m->nconn < 8; i++) {
+            Connection *co = &m->conn[m->nconn];
+            char cl_layout[96];
+            int g, n;
+            if (cl[i].dir == DIR_NONE || pack_map_find(p, cl[i].map, &g, &n) || map_layout_name(p, cl[i].map, cl_layout, sizeof cl_layout)) continue;
+            co->dir = cl[i].dir; co->offset = cl[i].offset; co->group = g; co->num = n;
+            if ((co->grid = layout_load(p, cl_layout, &co->w, &co->h, NULL))) m->nconn++;
+        }
+    }
+    if (!(m->grid = layout_load(p, layout, &m->w, &m->h, m))) { map_free(m); return -1; }
+    return 0;
+}

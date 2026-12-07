@@ -134,3 +134,17 @@ HD sprites/tilesets, our own UI. The GBA renderer stays as the reference/fallbac
   Licensing must be checked first: if the models come from official games, they are not bundled and are only
   loaded at runtime from the user's local copy (like the ROM). Needs: 3D overworld from the map/tile data
   (height from elevation/behaviour), camera, mon models in battles, animations.
+
+## Game packs (engine runs packs, not ROMs)
+Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); packs are built locally, never committed.
+- [x] maps own metatiles/attributes and semantic header fields (pixel-identical, 205 maps)
+- [x] ember-pack: tilesets (indexed PNG + palettes + meta/attr), layouts, maps -> engine loads maps from a pack
+      (`--pack DIR`; all 819 FireRed + Ruby maps pixel-identical, FireRed story 15/15 from the pack, same frames)
+- [ ] sprites, fonts/text, data tables (species, moves, items, trainers, encounters)
+- [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
+- [ ] audio (songs + voicegroups + samples)
+- [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine
+- [ ] first-start: build the pack automatically from a ROM next to the binary
+- [ ] GBA export: pack -> pret decomp export -> GBA ROM (see spec "Back to the GBA"); Ember-Only scripts excluded
+- [ ] ember-edit: compact editor for Linux/Windows: ROM -> pack, pack -> ROM (via GBA export), edit maps,
+      events, scripts, data, graphics; mods as packs on top of a base pack

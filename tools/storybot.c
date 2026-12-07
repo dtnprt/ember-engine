@@ -25,6 +25,7 @@
 #include "../src/game.h"
 #include "../src/battle_int.h"
 #include "../src/png.h"
+#include "../src/pack.h"
 #include "../src/gen3text.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1339,12 +1340,13 @@ static void run_line(char *ln)
 int main(int argc, char **argv)
 {
     Rom rom; const char *err; SymMap *sym;
-    const char *steps = NULL, *load = NULL;
+    const char *steps = NULL, *load = NULL, *pack_dir = NULL;
     FILE *f;
     char ln[512];
     int i;
     for (i = 4; i < argc; i++) {
         if (!strcmp(argv[i], "--load") && i + 1 < argc) load = argv[++i];
+        else if (!strcmp(argv[i], "--pack") && i + 1 < argc) pack_dir = argv[++i];
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) shot_dir = argv[++i];
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "-vv")) verbose = 2;
@@ -1354,6 +1356,7 @@ int main(int argc, char **argv)
     steps = argv[3];
     sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&W, &rom, sym, &err)) return 2;
+    if (pack_dir && !(W.pack = pack_open(pack_dir, &err))) { fprintf(stderr, "%s\n", err); return 2; }
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);
     { const char *sm = getenv("SB_MAP"); int mg = 4, mn = 1; if (sm) { long v = cval(sm); mg = (int)(v >> 8); mn = (int)(v & 0xFF); } if (game_init(&g, &W, mg, mn, 6, 6, &err)) return 2; }

@@ -36,21 +36,23 @@ static int chunk(FILE *f, const char *type, const uint8_t *data, uint32_t len)
     return fwrite(hdr, 1, 8, f) == 8 && (!len || fwrite(data, 1, len, f) == len) && fwrite(tail, 1, 4, f) == 4;
 }
 
-int png_write_rgba(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
+/* writes 8-bit samples: ctype 6 (RGBA, 4 bytes per pixel) or 3 (palette index, 1 byte per pixel) */
+static int png_write(const char *path, const uint8_t *px, uint32_t w, uint32_t h, int ctype,
+                     const uint8_t *plte, int nplte, const uint8_t *trns, int ntrns)
 {
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
-    size_t raw_len = (size_t)(w * 4 + 1) * h, pos = 0, z_len, o = 0, y;
+    size_t bpp = ctype == 6 ? 4 : 1, raw_len = (size_t)(w * bpp + 1) * h, pos = 0, z_len, o = 0, y;
     uint8_t *raw, *z, ihdr[13];
     uint32_t a = 1, b = 0;
     FILE *f;
     int ok;
 
     crc_init();
-    raw = malloc(raw_len);
+    raw = malloc(raw_len ? raw_len : 1);
     if (!raw) return -1;
     for (y = 0; y < h; y++) {
-        raw[y * (w * 4 + 1)] = 0;
-        memcpy(raw + y * (w * 4 + 1) + 1, rgba + (size_t)y * w * 4, (size_t)w * 4);
+        raw[y * (w * bpp + 1)] = 0;
+        memcpy(raw + y * (w * bpp + 1) + 1, px + (size_t)y * w * bpp, (size_t)w * bpp);
     }
     z_len = 2 + raw_len + ((raw_len / 65535) + 1) * 5 + 4;
     z = malloc(z_len);
@@ -69,12 +71,28 @@ int png_write_rgba(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h
     be32(z + o, b << 16 | a); o += 4;
 
     be32(ihdr, w); be32(ihdr + 4, h);
-    ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    ihdr[8] = 8; ihdr[9] = (uint8_t)ctype; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
     f = fopen(path, "wb");
-    ok = f && fwrite(sig, 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) && chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
+    ok = f && fwrite(sig, 1, 8, f) == 8 && chunk(f, "IHDR", ihdr, 13) &&
+         (!plte || chunk(f, "PLTE", plte, (uint32_t)nplte * 3)) && (!trns || chunk(f, "tRNS", trns, (uint32_t)ntrns)) &&
+         chunk(f, "IDAT", z, (uint32_t)o) && chunk(f, "IEND", NULL, 0);
     if (f) { if (fclose(f)) ok = 0; }
     free(raw); free(z);
     return ok ? 0 : -1;
+}
+
+int png_write_rgba(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
+{
+    return png_write(path, rgba, w, h, 6, NULL, 0, NULL, 0);
+}
+
+int png_write_indexed(const char *path, const uint8_t *idx, uint32_t w, uint32_t h, const uint32_t *pal, int npal, int transparent0)
+{
+    uint8_t plte[768], trns[1] = {0};
+    int i;
+    if (npal < 1 || npal > 256) return -1;
+    for (i = 0; i < npal; i++) { plte[i * 3] = pal[i] & 0xFF; plte[i * 3 + 1] = (pal[i] >> 8) & 0xFF; plte[i * 3 + 2] = (pal[i] >> 16) & 0xFF; }
+    return png_write(path, idx, w, h, 3, plte, npal, transparent0 ? trns : NULL, 1);
 }
 
 /* ---- reading: own inflate (RFC 1951) and PNG decoding ---------------------------------------- */
@@ -221,19 +239,20 @@ static int paeth(int a, int b, int c)
     return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
-uint8_t *png_read_rgba(const char *path, uint32_t *w, uint32_t *h)
+/* decodes a PNG into 8-bit samples; indexed/grey images of 1, 2 or 4 bits are unpacked to one byte per pixel */
+static uint8_t *png_decode(const char *path, uint32_t *w, uint32_t *h, int *ctype_out, uint8_t *plte, uint8_t *trns)
 {
     FILE *f = fopen(path, "rb");
-    uint8_t *file = NULL, *idat = NULL, *raw = NULL, *img = NULL, plte[768], trns[256];
+    uint8_t *file = NULL, *idat = NULL, *raw = NULL, *img = NULL;
     size_t fsize, ilen = 0, rawlen = 0, pos = 8;
     uint32_t W = 0, H = 0, x, y;
-    int depth = 0, ctype = 0, interlace = 0, ntrns = 0, ch, bpp, ok = 0;
+    int depth = 0, ctype = 0, interlace = 0, ch, ok = 0;
     if (!f) return NULL;
     fseek(f, 0, SEEK_END); fsize = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
     file = malloc(fsize ? fsize : 1);
     if (!file || fread(file, 1, fsize, f) != fsize) { fclose(f); free(file); return NULL; }
     fclose(f);
-    memset(trns, 255, sizeof trns);
+    memset(trns, 255, 256); memset(plte, 0, 768);
     if (fsize < 8 || memcmp(file, "\x89PNG\r\n\x1a\n", 8)) goto done;
     idat = malloc(fsize);
     if (!idat) goto done;
@@ -243,53 +262,79 @@ uint8_t *png_read_rgba(const char *path, uint32_t *w, uint32_t *h)
         if (pos + 12 + len > fsize) goto done;
         if (!memcmp(type, "IHDR", 4) && len >= 13) { W = rd_be32(d); H = rd_be32(d + 4); depth = d[8]; ctype = d[9]; interlace = d[12]; }
         else if (!memcmp(type, "PLTE", 4) && len <= 768) memcpy(plte, d, len);
-        else if (!memcmp(type, "tRNS", 4) && len <= 256) { memcpy(trns, d, len); ntrns = (int)len; }
+        else if (!memcmp(type, "tRNS", 4) && len <= 256) memcpy(trns, d, len);
         else if (!memcmp(type, "IDAT", 4)) { memcpy(idat + ilen, d, len); ilen += len; }
         else if (!memcmp(type, "IEND", 4)) break;
         pos += 12 + len;
     }
-    (void)ntrns;
-    if (!W || !H || W > 16384 || H > 16384 || depth != 8 || interlace) goto done;   /* 8 bits per channel, not interlaced */
+    if (!W || !H || W > 16384 || H > 16384 || interlace) goto done;                     /* not interlaced */
     ch = ctype == 0 ? 1 : ctype == 2 ? 3 : ctype == 3 ? 1 : ctype == 4 ? 2 : ctype == 6 ? 4 : 0;
-    if (!ch) goto done;
-    bpp = ch;
-    if (inflate_zlib(idat, ilen, &raw, &rawlen) || rawlen < (size_t)H * (W * (uint32_t)bpp + 1)) goto done;
+    if (!ch || !(depth == 8 || ((ctype == 0 || ctype == 3) && (depth == 1 || depth == 2 || depth == 4)))) goto done;
     {
-        size_t stride = (size_t)W * (size_t)bpp;
-        uint8_t *prev = calloc(stride, 1), *cur;
+        size_t stride = ((size_t)W * (size_t)ch * (size_t)depth + 7) / 8, bpp = depth == 8 ? (size_t)ch : 1;
+        uint8_t *prev, *cur;
+        if (inflate_zlib(idat, ilen, &raw, &rawlen) || rawlen < (size_t)H * (stride + 1)) goto done;
+        prev = calloc(stride, 1);
         if (!prev) goto done;
+        img = malloc((size_t)W * H * (size_t)ch);
+        if (!img) { free(prev); goto done; }
         for (y = 0; y < H; y++) {
             uint8_t ft = raw[y * (stride + 1)];
             cur = raw + y * (stride + 1) + 1;
             for (x = 0; x < stride; x++) {
-                int a = x >= (uint32_t)bpp ? cur[x - (uint32_t)bpp] : 0, b = prev[x], c = x >= (uint32_t)bpp ? prev[x - (uint32_t)bpp] : 0;
+                int a = x >= bpp ? cur[x - bpp] : 0, b = prev[x], c = x >= bpp ? prev[x - bpp] : 0;
                 int v = cur[x];
                 switch (ft) { case 1: v += a; break; case 2: v += b; break; case 3: v += (a + b) / 2; break; case 4: v += paeth(a, b, c); break; default: break; }
                 cur[x] = (uint8_t)v;
             }
             memcpy(prev, cur, stride);
+            if (depth == 8) memcpy(img + (size_t)y * W * (size_t)ch, cur, (size_t)W * (size_t)ch);
+            else
+                for (x = 0; x < W; x++) {
+                    unsigned bit = x * (unsigned)depth, v = (cur[bit >> 3] >> (8 - depth - (bit & 7))) & ((1u << depth) - 1);
+                    if (ctype == 0) v = v * 255 / ((1u << depth) - 1);                  /* grey scales up */
+                    img[(size_t)y * W + x] = (uint8_t)v;
+                }
         }
         free(prev);
-        img = malloc((size_t)W * H * 4);
-        if (!img) goto done;
-        for (y = 0; y < H; y++) {
-            const uint8_t *s = raw + y * (stride + 1) + 1;
-            uint8_t *o = img + (size_t)y * W * 4;
-            for (x = 0; x < W; x++, o += 4) {
-                switch (ctype) {
-                case 0: o[0] = o[1] = o[2] = s[x]; o[3] = 255; break;
-                case 2: o[0] = s[x * 3]; o[1] = s[x * 3 + 1]; o[2] = s[x * 3 + 2]; o[3] = 255; break;
-                case 3: o[0] = plte[s[x] * 3]; o[1] = plte[s[x] * 3 + 1]; o[2] = plte[s[x] * 3 + 2]; o[3] = trns[s[x]]; break;
-                case 4: o[0] = o[1] = o[2] = s[x * 2]; o[3] = s[x * 2 + 1]; break;
-                default: memcpy(o, s + x * 4, 4); break;
-                }
-            }
-        }
         ok = 1;
     }
 done:
     free(file); free(idat); free(raw);
     if (!ok) { free(img); return NULL; }
+    *w = W; *h = H; *ctype_out = ctype;
+    return img;
+}
+
+uint8_t *png_read_rgba(const char *path, uint32_t *w, uint32_t *h)
+{
+    uint8_t plte[768], trns[256], *s, *img;
+    uint32_t W, H, i;
+    int ctype;
+    if (!(s = png_decode(path, &W, &H, &ctype, plte, trns))) return NULL;
+    if (ctype == 6) { *w = W; *h = H; return s; }
+    img = malloc((size_t)W * H * 4);
+    if (!img) { free(s); return NULL; }
+    for (i = 0; i < W * H; i++) {
+        uint8_t *o = img + (size_t)i * 4;
+        switch (ctype) {
+        case 0: o[0] = o[1] = o[2] = s[i]; o[3] = 255; break;
+        case 2: o[0] = s[i * 3]; o[1] = s[i * 3 + 1]; o[2] = s[i * 3 + 2]; o[3] = 255; break;
+        case 3: o[0] = plte[s[i] * 3]; o[1] = plte[s[i] * 3 + 1]; o[2] = plte[s[i] * 3 + 2]; o[3] = trns[s[i]]; break;
+        default: o[0] = o[1] = o[2] = s[i * 2]; o[3] = s[i * 2 + 1]; break;
+        }
+    }
+    free(s);
     *w = W; *h = H;
     return img;
+}
+
+uint8_t *png_read_indexed(const char *path, uint32_t *w, uint32_t *h, uint32_t *pal)
+{
+    uint8_t plte[768], trns[256], *s;
+    int ctype, i;
+    if (!(s = png_decode(path, w, h, &ctype, plte, trns))) return NULL;
+    if (ctype != 3) { free(s); return NULL; }
+    if (pal) for (i = 0; i < 256; i++) pal[i] = (uint32_t)trns[i] << 24 | (uint32_t)plte[i * 3 + 2] << 16 | (uint32_t)plte[i * 3 + 1] << 8 | plte[i * 3];
+    return s;
 }

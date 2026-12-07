@@ -12,6 +12,7 @@
  *   --new                 start a new game directly   --continue  load the save directly
  *   --give SPECIES LEVEL  --wild SPECIES LEVEL  --trainer ID
  *   --flag ID  --teach SLOT MOVE  --item ID QTY  --use KEYITEM  --open pc|pcmenu|nick
+ *   --pack DIR            take maps from a game pack (ember-pack)
  *   --script "U16,A2,W30,S1"  tokens: U D L R A B S(tart) E(select) + frame count, W<n> waits
  *   --shot out.png  --scale N  --mute  --save path
  *   --mod DIR             load a Lua mod (a folder with main.lua, e.g. mods/leafgreen); own save file
@@ -25,6 +26,7 @@
 #include "oak.h"
 #include "frconst.h"
 #include "mod.h"
+#include "pack.h"
 #include "touch.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -197,8 +199,10 @@ static int mm_update(Title *t, unsigned pressed)
             t->active = 0; t->loaded = 0;
             if (t->choice == 1) {                      /* new game: controls guide, Pikachu, Prof. Oak */
                 game_new(&game);
-                memset(&game.ui, 0, sizeof game.ui);
-                oak_on = 1; oak_start(&game);
+                if (rom_family(game.world->rom) == FAM_FRLG) {   /* Hoenn: Birch's intro not done yet, naming only */
+                    memset(&game.ui, 0, sizeof game.ui);
+                    oak_on = 1; oak_start(&game);
+                }
             }
         }
         return 0;
@@ -411,7 +415,7 @@ int main(int argc, char **argv)
     unsigned flags[32]; int use_item = 0, nflags = 0, teach[8][2], nteach = 0, items[8][2], nitems = 0;
     Title title = {0};
     const char *optv[64]; int optn = 0;
-    const char *mod_arg = NULL, *export_dir = NULL;
+    const char *mod_arg = NULL, *export_dir = NULL, *pack_arg = NULL;
     char export_mod[1100];
     int intro_on = 0, no_intro = 0, tscreen_on = 0;
 
@@ -427,6 +431,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--touch")) touch_show(1);
         else if (!strcmp(argv[i], "--mod") && i + 1 < argc) mod_arg = argv[++i];
         else if (!strcmp(argv[i], "--export-lua") && i + 1 < argc) export_dir = argv[++i];
+        else if (!strcmp(argv[i], "--pack") && i + 1 < argc) pack_arg = argv[++i];
         else if (!strcmp(argv[i], "--opt") && i + 1 < argc) { if (optn < 64) optv[optn++] = argv[i + 1]; i++; }
         else if (!strcmp(argv[i], "--new")) direct = 1;
         else if (!strcmp(argv[i], "--continue")) direct = 2;
@@ -566,6 +571,8 @@ int main(int argc, char **argv)
         snprintf(msg, sizeof msg, "symbol map %s: %s", map_path, sym ? err : "cannot read");
         fatal_screen(msg); return 1;
     }
+    if (pack_arg && !(world.pack = pack_open(pack_arg, &err))) { fatal_screen(err); return 1; }   /* maps from a game pack */
+    if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }
     srand((unsigned)SDL_GetTicks() ^ (unsigned)(uintptr_t)&game);
     mod_bind_game(&game);
@@ -748,7 +755,7 @@ int main(int argc, char **argv)
         audio_shutdown();
         SDL_Quit();
     }
-    game_free(&game); symmap_free(sym); rom_free(&rom);
+    game_free(&game); pack_close(world.pack); symmap_free(sym); rom_free(&rom);
 #ifdef __SWITCH__
     romfsExit();
 #endif

@@ -77,6 +77,21 @@ Command names are pokefirered's (`tools/gen_scriptcmds.py` normalises Ruby/Sapph
 are called by name (`S.special("HealPlayerParty")`). Game-specific specials are Lua in the pack, the engine
 provides the primitives they need.
 
+### Script subset (portable scripts)
+
+Converted scripts use a restricted form: `S.cmd`/`S.msg`/`S.special` calls with constant or name arguments,
+`if S.cond(...)`, calls of other script functions, `return`. Scripts in this subset can be compiled to compact
+bytecode and translated back to the decompilations' event script macros. Scripts that use free Lua are
+marked **Ember-Only** (`-- ember-only`): they run on every platform of the engine (desktop, Switch, Android, ...)
+but cannot be exported to a GBA ROM.
+
+## Back to the GBA (later)
+
+The format is kept so that a pack can be exported to a pret decompilation project (pokefirered/pokeemerald)
+and built into a GBA ROM with its toolchain: names are the decomps' constants, graphics stay 4bpp-able indexed
+images with 16-colour palettes (truecolor art only as an optional replacement), maps and events map to the
+decomps' JSON, portable scripts to event macros, data tables to the C tables.
+
 ## Mods
 
 A mod pack sets `base = "<id>"`. Files are looked up in the mod first, then in its base. Lua data files can
