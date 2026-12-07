@@ -85,23 +85,15 @@ static void cv_fill(int tx, int ty, int tw, int th, int v, int pal)
 static int glyph(int x, int y, uint8_t c, int fg, int sh)
 {
     const TextRes *t = &O.g->text;
-    const uint8_t *gd = rom()->data + t->glyphs + (size_t)c * 64;
-    int w = text_glyph_width(t, c), tile, row, col;
+    const uint8_t *m = text_glyph_mask(t, c);
+    int w = text_glyph_width(t, c), row, col;
     if (c == 0) return w;
-    for (tile = 0; tile < 4; tile++) {
-        const uint8_t *td = gd + tile * 16;
-        int tx = (tile & 1) * 8, ty = (tile >> 1) * 8;
-        for (row = 0; row < 8; row++) {
-            unsigned word = td[row * 2] | td[row * 2 + 1] << 8;
-            for (col = 0; col < 8; col++) {
-                unsigned byte = col < 4 ? word >> 8 : word & 0xFF;
-                unsigned v = (byte >> (2 * (3 - (col & 3)))) & 3;
-                int px = x + tx + col, py = y + ty + row;
-                if (v == 0 || v == 3 || tx + col >= w || ty + row >= 14) continue;
-                if (px >= 0 && px < PPU_W && py >= 0 && py < PPU_H) O.cv[py * PPU_W + px] = (uint8_t)(v == 1 ? fg : sh);
-            }
+    for (row = 0; row < GLYPH_H; row++)
+        for (col = 0; col < GLYPH_W; col++) {
+            uint8_t v = m[row * GLYPH_W + col];
+            int px = x + col, py = y + row;
+            if (v && px >= 0 && px < PPU_W && py >= 0 && py < PPU_H) O.cv[py * PPU_W + px] = (uint8_t)(v == 1 ? fg : sh);
         }
-    }
     return w;
 }
 static const uint8_t ext_len[] = { 1, 2, 2, 2, 4, 2, 2, 1, 2, 1, 1, 3, 2, 2, 2, 1, 3, 2, 2, 2, 2, 1, 1, 1, 1 };
@@ -177,30 +169,13 @@ static void cv_frame(int tl, int tt, int tw, int th)
     for (i = 0; i < th; i++) { frame_tile(tl - 1, tt + i, 3); frame_tile(tl + tw, tt + i, 5); }
 }
 static void cursor(int x, int y) { glyph(x, y, 0xEF, 2, 3); }   /* ▶ */
-static void dlg_tile(int tile, int tx, int ty, int vflip)
-{
-    const TextRes *t = &O.g->text;
-    int x, y;
-    for (y = 0; y < 8; y++)
-        for (x = 0; x < 8; x++) O.cv[(ty * 8 + y) * PPU_W + tx * 8 + x] = t->frame_pix[tile][(vflip ? 7 - y : y) * 8 + x];
-    O.cvpal[ty * 30 + tx] = 15;
-}
 static void cv_dialogue(void)
 {
-    static const struct { int dy, tile[4], flip; } rows[6] = {
-        {-1, {0, 1, 3, 4}, 0}, {0, {5, 6, 8, 9}, 0}, {1, {10, 11, 12, 13}, 0},
-        {2, {10, 11, 12, 13}, 1}, {3, {5, 6, 8, 9}, 1}, {4, {0, 1, 3, 4}, 1} };
+    const TextRes *t = &O.g->text;
     const Msg *m = &O.g->msg;
-    int i, x, y, left = 2, top = 15, w = 26;
-    for (i = 0; i < 6; i++) {
-        int ty = top + rows[i].dy, f = rows[i].flip;
-        dlg_tile(rows[i].tile[0], left - 2, ty, f);
-        dlg_tile(rows[i].tile[1], left - 1, ty, f);
-        if (i == 0 || i == 5) for (x = 0; x < w; x++) dlg_tile(2, left + x, ty, f);
-        dlg_tile(rows[i].tile[2], left + w, ty, f);
-        dlg_tile(rows[i].tile[3], left + w + 1, ty, f);
-    }
-    for (y = 0; y < 4; y++) for (x = 0; x < w; x++) O.cvpal[(top + y) * 30 + left + x] = 15;
+    int i, x, y;
+    for (y = 0; y < 48; y++) for (x = 0; x < 240; x++) O.cv[(112 + y) * PPU_W + x] = t->frame[y][x];   /* the frame */
+    for (y = 14; y < 20; y++) for (x = 0; x < 30; x++) O.cvpal[y * 30 + x] = 15;
     for (y = 0; y < MSG_H; y++)
         for (x = 0; x < MSG_W; x++) { uint8_t c = m->surf[y * MSG_W + x]; O.cv[(MSG_Y + y) * PPU_W + MSG_X + x] = c ? c : 1; }
     if (m->state == MSG_WAIT_PARA || m->state == MSG_WAIT_SCROLL) {

@@ -2,6 +2,7 @@
 #define PACK_H
 /* Game packs (docs/pack-format.md): reading a pack folder. Shared by the engine, ember-pack and the editor. */
 #include "world.h"
+#include "text.h"
 
 typedef struct Pack Pack;
 
@@ -20,6 +21,9 @@ int   pack_object_gfx(Pack *p, unsigned gfx, Sprite *s);
 int   pack_object_gfx_count(Pack *p);
 int   pack_surf_blob(Pack *p, Sprite *s);
 int   pack_doors(Pack *p, DoorGfx **doors);
+
+/* font, dialogue frame and text colours (gfx/font, gfx/ui) */
+int   pack_text(Pack *p, TextRes *t);
 
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);

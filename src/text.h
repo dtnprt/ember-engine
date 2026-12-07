@@ -4,15 +4,16 @@
 #include "world.h"
 #include <stdint.h>
 
-/* Text resources read from the ROM: the Gen-3 normal font, the dialogue frame and its palette. */
+/* Text resources: the font and the dialogue frame, in a game-independent form (decoded from the ROM or read
+   from a pack). */
+#define GLYPH_W 16
+#define GLYPH_H 14
 typedef struct {
-    const Rom *rom;
-    uint32_t   glyphs, widths;      /* sFontNormalLatinGlyphs (2bpp, 64 bytes/glyph) and widths */
-    uint8_t    frame_pix[20][64];   /* gMenuMessageWindow_Gfx expanded to 8bpp indices */
-    uint32_t   pal[16];             /* text window palette 0 (RGBA) */
-    int        rs;                  /* Ruby/Sapphire: 4bpp 8x16 font (15 = text, 14 = shadow), other frame */
-    uint8_t    rs_frame[14][64];    /* RS gDialogueFrame_Gfx (14 tiles) */
-    uint32_t   rs_fpal[16];         /* RS gFontDefaultPalette: the frame's palette */
+    uint8_t    glyph[256][GLYPH_W * GLYPH_H];   /* 0 empty, 1 text, 2 shadow; already cut to the glyph's width */
+    uint8_t    width[256];
+    uint8_t    frame[48][240];      /* dialogue frame over screen rows 112-159: palette indices, 0 = not drawn */
+    uint32_t   frame_pal[16];       /* the frame's palette (RGBA) */
+    uint32_t   pal[16];             /* text colours: 1 background, 2 text, 3 shadow (RGBA) */
     int        ok;
 } TextRes;
 
@@ -23,6 +24,7 @@ typedef struct {
 
 int  textres_load(TextRes *t, const World *w);
 int  text_glyph_width(const TextRes *t, uint8_t c);
+const uint8_t *text_glyph_mask(const TextRes *t, uint8_t c);   /* GLYPH_W x GLYPH_H */
 /* Draw glyph c into an 8bpp surface (palette indices 1=bg, 2=text, 3=shadow); returns the advance. */
 int  text_draw_glyph(const TextRes *t, uint8_t *surf, int stride, int x, int y, uint8_t c, int bg, int fg, int shadow);
 /* Draw the dialogue frame over the lower part of fb. `surf` is the MSG_W x MSG_H text surface. */

@@ -143,7 +143,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] packs are one file: <id>.ember (ZIP, own deflate/inflate in src/deflate.c + src/zip.c); a folder still works
 - [x] overworld sprites (object graphics as frame strips + palette, surf blob, door animations); the object
       graphics count comes from the game (Ruby: 218 instead of FireRed's 152)
-- [ ] fonts/text, data tables (species, moves, items, trainers, encounters)
+- [x] font (glyph masks + widths) and dialogue frame in a game-independent form (FireRed 2bpp and Ruby 4bpp
+      fonts both decode to it); Prof. Oak's intro uses the same data
+- [ ] data tables (species, moves, items, trainers, encounters)
 - [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine

@@ -65,9 +65,9 @@ build/storybot: tools/storybot.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/storybot.c $(CORE_SRC) src/png.c $(LUALIB) -lm
 
 # ember-pack: ROM -> game pack (docs/pack-format.md)
-build/ember-pack: tools/ember_pack.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/png.c src/deflate.c src/zip.c src/pack.c src/*.h src/*.inc tools/pack/*.inc $(LUALIB)
+build/ember-pack: tools/ember_pack.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/text.c src/png.c src/deflate.c src/zip.c src/pack.c src/*.h src/*.inc tools/pack/*.inc $(LUALIB)
 	@mkdir -p build
-	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/ember_pack.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/png.c src/deflate.c src/zip.c src/pack.c $(LUALIB) -lm
+	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/ember_pack.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/text.c src/png.c src/deflate.c src/zip.c src/pack.c $(LUALIB) -lm
 
 story: build/storybot
 	tests/story/run_all.sh "$(ROM_DE)"

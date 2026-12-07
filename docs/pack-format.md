@@ -32,7 +32,11 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       gfx/field/surf_blob.*     the surf blob (drawn with the player's palette)
       gfx/doors/index.lua       door animations: metatile, sound, large, image, tile palette slots;
                                 gfx/doors/door_NN.png: 3 frames of 16x16 (16x32 large) side by side
-      gfx/                      other sprites, fonts, UI, battle graphics: indexed PNG + Lua sidecar
+      gfx/font/normal.png       glyphs by character code, 16 per row, cells of 16x14 (1 text, 2 shadow);
+                                normal.lua: cell size and the glyph widths
+      gfx/ui/dialogue_frame.*   the dialogue frame (240x48 over screen rows 112-159) and its palette
+      gfx/ui/text.lua           text colours (1 background, 2 text, 3 shadow)
+      gfx/                      other sprites, UI, battle graphics: indexed PNG + Lua sidecar
       text/                     strings that are not inside scripts (UTF-8 with {CODES}, see Text)
       scripts/*.lua             event scripts as Lua functions (see Scripts)
       audio/songs/<SONG>.bin    song event streams (MP2K semantics, own container, offsets relative to the file)

@@ -534,3 +534,48 @@ int pack_doors(Pack *p, DoorGfx **doors)
     *doors = list;
     return cnt;
 }
+
+/* ---- text ------------------------------------------------------------------------------------- */
+
+static uint8_t *png_file(Pack *p, const char *rel, uint32_t *w, uint32_t *h)
+{
+    size_t len;
+    uint8_t *raw = read_file(p, rel, &len), *img;
+    if (!raw) return NULL;
+    img = png_read_indexed_mem(raw, len, w, h, NULL);
+    free(raw);
+    return img;
+}
+
+int pack_text(Pack *p, TextRes *t)
+{
+    uint8_t *img;
+    uint32_t w, h;
+    int c, x, y, cw, ch, top;
+    /* font: 16 x 16 grid of glyph cells (0 empty, 1 text, 2 shadow) + widths */
+    if (load_table(p, "gfx/font/normal.lua")) return -1;
+    top = lua_gettop(p->L);
+    cw = fint(p->L, top, "cell_width", GLYPH_W); ch = fint(p->L, top, "cell_height", GLYPH_H);
+    lua_getfield(p->L, top, "widths");
+    for (c = 0; c < 256; c++) t->width[c] = (uint8_t)(lua_istable(p->L, -1) ? idx_int(p->L, top + 1, c + 1, 0) : 0);
+    lua_settop(p->L, top - 1);
+    if (!(img = png_file(p, "gfx/font/normal.png", &w, &h)) || w < (uint32_t)cw * 16 || h < (uint32_t)ch * 16) { free(img); return -1; }
+    for (c = 0; c < 256; c++)
+        for (y = 0; y < ch && y < GLYPH_H; y++)
+            for (x = 0; x < cw && x < GLYPH_W; x++) {
+                uint8_t v = img[(size_t)((c / 16) * ch + y) * w + (size_t)((c % 16) * cw + x)];
+                t->glyph[c][y * GLYPH_W + x] = (uint8_t)(v <= 2 && x < t->width[c] ? v : 0);
+            }
+    free(img);
+    /* dialogue frame: 240 x 48 over screen rows 112-159 */
+    if (load_table(p, "gfx/ui/dialogue_frame.lua")) return -1;
+    read_palette(p->L, lua_gettop(p->L), "palette", t->frame_pal);
+    lua_settop(p->L, 0);
+    if (!(img = png_file(p, "gfx/ui/dialogue_frame.png", &w, &h)) || w < 240 || h < 48) { free(img); return -1; }
+    for (y = 0; y < 48; y++) for (x = 0; x < 240; x++) t->frame[y][x] = img[(size_t)y * w + (size_t)x] & 15;
+    free(img);
+    if (load_table(p, "gfx/ui/text.lua")) return -1;
+    read_palette(p->L, lua_gettop(p->L), "palette", t->pal);
+    lua_settop(p->L, 0);
+    return 0;
+}

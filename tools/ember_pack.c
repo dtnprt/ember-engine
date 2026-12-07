@@ -7,6 +7,7 @@
 #include "../src/symmap.h"
 #include "../src/world.h"
 #include "../src/png.h"
+#include "../src/text.h"
 #include "../src/zip.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -32,6 +33,10 @@ static const char *const behavior_names[512] = {
 #undef map_names
 #undef song_names
 #undef obj_gfx_names
+
+/* text.c's drawing code refers to the engine's screen; the converter never draws */
+int view_w = 240, view_h = 160, fb_stride = 240;
+void gfx_mark_text(const uint32_t *px) { (void)px; }
 
 static Rom rom;
 static SymMap *sym;
@@ -360,6 +365,44 @@ static int write_overworld_gfx(void)
     return cnt;
 }
 
+/* ---- text ----------------------------------------------------------------------------------- */
+
+static void write_text(void)
+{
+    TextRes *t = calloc(1, sizeof *t);
+    uint8_t *img;
+    uint32_t prev[16];
+    Out *f;
+    int c, x, y;
+    if (!t || textres_load(t, &world)) die("cannot read the font");
+    mkdirs("gfx/font"); mkdirs("gfx/ui");
+    if (!(img = calloc(GLYPH_W * 16 * GLYPH_H * 16, 1))) die("out of memory");
+    for (c = 0; c < 256; c++)
+        for (y = 0; y < GLYPH_H; y++)
+            for (x = 0; x < GLYPH_W; x++) img[((c / 16) * GLYPH_H + y) * GLYPH_W * 16 + (c % 16) * GLYPH_W + x] = t->glyph[c][y * GLYPH_W + x];
+    for (c = 0; c < 16; c++) prev[c] = 0xFFFFFFFFu;
+    prev[1] = t->pal[2]; prev[2] = t->pal[3];                  /* preview: text and shadow colours */
+    put_png("gfx/font/normal.png", img, GLYPH_W * 16, GLYPH_H * 16, prev);
+    free(img);
+    f = open_out("gfx/font/normal.lua");
+    oprintf(f, "-- glyphs by character code (16 per row): 1 text, 2 shadow\nreturn {\n  cell_width = %d, cell_height = %d,\n  widths = {", GLYPH_W, GLYPH_H);
+    for (c = 0; c < 256; c++) oprintf(f, "%s%s%d", c ? "," : "", c % 32 ? "" : "\n    ", t->width[c]);
+    oprintf(f, "},\n}\n");
+    close_out(f);
+    put_png("gfx/ui/dialogue_frame.png", &t->frame[0][0], 240, 48, t->frame_pal);
+    f = open_out("gfx/ui/dialogue_frame.lua");
+    oprintf(f, "-- the dialogue frame over screen rows 112-159; index 0 shows the text background\nreturn {\n");
+    palette_lua(f, "palette", t->frame_pal);
+    oprintf(f, "}\n");
+    close_out(f);
+    f = open_out("gfx/ui/text.lua");
+    oprintf(f, "-- text colours: 1 background, 2 text, 3 shadow\nreturn {\n");
+    palette_lua(f, "palette", t->pal);
+    oprintf(f, "}\n");
+    close_out(f);
+    free(t);
+}
+
 static const char *const dir_names[] = {"none", "south", "north", "west", "east", "dive", "emerge"};
 
 static void write_map(int group, int num, const Map *m, Out *index)
@@ -472,6 +515,7 @@ int main(int argc, char **argv)
     close_out(f);
     {
         int nobj = write_overworld_gfx();
+        write_text();
         printf("  %d object graphics, surf blob, doors\n", nobj);
     }
     if (zw && zip_finish(zw)) die("cannot write the pack file");
