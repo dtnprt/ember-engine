@@ -9,7 +9,7 @@ int main(int argc, char **argv)
     Rom rom; const char *err; SymMap *sym; World w; static Game g; static uint32_t fb[SCREEN_W * SCREEN_H];
     int n, ended = 0, stuck = 0, outc[6] = { 0 }, dbl = 0, total = argc > 3 ? atoi(argv[3]) : 300;
     if (argc < 3 || rom_load(&rom, argv[1], &err) || !rom.profile) return 1;
-    sym = symmap_load(argv[2]);
+    sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&w, &rom, sym, &err)) return 1;
     srand(7);
     for (n = 0; n < total; n++) {

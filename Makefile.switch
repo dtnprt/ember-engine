@@ -48,7 +48,7 @@ all: $(BUILD)
 
 $(BUILD):
 	@mkdir -p $(BUILD) $(OUTDIR) $(ROMFS)
-	@cp data/firered_de_rev0.map $(ROMFS)/
+	@cp data/*.map data/*.refs $(ROMFS)/
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile.switch BUILD=obj
 
 clean:

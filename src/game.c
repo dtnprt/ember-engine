@@ -14,7 +14,7 @@ static int tgt(const Game *g) { return g->world->rom->profile && g->world->rom->
 static uint32_t sym(const Game *g, const char *name)
 {
     uint32_t o;
-    return symmap_lookup(g->world->sym, name, tgt(g), &o) ? 0 : o;
+    return symmap_lookup(g->world->sym, name, &o) ? 0 : o;
 }
 
 /* ---- sprites --------------------------------------------------------------- */
@@ -734,15 +734,26 @@ void game_msg_show(Game *g, const uint8_t *t)
         if (c == 0xFD) {
             const uint8_t *src = NULL;
             uint8_t id = *t++;
-            uint8_t tmp[24];
             if (id == 1) src = g->save.player_name;
             else if (id >= 2 && id <= 4) src = g->str_var[id - 2];
             else if (id == 6) src = g->save.rival_name;
-            else if (id == 7) {
-                int lg = g->world->rom->profile && g->world->rom->profile->game == GAME_LEAFGREEN;
-                gen3_encode(lg ? (ui_de(g) ? "BLATTGRÜN" : "LEAFGREEN") : (ui_de(g) ? "FEUERROT" : "FIRERED"), tmp, 16); src = tmp;
+            else if (id >= 7 && id <= 13) {                 /* GetExpandedPlaceholder: LeafGreen swaps the pairs */
+                /* strings in ROM order before gExpandedPlaceholder_Red: Sapphire Ruby Aqua Magma Archie Maxie Kyogre
+                   Groudon (not all are in every symbol map, so count back from Red) */
+                static const uint8_t fr[7] = { 1, 3, 2, 5, 4, 7, 6 }, lg[7] = { 0, 2, 3, 4, 5, 6, 7 };
+                const uint8_t *rd = g->world->rom->data;
+                uint32_t o = sym(g, "gExpandedPlaceholder_Red");
+                int want = (g->world->rom->profile && g->world->rom->profile->game == GAME_LEAFGREEN ? lg : fr)[id - 7], back;
+                if (o > 64 && o < g->world->rom->size) {
+                    o--;                                      /* Groudon's terminator */
+                    for (back = 7; back >= want && o > 0; back--) {
+                        uint32_t st = o;
+                        while (st > 0 && rd[st - 1] != 0xFF) st--;
+                        if (back == want) src = rd + st;
+                        o = st - 1;
+                    }
+                }
             }
-            else if (id == 8 || id == 10) { gen3_encode(id == 8 ? "TEAM ROCKET" : "GIOVANNI", tmp, 16); src = tmp; }
             for (k = 0; src && k < 31 && src[k] != 0xFF && n < (int)sizeof m->buf - 40; k++) m->buf[n++] = src[k];
         } else if (c == 0xFC) {
             int len = *t < sizeof ext_len ? ext_len[*t] : 1;

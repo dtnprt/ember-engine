@@ -45,12 +45,11 @@ typedef struct {
 } Intro;
 
 static Intro I;
-static int de(void) { return ui_de(I.g); }
 
 static uint32_t sym(const char *n)
 {
     uint32_t o = 0;
-    return symmap_lookup(I.g->world->sym, n, de() || I.g->world->rom->hack, &o) ? 0 : o;
+    return symmap_lookup(I.g->world->sym, n, &o) ? 0 : o;
 }
 static const Rom *rom(void) { return I.g->world->rom; }
 static void pal(int index, const char *n, int count) { uint32_t o = sym(n); if (o) ppu_pal(&I.sc.ppu, index, rom(), o, count); }

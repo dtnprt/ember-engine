@@ -10,8 +10,7 @@
 static uint32_t symo(const Game *g, const char *n)
 {
     uint32_t o;
-    int tg = g->world->rom->profile && g->world->rom->profile->lang == LANG_DE;
-    return symmap_lookup(g->world->sym, n, tg, &o) ? 0 : o;
+    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
 }
 
 /* copy a ROM string, expanding {PLAYER} */

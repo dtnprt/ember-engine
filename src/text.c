@@ -10,14 +10,14 @@ static uint32_t ptr_off(const Rom *r, uint32_t p)
 int textres_load(TextRes *t, const World *w)
 {
     const Rom *r = w->rom;
-    int tgt = r->profile && r->profile->lang == LANG_DE, i, k;
+    int i, k;
     uint32_t gfx, pals;
     memset(t, 0, sizeof *t);
     t->rom = r;
-    if (symmap_lookup(w->sym, "sFontNormalLatinGlyphs", tgt, &t->glyphs) ||
-        symmap_lookup(w->sym, "sFontNormalLatinGlyphWidths", tgt, &t->widths) ||
-        symmap_lookup(w->sym, "gMenuMessageWindow_Gfx", tgt, &gfx) ||
-        symmap_lookup(w->sym, "gTextWindowPalettes", tgt, &pals)) return -1;
+    if (symmap_lookup(w->sym, "sFontNormalLatinGlyphs", &t->glyphs) ||
+        symmap_lookup(w->sym, "sFontNormalLatinGlyphWidths", &t->widths) ||
+        symmap_lookup(w->sym, "gMenuMessageWindow_Gfx", &gfx) ||
+        symmap_lookup(w->sym, "gTextWindowPalettes", &pals)) return -1;
     (void)ptr_off;
     if (gfx + 640 > r->size || pals + 32 > r->size) return -1;
     for (i = 0; i < 20; i++)

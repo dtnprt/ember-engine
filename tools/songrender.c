@@ -17,8 +17,8 @@ int main(int argc, char **argv)
     FILE *f; uint8_t h[44]; int16_t peak = 0;
     if (argc < 6) { fprintf(stderr, "usage: %s rom map song seconds out.wav [rate]\n", argv[0]); return 2; }
     if (rom_load(&rom, argv[1], &err) || !rom.profile) { fprintf(stderr, "rom: %s\n", err); return 1; }
-    map = symmap_load(argv[2]);
-    if (!map || symmap_lookup(map, "gSongTable", rom.profile->lang == LANG_DE, &st)) { fprintf(stderr, "no gSongTable\n"); return 1; }
+    map = symmap_open(argv[2], &rom);
+    if (!map || symmap_lookup(map, "gSongTable", &st)) { fprintf(stderr, "no gSongTable\n"); return 1; }
     song = (unsigned)atoi(argv[3]); secs = atof(argv[4]); if (argc > 6) rate = (unsigned)atoi(argv[6]);
     if (mp2k_song_info(&rom, st, song, &info)) { fprintf(stderr, "bad song id\n"); return 1; }
     printf("song %u: %u tracks, priority %u, reverb %u\n", song, info.tracks, info.priority, info.reverb);

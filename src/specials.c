@@ -13,7 +13,7 @@
 #define SV(n) (g->save.svars[(n) & 0x1F])
 #define RES SV(0xD)
 
-static uint32_t symo(const Game *g, const char *n) { uint32_t o; return symmap_lookup(g->world->sym, n, ui_de(g), &o) ? 0 : o; }
+static uint32_t symo(const Game *g, const char *n) { uint32_t o; return symmap_lookup(g->world->sym, n, &o) ? 0 : o; }
 static const uint8_t *rom_ptr(const Game *g, uint32_t w)
 {
     const Rom *r = g->world->rom;

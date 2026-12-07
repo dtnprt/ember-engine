@@ -6,8 +6,7 @@
 static uint32_t items_table(const World *w)
 {
     uint32_t o;
-    int tgt = w->rom->profile && w->rom->profile->lang == LANG_DE;
-    return symmap_lookup(w->sym, "gItems", tgt, &o) ? 0 : o;
+    return symmap_lookup(w->sym, "gItems", &o) ? 0 : o;
 }
 
 #define ITEM_SIZE 44

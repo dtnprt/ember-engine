@@ -87,7 +87,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--trainer") && i + 1 < argc) trainer = atoi(argv[++i]);
     }
     if (rom_load(&rom, argv[1], &err) || !rom.profile) { fprintf(stderr, "rom: %s\n", err); return 1; }
-    sym = symmap_load(argv[2]);
+    sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&world, &rom, sym, &err)) { fprintf(stderr, "world: %s\n", err); return 1; }
     g_rom = &rom; g_song_table = world.song_table;
     if (game_init(&game, &world, group, num, 0, 0, &err)) { fprintf(stderr, "game: %s\n", err); return 1; }

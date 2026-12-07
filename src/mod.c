@@ -95,13 +95,13 @@ static int l_reserve(lua_State *l)
 static int l_sym(lua_State *l)
 {
     uint32_t o;
-    if (symmap_lookup(SM, luaL_checkstring(l, 1), lua_toboolean(l, 2) ? 0 : de(), &o)) { lua_pushnil(l); return 1; }
+    if (symmap_lookup(SM, luaL_checkstring(l, 1), &o)) { lua_pushnil(l); return 1; }
     lua_pushinteger(l, o);
     return 1;
 }
 static int l_sym_set(lua_State *l)
 {
-    if (symmap_set(SM, luaL_checkstring(l, 1), de(), (uint32_t)luaL_checkinteger(l, 2))) return luaL_error(l, "unknown symbol %s", lua_tostring(l, 1));
+    if (symmap_set(SM, luaL_checkstring(l, 1), (uint32_t)luaL_checkinteger(l, 2))) return luaL_error(l, "unknown symbol %s", lua_tostring(l, 1));
     return 0;
 }
 

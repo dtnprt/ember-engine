@@ -165,8 +165,7 @@ static void call(Script *s, uint32_t w)
 static uint32_t symo(Game *g, const char *name)
 {
     uint32_t o;
-    int tg = g->world->rom->profile && g->world->rom->profile->lang == LANG_DE;
-    return symmap_lookup(g->world->sym, name, tg, &o) ? 0 : o;
+    return symmap_lookup(g->world->sym, name, &o) ? 0 : o;
 }
 
 static uint32_t std_script(Game *g, unsigned n)

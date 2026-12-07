@@ -14,8 +14,7 @@ enum { SONG_SURF = 305, SONG_CYCLING = 282 };
 static uint32_t symo(const Game *g, const char *n)
 {
     uint32_t o;
-    int tg = g->world->rom->profile && g->world->rom->profile->lang == LANG_DE;
-    return symmap_lookup(g->world->sym, n, tg, &o) ? 0 : o;
+    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
 }
 static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
 static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }

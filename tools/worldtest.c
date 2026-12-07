@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     unsigned seed = 1;
     if (argc < 3) return 2;
     if (rom_load(&rom, argv[1], &err) || !rom.profile) return 1;
-    sym = symmap_load(argv[2]);
+    sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&w, &rom, sym, &err)) { fprintf(stderr, "%s\n", err); return 1; }
     for (grp = 0; grp < 43; grp++) starts[grp] = rom_u32(&rom, w.map_groups + grp * 4) & 0xFFFFFF;
     for (grp = 0; grp < 43; grp++) {

@@ -16,8 +16,7 @@ static int16_t *tmp; static size_t tmp_len;
 static uint32_t sym_off(const char *name)
 {
     uint32_t o;
-    int tg = W->rom->profile && W->rom->profile->lang == LANG_DE;
-    return symmap_lookup(W->sym, name, tg, &o) ? 0 : o;
+    return symmap_lookup(W->sym, name, &o) ? 0 : o;
 }
 
 int audio_init(const World *w, unsigned rate)

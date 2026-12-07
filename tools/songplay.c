@@ -21,8 +21,8 @@ int main(int argc, char **argv)
     double secs = argc > 4 ? atof(argv[4]) : 60;
     if (argc < 4) { fprintf(stderr, "usage: %s rom map song [seconds]\n", argv[0]); return 2; }
     if (rom_load(&rom, argv[1], &err) || !rom.profile) { fprintf(stderr, "rom: %s\n", err); return 1; }
-    map = symmap_load(argv[2]);
-    if (!map || symmap_lookup(map, "gSongTable", rom.profile->lang == LANG_DE, &st)) { fprintf(stderr, "no gSongTable\n"); return 1; }
+    map = symmap_open(argv[2], &rom);
+    if (!map || symmap_lookup(map, "gSongTable", &st)) { fprintf(stderr, "no gSongTable\n"); return 1; }
     if (SDL_Init(SDL_INIT_AUDIO)) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     want.freq = 48000; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024; want.callback = cb;
     pl = mp2k_open(&rom, st, (unsigned)atoi(argv[3]), 48000, &err);

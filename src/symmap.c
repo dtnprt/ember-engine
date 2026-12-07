@@ -4,7 +4,7 @@
 #include <string.h>
 
 typedef struct { char name[64]; uint32_t ref, tgt; } Entry;
-struct SymMap { Entry *e; size_t n; int *hash; size_t hcap; };
+struct SymMap { Entry *e; size_t n; int *hash; size_t hcap; int col; };
 
 static unsigned name_hash(const char *s) { unsigned h = 2166136261u; while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; } return h; }
 
@@ -16,6 +16,7 @@ SymMap *symmap_load(const char *path)
     char line[256];
     if (!f) return NULL;
     m = calloc(1, sizeof *m);
+    m->col = 1;
     m->e = malloc(cap * sizeof *m->e);
     while (fgets(line, sizeof line, f)) {
         Entry en; char kind; unsigned r, t; float c;
@@ -58,20 +59,40 @@ static Entry *find(const SymMap *m, const char *name)
 
 void symmap_free(SymMap *m) { if (m) { free(m->e); free(m->hash); free(m); } }
 
-int symmap_lookup(const SymMap *m, const char *name, int use_target, uint32_t *off)
+int symmap_lookup_col(const SymMap *m, const char *name, int col, uint32_t *off)
 {
     const Entry *e = find(m, name);
     if (!e) return -1;
-    *off = use_target ? e->tgt : e->ref;
+    *off = col ? e->tgt : e->ref;
     return 0;
 }
 
-int symmap_set(SymMap *m, const char *name, int use_target, uint32_t off)
+int symmap_lookup(const SymMap *m, const char *name, uint32_t *off) { return symmap_lookup_col(m, name, m->col, off); }
+void symmap_column(SymMap *m, int col) { if (m) m->col = col; }
+
+int symmap_set(SymMap *m, const char *name, uint32_t off)
 {
     Entry *e = find(m, name);
     if (!e) return -1;
-    if (use_target) e->tgt = off; else e->ref = off;
+    if (m->col) e->tgt = off; else e->ref = off;
     return 0;
+}
+
+SymMap *symmap_open(const char *path, const Rom *rom)
+{
+    SymMap *m = NULL;
+    const RomProfile *p = rom ? rom->profile : NULL;
+    if (p && p->map) {
+        char want[1200];
+        const char *sl = strrchr(path, '/');
+        size_t l = strlen(path);
+        if (l && path[l - 1] == '/') snprintf(want, sizeof want, "%s%s", path, p->map);
+        else if (!strstr(path, ".map")) snprintf(want, sizeof want, "%s/%s", path, p->map);
+        else snprintf(want, sizeof want, "%.*s%s", sl ? (int)(sl - path + 1) : 0, path, p->map);
+        if ((m = symmap_load(want))) { m->col = p->col; return m; }
+    }
+    if ((m = symmap_load(path)) && p) m->col = p->lang == LANG_DE;
+    return m;
 }
 
 /* ---- ROM hacks (see tools/gen_refs.py) -------------------------------------------------------- */

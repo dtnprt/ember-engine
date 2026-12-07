@@ -16,6 +16,8 @@ typedef struct {
     RomGame     game;
     RomLang     lang;
     const char *sha1;      /* NULL = not verified against a reference */
+    const char *map;       /* symbol map in data/ */
+    int         col;       /* its column for this ROM: 0 = FireRed (USA) Rev 0 offsets, 1 = target offsets */
 } RomProfile;
 
 typedef struct {

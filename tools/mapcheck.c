@@ -36,8 +36,8 @@ int main(int argc, char **argv)
     if (rom_load(&a, argv[1], &err) || rom_load(&b, argv[2], &err)) { fprintf(stderr, "%s\n", err); return 1; }
     m = symmap_load(argv[3]);
     if (!m || !a.profile || !b.profile) { fprintf(stderr, "bad input\n"); return 1; }
-    symmap_lookup(m, "gMapGroups", a.profile->lang == LANG_DE, &ga);
-    symmap_lookup(m, "gMapGroups", b.profile->lang == LANG_DE, &gb);
+    { SymMap *mb = symmap_open(argv[3], &b); symmap_column(m, 0); m = symmap_open(argv[3], &a);
+      symmap_lookup(m, "gMapGroups", &ga); if (mb) symmap_lookup(mb, "gMapGroups", &gb); }
     for (g = 0; g < NGROUPS; g++) starts[g] = rom_ptr(&a, rom_u32(&a, ga + g * 4));
     {
         uint32_t sorted[NGROUPS];

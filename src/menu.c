@@ -10,7 +10,7 @@ int ui_de(const Game *g) { return g->world->rom->profile && g->world->rom->profi
 static uint32_t symo(const Game *g, const char *n)
 {
     uint32_t o;
-    return symmap_lookup(g->world->sym, n, ui_de(g), &o) ? 0 : o;
+    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
 }
 
 /* ---- drawing helpers --------------------------------------------------------------- */

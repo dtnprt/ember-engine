@@ -1,8 +1,8 @@
 #include "mon.h"
+#include "frconst.h"
 #include <string.h>
 
-static int tgt(const World *w) { return w->rom->profile && w->rom->profile->lang == LANG_DE; }
-static int sym(const World *w, const char *n, uint32_t *o) { return symmap_lookup(w->sym, n, tgt(w), o); }
+static int sym(const World *w, const char *n, uint32_t *o) { return symmap_lookup(w->sym, n, o); }
 
 int species_data(const World *w, unsigned s, SpeciesData *o)
 {
@@ -83,6 +83,11 @@ void mon_calc_stats(const World *w, Mon *m)
     static const int slot[5] = { 1, 2, 3, 4, 5 };
     uint16_t *dst[6];
     if (species_data(w, m->species, &sd)) return;
+    if (m->species == SPECIES_DEOXYS) {                       /* FireRed: Attack Forme, LeafGreen: Defense Forme */
+        static const uint8_t atk[6] = { 50, 180, 20, 150, 180, 20 }, def[6] = { 50, 70, 160, 90, 70, 160 };
+        const uint8_t *f = w->rom->profile && w->rom->profile->game == GAME_LEAFGREEN ? def : atk;
+        for (k = 1; k < 6; k++) sd.base[k] = f[k];
+    }
     dst[0] = &m->maxhp; dst[1] = &m->atk; dst[2] = &m->def; dst[3] = &m->spe; dst[4] = &m->spa; dst[5] = &m->spd;
     *dst[0] = (uint16_t)((2 * sd.base[0] + m->iv[0] + m->ev[0] / 4) * m->level / 100 + m->level + 10);
     for (k = 1; k < 6; k++) {

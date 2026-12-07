@@ -7,12 +7,12 @@
 #include <string.h>
 #include <stdlib.h>
 
-static const Rom *R; static int TGT; static const SymMap *M;
+static const Rom *R; static const SymMap *M;
 
 static uint32_t sym(const char *n)
 {
     uint32_t o;
-    if (symmap_lookup(M, n, TGT, &o)) { fprintf(stderr, "symbol %s missing\n", n); exit(1); }
+    if (symmap_lookup(M, n, &o)) { fprintf(stderr, "symbol %s missing\n", n); exit(1); }
     return o;
 }
 
@@ -32,10 +32,9 @@ int main(int argc, char **argv)
     unsigned i;
     if (argc != 4) { fprintf(stderr, "usage: %s rom map species|moves|items\n", argv[0]); return 2; }
     if (rom_load(&rom, argv[1], &err)) { fprintf(stderr, "%s\n", err); return 1; }
-    map = symmap_load(argv[2]);
+    map = symmap_open(argv[2], &rom);
     if (!map) { fprintf(stderr, "cannot read map\n"); return 1; }
     R = &rom; M = map;
-    TGT = rom.profile && rom.profile->lang == LANG_DE;
     if (!rom.profile) { fprintf(stderr, "unknown ROM\n"); return 1; }
 
     sn = sym("gSpeciesNames"); si = sym("gSpeciesInfo"); tn = sym("gTypeNames");

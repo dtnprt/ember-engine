@@ -1,5 +1,6 @@
 /* Title screen as in the original: a light sweep over the box-art Pokémon, grey reveal with flashes, border and
- * copyright sliding in, then the logo with flames, the shine across the logo and a blinking PRESS START.
+ * copyright sliding in, then the logo with flames (LeafGreen: leaves and streaks), the shine across the logo and a
+ * blinking PRESS START.
  * After 2700 frames without input the intro starts again. Own implementation on ppu.c / scene.c. */
 #include "title.h"
 #include "scene.h"
@@ -34,7 +35,7 @@ static Title T;
 static uint32_t sym(const char *n)
 {
     uint32_t o = 0;
-    return symmap_lookup(T.g->world->sym, n, ui_de(T.g) || T.g->world->rom->hack, &o) ? 0 : o;
+    return symmap_lookup(T.g->world->sym, n, &o) ? 0 : o;
 }
 static void pal(int index, const char *n, int count) { uint32_t o = sym(n); if (o) ppu_pal(&T.sc.ppu, index, T.g->world->rom, o, count); }
 static void bg_load(int bg, const char *tiles, const char *map)
@@ -114,11 +115,64 @@ static void flame(int x, int y, int xs, int ys, int real)
     sp->d[0] = x * 16; sp->d[1] = xs; sp->d[2] = y * 16; sp->d[3] = ys;
     sp->fn = cb_flame;
 }
+/* LeafGreen: leaves fly in from the right, four streaks cycle through fixed heights */
+static const SceneFrame a_leaf[] = { {0, 8}, {4, 8}, {8, 8}, {12, 8}, {16, 8}, {20, 8}, {24, 8}, {28, 8}, {32, 8}, {36, 8}, {40, 8}, {ANIM_JUMP, 0} };
+static const SceneFrame *const anims_leaf[] = { a_leaf };
+static const int16_t streak_y[] = { 40, 80, 110, 60, 90, 70, 100, 50 };
+static int leafgreen(void) { return T.g->world->rom->profile && T.g->world->rom->profile->game == GAME_LEAFGREEN; }
+
+static void cb_leaf(Scene *s, SceneSpr *sp)
+{
+    (void)s;
+    sp->d[0] -= sp->d[1];
+    sp->x = sp->d[0] >> 4;
+    if (sp->x < -8) { scene_kill(sp); return; }
+    sp->d[2] += sp->d[3];
+    sp->y = sp->d[2] >> 4;
+    if (sp->y < 16 || sp->y > 200) scene_kill(sp);
+}
+static void cb_streak(Scene *s, SceneSpr *sp)
+{
+    (void)s;
+    sp->x -= 7;
+    if (sp->x < -16) {
+        sp->x = PPU_W + 16;
+        if (++sp->d[7] >= (int)(sizeof streak_y / sizeof streak_y[0])) sp->d[7] = 0;
+        sp->y = streak_y[sp->d[7]];
+    }
+}
+static unsigned trand(void);
+static void leaves_step(void)
+{
+    int i, r, xs, ys, y;
+    SceneSpr *sp;
+    if (T.fl_state == 0) {
+        for (i = 0; i < 4; i++)
+            if ((sp = scene_spr(&T.sc, T.sheet[SH_BLANKFLAME], 32, 16, PPU_W + 16 + 40 * i, streak_y[i], 0xFF, P_FLAME, 3))) {
+                sp->d[7] = i; sp->fn = cb_streak;
+            }
+        T.fl_seed = 30840; T.fl_state = 1;
+        return;
+    }
+    if (++T.fl_timer < T.fl_delay) return;
+    T.fl_timer = 0;
+    T.fl_delay = (int)(trand() % 6) + 6;
+    r = (int)(trand() % 30);
+    xs = r < 6 ? 16 : r < 12 ? 24 : 48;
+    ys = (int)(trand() % 4) - 2;
+    y = (int)(trand() % 88) + 32;
+    if ((sp = scene_spr(&T.sc, T.sheet[SH_FLAME], 16, 16, PPU_W, y, 0, P_FLAME, 3))) {
+        sp->anims = anims_leaf; scene_anim(sp, 0);
+        sp->d[0] = PPU_W * 16; sp->d[1] = xs; sp->d[2] = y * 16; sp->d[3] = ys;
+        sp->fn = cb_leaf;
+    }
+}
 static unsigned trand(void) { T.fl_seed = 1103515245u * T.fl_seed + 24691u; return T.fl_seed >> 16; }
 static void flames_step(void)
 {
     int x, y, xs, ys, i;
     if (!T.flames_on) return;
+    if (leafgreen()) { leaves_step(); return; }
     if (T.fl_state == 0) { T.fl_seed = 30840; T.fl_state = 1; return; }
     if (++T.fl_timer < T.fl_delay) return;
     T.fl_timer = 0;
@@ -355,6 +409,7 @@ static void step(unsigned pressed, unsigned held)
 void title_start(Game *g)
 {
     static const char *sheets[SH_COUNT] = { "sFlames_Gfx", "sBlankFlames_Gfx", "gTitleScreen_BlankSprite_Tiles", "sSlash_Gfx" };
+    static const char *lg_sheets[SH_COUNT] = { "sLeaves_Gfx", "sStreak_Gfx", "gTitleScreen_BlankSprite_Tiles", "sSlash_Gfx" };
     Ppu *p;
     int i;
     title_end();
@@ -362,7 +417,7 @@ void title_start(Game *g)
     T.g = g;
     scene_init(&T.sc, g->world->rom, 0);
     p = &T.sc.ppu;
-    for (i = 0; i < SH_COUNT; i++) T.sheet[i] = ppu_lz(g->world->rom, sym(sheets[i]), &T.sheet_len[i]);
+    for (i = 0; i < SH_COUNT; i++) T.sheet[i] = ppu_lz(g->world->rom, sym((leafgreen() ? lg_sheets : sheets)[i]), &T.sheet_len[i]);
     read_pal("gGraphics_TitleScreen_BackgroundPals", T.bgpal);
     read_pal("gGraphics_TitleScreen_BoxArtMonPals", T.monpal);
     p->bg[0].bpp8 = 1; p->bg[0].prio = 0;
@@ -375,7 +430,7 @@ void title_start(Game *g)
     bg_load(2, "gGraphics_TitleScreen_CopyrightPressStartTiles", "gGraphics_TitleScreen_CopyrightPressStartMap");
     pal(14 * 16, "gGraphics_TitleScreen_BackgroundPals", 16);
     bg_load(3, "sBorderBgTiles", "sBorderBgMap");
-    pal(256 + P_FLAME * 16, "sFlames_Pal", 16);
+    pal(256 + P_FLAME * 16, leafgreen() ? "sLeaves_Pal" : "sFlames_Pal", 16);
     pal(256 + P_SLASH * 16, "gTitleScreen_Slash_Pal", 16);
     p->winout = L_ALL;
     ppu_blend_pals(p, PAL_BG, 16, PPU_BLACK);

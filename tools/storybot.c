@@ -1352,7 +1352,7 @@ int main(int argc, char **argv)
     }
     if (argc < 4 || rom_load(&rom, argv[1], &err) || !rom.profile) { fprintf(stderr, "usage: storybot ROM MAP STEPFILE [--load save] [--shots dir] [-v]\n"); return 2; }
     steps = argv[3];
-    sym = symmap_load(argv[2]);
+    sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&W, &rom, sym, &err)) return 2;
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);

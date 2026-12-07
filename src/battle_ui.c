@@ -62,9 +62,8 @@ int load_pic_tables(const World *w, uint32_t pic_tbl, uint32_t pal_tbl, unsigned
 int load_mon_pic(const World *w, unsigned species, int front, uint8_t *pix, uint32_t *pal)
 {
     uint32_t o;
-    int tg = w->rom->profile && w->rom->profile->lang == LANG_DE;
-    uint32_t pt = symmap_lookup(w->sym, front ? "gMonFrontPicTable" : "gMonBackPicTable", tg, &o) ? 0 : o;
-    uint32_t pa = symmap_lookup(w->sym, "gMonPaletteTable", tg, &o) ? 0 : o;
+    uint32_t pt = symmap_lookup(w->sym, front ? "gMonFrontPicTable" : "gMonBackPicTable", &o) ? 0 : o;
+    uint32_t pa = symmap_lookup(w->sym, "gMonPaletteTable", &o) ? 0 : o;
     return load_pic_tables(w, pt, pa, species, pix, pal);
 }
 

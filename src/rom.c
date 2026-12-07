@@ -8,12 +8,12 @@
  * The German dumps are Rev 0 (header version byte 0); their hashes are
  * recorded here as seen, not checked against an external database. */
 static const RomProfile profiles[] = {
-    { "FireRed (USA) Rev 0",    "BPRE", 0, GAME_FIRERED,   LANG_EN, "41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc" },
-    { "FireRed (USA) Rev 1",    "BPRE", 1, GAME_FIRERED,   LANG_EN, "dd5945db9b930750cb39d00c84da8571feebf417" },
-    { "LeafGreen (USA) Rev 0",  "BPGE", 0, GAME_LEAFGREEN, LANG_EN, "574fa542ffebb14be69902d1d36f1ec0a4afd71e" },
-    { "LeafGreen (USA) Rev 1",  "BPGE", 1, GAME_LEAFGREEN, LANG_EN, "7862c67bdecbe21d1d69ce082ce34327e1c6ed5e" },
-    { "Feuerrot (DE) Rev 0",    "BPRD", 0, GAME_FIRERED,   LANG_DE, "18a3758ceeef2c77b315144be2c3910d6f1f69fe" },
-    { "Blattgruen (DE) Rev 0",  "BPGD", 0, GAME_LEAFGREEN, LANG_DE, "0802d1fb185ee3ed48d9a22afb25e66424076dac" },
+    { "FireRed (USA) Rev 0",    "BPRE", 0, GAME_FIRERED,   LANG_EN, "41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc", "firered_de_rev0.map", 0 },
+    { "FireRed (USA) Rev 1",    "BPRE", 1, GAME_FIRERED,   LANG_EN, "dd5945db9b930750cb39d00c84da8571feebf417", "firered_us_rev1.map", 1 },
+    { "LeafGreen (USA) Rev 0",  "BPGE", 0, GAME_LEAFGREEN, LANG_EN, "574fa542ffebb14be69902d1d36f1ec0a4afd71e", "leafgreen_us_rev0.map", 1 },
+    { "LeafGreen (USA) Rev 1",  "BPGE", 1, GAME_LEAFGREEN, LANG_EN, "7862c67bdecbe21d1d69ce082ce34327e1c6ed5e", "leafgreen_us_rev1.map", 1 },
+    { "Feuerrot (DE) Rev 0",    "BPRD", 0, GAME_FIRERED,   LANG_DE, "18a3758ceeef2c77b315144be2c3910d6f1f69fe", "firered_de_rev0.map", 1 },
+    { "Blattgruen (DE) Rev 0",  "BPGD", 0, GAME_LEAFGREEN, LANG_DE, "0802d1fb185ee3ed48d9a22afb25e66424076dac", "leafgreen_de_rev0.map", 1 },
 };
 
 const RomProfile *rom_profiles(size_t *count)

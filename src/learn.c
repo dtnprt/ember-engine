@@ -272,7 +272,7 @@ unsigned evolution_by_level(Game *g, const Mon *p)
     const Rom *r = g->world->rom;
     uint32_t t;
     int e;
-    if (symmap_lookup(g->world->sym, "gEvolutionTable", ui_de(g), &t) || !p->species || p->species > 411 || p->item == 195 || p->is_egg) return 0;
+    if (symmap_lookup(g->world->sym, "gEvolutionTable", &t) || !p->species || p->species > 411 || p->item == 195 || p->is_egg) return 0;
     for (e = 0; e < 5; e++) {
         uint32_t o = t + p->species * 40u + (uint32_t)e * 8;
         unsigned method = r->data[o] | r->data[o + 1] << 8, param = r->data[o + 2] | r->data[o + 3] << 8, target = r->data[o + 4] | r->data[o + 5] << 8;

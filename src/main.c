@@ -74,7 +74,7 @@ static uint32_t c555(uint16_t c)                            /* BGR555 -> frame b
     uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
     return 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
 }
-static uint32_t mm_sym(const char *n) { uint32_t o = 0; return symmap_lookup(game.world->sym, n, ui_de(&game) || rom.hack, &o) ? 0 : o; }
+static uint32_t mm_sym(const char *n) { uint32_t o = 0; return symmap_lookup(game.world->sym, n, &o) ? 0 : o; }
 static uint32_t rd32(uint32_t o) { return o + 4 <= rom.size ? (uint32_t)(rom.data[o] | rom.data[o + 1] << 8 | rom.data[o + 2] << 16 | (uint32_t)rom.data[o + 3] << 24) : 0; }
 
 /* one tile of the user's window frame (gUserFrames[0]: 9 tiles TL T TR L C R BL B BR) */
@@ -475,7 +475,7 @@ int main(int argc, char **argv)
         snprintf(msg, sizeof msg, "ROM: %s\n%s\n(supported: Pokemon FireRed / LeafGreen, German or English)", rom_path, err);
         fatal_screen(msg); return 1;
     }
-    sym = symmap_load(map_path);
+    sym = symmap_open(map_path, &rom);
     if (sym && rom.hack) printf("  %d tables moved by the hack\n", symmap_follow_refs(sym, hack_refs, rom.data, rom.size, 1));
     if (sym && mod_arg) {
         if (mod_load(mod_arg, &rom, sym, &err)) { fatal_screen(err); return 1; }

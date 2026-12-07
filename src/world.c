@@ -12,13 +12,12 @@ static uint16_t rd16(const Rom *r, uint32_t o) { return o + 2 <= r->size ? r->da
 
 int world_init(World *w, const Rom *rom, const SymMap *sym, const char **err)
 {
-    int tgt = rom->profile && rom->profile->lang == LANG_DE;
     memset(w, 0, sizeof *w);
     w->rom = rom; w->sym = sym;
-    if (symmap_lookup(sym, "gMapGroups", tgt, &w->map_groups) ||
-        symmap_lookup(sym, "gObjectEventGraphicsInfoPointers", tgt, &w->gfx_info_ptrs) ||
-        symmap_lookup(sym, "sObjectEventSpritePalettes", tgt, &w->sprite_pals) ||
-        symmap_lookup(sym, "gSongTable", tgt, &w->song_table)) {
+    if (symmap_lookup(sym, "gMapGroups", &w->map_groups) ||
+        symmap_lookup(sym, "gObjectEventGraphicsInfoPointers", &w->gfx_info_ptrs) ||
+        symmap_lookup(sym, "sObjectEventSpritePalettes", &w->sprite_pals) ||
+        symmap_lookup(sym, "gSongTable", &w->song_table)) {
         *err = "required symbols missing from map file";
         return -1;
     }

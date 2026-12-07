@@ -18,8 +18,7 @@
 static uint32_t symo(const World *w, const char *n)
 {
     uint32_t o;
-    int tg = w->rom->profile && w->rom->profile->lang == LANG_DE;
-    return symmap_lookup(w->sym, n, tg, &o) ? 0 : o;
+    return symmap_lookup(w->sym, n, &o) ? 0 : o;
 }
 uint32_t bt_sym(const Game *g, const char *n) { return symo(g->world, n); }
 static unsigned rom_u16(const Rom *r, uint32_t o) { return o + 1 < r->size ? (unsigned)(r->data[o] | r->data[o + 1] << 8) : 0; }
