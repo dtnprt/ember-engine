@@ -3314,7 +3314,10 @@ void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t 
     }
     {
         int nn = 0;
-        if (r->data[o + 4] == 0xFD && r->data[o + 5] == 0x06) {
+        /* rivals and the champion always carry the player's chosen rival name (battle_message.c: by trainer
+           class; the German ROM stores "BJÖRN" there, not the {RIVAL} placeholder) */
+        if ((r->data[o + 4] == 0xFD && r->data[o + 5] == 0x06) ||
+            b->trainer_class == 81 || b->trainer_class == 89 || b->trainer_class == 90) {
             for (k = 0; g->save.rival_name[k] != 0xFF && c < 23 && k < 8; k++) { b->trainer_name[c++] = g->save.rival_name[k]; b->tname[nn++] = g->save.rival_name[k]; }
         } else
             for (k = 0; k < 11 && r->data[o + 4 + k] != 0xFF && c < 23; k++) { b->trainer_name[c++] = r->data[o + 4 + k]; b->tname[nn++] = r->data[o + 4 + k]; }
