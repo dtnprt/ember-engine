@@ -46,6 +46,9 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players
   (same device / split view, or LAN between devices)
+- [ ] Reference / idea: FireRed multiplayer co-op mod (r/PokemonROMhacks):
+  https://www.reddit.com/r/PokemonROMhacks/comments/1sxwjxr/pokemon_firered_multiplayer_coop_mod/
+  (look at how it does co-op: shared world, both players visible, syncing; take ideas only, no code/assets)
 - [ ] **Remote multiplayer**: the same features over the internet (server or P2P, lobby/pairing)
 - [ ] **Save games via Campsite** (../campsite, see SPEC.md + docs/IMPLEMENTING.md + clib/): sync .esav files
   as a Campsite-aware engine under `engines/<engine_id>/<game_id>/saves/`, device pairing via code/QR,

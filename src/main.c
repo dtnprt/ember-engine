@@ -699,8 +699,8 @@ int main(int argc, char **argv)
             if (acc > 0.25) acc = 0.25;
             while (acc >= FRAME_SECONDS) {
                 acc -= FRAME_SECONDS;
-                if (intro_on || tscreen_on) {
-                    boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b); prev = b;
+                if (boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b)) {    /* intro, title screen, Oak (same as headless) */
+                    prev = b;
                     if (audio_dev) SDL_LockAudioDevice(audio_dev);
                     audio_frame(&game);
                     if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
