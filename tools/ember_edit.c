@@ -37,7 +37,7 @@ static const uint32_t C_BG = RGB(30, 32, 38), C_PANEL = RGB(42, 45, 54), C_LINE 
     C_TEXT = RGB(220, 222, 228), C_DIM = RGB(140, 144, 156), C_HOT = RGB(80, 150, 255), C_WARN = RGB(255, 190, 80),
     C_BTN = RGB(58, 62, 74), C_BTN_HOT = RGB(72, 78, 94);
 
-enum { MODE_TILES, MODE_PERM, MODE_EVENTS };
+enum { MODE_TILES, MODE_PERM, MODE_EVENTS, MODE_SCRIPT, MODE_FILES };
 enum { K_OBJ, K_WARP, K_SIGN, K_TRIG, NKIND };
 #define K_CONN NKIND                           /* connections: in the header's list, not on the map */
 static const char *const kind_list[NKIND + 1] = { "objects", "warps", "signs", "triggers", "connections" };
@@ -88,6 +88,60 @@ static void say(uint32_t col, const char *fmt, ...)
     va_start(ap, fmt); vsnprintf(status, sizeof status, fmt, ap); va_end(ap);
     status_col = col;
 }
+
+/* ---- text files: scripts and data ------------------------------------------------------------------ */
+typedef struct {
+    char rel[200];
+    char **ln; int n, cap;
+    int cx, cy, top, left;                     /* cursor (byte in line, line), first shown line and column */
+    int dirty;
+    char *undo[64]; int nundo; Uint32 last_edit; int last_kind;
+} Doc;
+static Doc docs[64]; static int ndocs, curdoc = -1;
+static char find_text[128];
+static char self_path[1200];
+static int files_scroll;
+static int docs_check_syntax(void);
+
+static void doc_free_lines(Doc *d)
+{
+    int i;
+    for (i = 0; i < d->n; i++) free(d->ln[i]);
+    d->n = 0;
+}
+
+static void doc_set_text(Doc *d, const char *t, size_t len)
+{
+    size_t i, start = 0;
+    doc_free_lines(d);
+    for (i = 0; i <= len; i++)
+        if (i == len || t[i] == '\n') {
+            size_t l = i - start;
+            if (d->n == d->cap) { d->cap = d->cap ? d->cap * 2 : 256; d->ln = realloc(d->ln, (size_t)d->cap * sizeof *d->ln); }
+            if (l && t[start + l - 1] == '\r') l--;
+            d->ln[d->n] = malloc(l + 1); memcpy(d->ln[d->n], t + start, l); d->ln[d->n][l] = 0;
+            d->n++;
+            start = i + 1;
+        }
+}
+
+static char *doc_text(const Doc *d, size_t *len)
+{
+    size_t n = 0, k;
+    int i;
+    char *o;
+    for (i = 0; i < d->n; i++) n += strlen(d->ln[i]) + 1;
+    if (!(o = malloc(n + 1))) return NULL;
+    for (i = 0, k = 0; i < d->n; i++) {
+        size_t l = strlen(d->ln[i]);
+        memcpy(o + k, d->ln[i], l); k += l;
+        if (i < d->n - 1) o[k++] = '\n';
+    }
+    o[k] = 0;
+    if (len) *len = k;
+    return o;
+}
+
 
 /* ---- Lua: map files and their serialiser ------------------------------------------------------- */
 static const char *serializer =
@@ -449,6 +503,7 @@ static void center_on(int bx, int by)
 }
 
 static int matches(const char *id);
+static void open_map_script(void);
 
 static void open_map(int i)
 {
@@ -467,6 +522,7 @@ static void open_map(int i)
         if (row < list_scroll || row >= list_scroll + rows) list_scroll = row > rows / 2 ? row - rows / 2 : 0;
     }
     say(C_DIM, "%s", maps[i].id);
+    if (mode == MODE_SCRIPT) open_map_script();
 }
 
 static int find_map(const char *id)
@@ -568,12 +624,21 @@ static int save_all(void)
             paths[n] = malloc(200); snprintf(paths[n], 200, "maps/%.96s.lua", maps[i].id);
             names[n] = paths[n]; data[n] = (uint8_t *)t; n++;
         }
+    if (docs_check_syntax()) { for (i = 0; i < n; i++) { free(paths[i]); free((void *)data[i]); } return -1; }
+    for (i = 0; i < ndocs && n < 1200; i++)
+        if (docs[i].dirty) {
+            paths[n] = malloc(220); snprintf(paths[n], 220, "%.200s", docs[i].rel);
+            names[n] = paths[n];
+            if (!(data[n] = (uint8_t *)doc_text(&docs[i], &lens[n]))) { free(paths[n]); continue; }
+            n++;
+        }
     if (!n) { say(C_DIM, "nothing to save"); return 0; }
     rc = pack_write(W.pack, n, names, data, lens, &err);
     for (i = 0; i < n; i++) { free(paths[i]); free((void *)data[i]); }
     if (rc) { say(C_WARN, "save failed: %s", err); return -1; }
     for (i = 0; i < nlayouts; i++) layouts[i].dirty = layouts[i].lua_dirty = 0;
     for (i = 0; i < nmaps; i++) maps[i].dirty = 0;
+    for (i = 0; i < ndocs; i++) docs[i].dirty = 0;
     say(RGB(120, 230, 120), "saved %d file%s", n, n == 1 ? "" : "s");
     return 0;
 }
@@ -583,6 +648,7 @@ static int any_dirty(void)
     int i;
     for (i = 0; i < nlayouts; i++) if (layouts[i].dirty || layouts[i].lua_dirty) return 1;
     for (i = 0; i < nmaps; i++) if (maps[i].dirty) return 1;
+    for (i = 0; i < ndocs; i++) if (docs[i].dirty) return 1;
     return 0;
 }
 
@@ -911,6 +977,15 @@ static void text_clip(int x, int y, int maxw, uint32_t col, const char *t)
     dbg_text(&scr, x, y, S, col, buf);
 }
 
+static void text_clip_tail(int x, int y, int maxw, uint32_t col, const char *t)      /* "..the end" */
+{
+    char buf[256];
+    int n = maxw / (DBG_CW * S), l = (int)strlen(t);
+    if (l <= n || n < 3) { text_clip(x, y, maxw, col, t); return; }
+    snprintf(buf, sizeof buf, "..%.250s", t + l - (n - 2));
+    dbg_text(&scr, x, y, S, col, buf);
+}
+
 /* ---- panels ---------------------------------------------------------------------------------------- */
 static int matches(const char *id)
 {
@@ -1165,6 +1240,9 @@ static int prop_row(int y, const char *key, const char *label, const char *val, 
     return y + ROW;
 }
 
+static int open_label(const char *label);
+static void new_event_script(void);
+
 static void draw_events_panel(void)
 {
     const char *const *order = sel_kind < 0 ? order_head : kind_order[sel_kind];
@@ -1182,6 +1260,15 @@ static void draw_events_panel(void)
         y += 26;
         if (sel_kind == K_WARP && button(x0, y, RIGHT_W - 20, 22, "go to target (Enter)", 0)) { follow_warp(); return; }
         if (sel_kind == K_WARP) y += 26;
+        if (sel_kind == K_OBJ || sel_kind == K_SIGN || sel_kind == K_TRIG) {
+            char sc[160];
+            int l = push_props();
+            t_str(l, "script", sc, sizeof sc);
+            lua_pop(L, 1);
+            if (sc[0] && button(x0, y, RIGHT_W - 20, 22, "edit script", 0)) { open_label(sc); return; }
+            if (!sc[0] && button(x0, y, RIGHT_W - 20, 22, "new script", 0)) { new_event_script(); return; }
+            y += 26;
+        }
         if (sel_kind == K_CONN) {
             if (button(x0, y, 128, 22, "open map", 0)) { follow_connection(); return; }
             if (button(x0 + 136, y, RIGHT_W - 156, 22, "way back", 0)) mirror_connection();
@@ -1238,6 +1325,428 @@ static void draw_events_panel(void)
         dbg_text(&scr, x0, y + 10, 1, C_DIM, "Esc drops. Drag events on the map; Del");
         dbg_text(&scr, x0, y + 20, 1, C_DIM, "removes one. New events go to the cursor.");
     }
+}
+
+static Doc *doc_open(const char *rel)
+{
+    int i;
+    uint8_t *src;
+    size_t len;
+    for (i = 0; i < ndocs; i++) if (!strcmp(docs[i].rel, rel)) { curdoc = i; return &docs[i]; }
+    if (ndocs == 64 || !(src = pack_read(W.pack, rel, &len))) { say(C_WARN, "cannot open %s", rel); return NULL; }
+    memset(&docs[ndocs], 0, sizeof docs[ndocs]);
+    snprintf(docs[ndocs].rel, sizeof docs[ndocs].rel, "%s", rel);
+    doc_set_text(&docs[ndocs], (const char *)src, len);
+    free(src);
+    curdoc = ndocs;
+    return &docs[ndocs++];
+}
+
+/* undo: the whole text before an edit; typing of one kind within a second is one step */
+static void doc_mark(Doc *d, int kind)
+{
+    Uint32 now = SDL_GetTicks();
+    if (kind != d->last_kind || now - d->last_edit > 1000 || kind == 0) {
+        if (d->nundo == 64) { free(d->undo[0]); memmove(d->undo, d->undo + 1, 63 * sizeof *d->undo); d->nundo--; }
+        d->undo[d->nundo++] = doc_text(d, NULL);
+    }
+    d->last_kind = kind; d->last_edit = now;
+    d->dirty = 1;
+}
+
+static void doc_undo(Doc *d)
+{
+    char *t;
+    if (!d->nundo) { say(C_DIM, "nothing to undo"); return; }
+    t = d->undo[--d->nundo];
+    doc_set_text(d, t, strlen(t));
+    free(t);
+    if (d->cy >= d->n) d->cy = d->n - 1;
+    if (d->cx > (int)strlen(d->ln[d->cy])) d->cx = (int)strlen(d->ln[d->cy]);
+    d->dirty = 1; d->last_kind = -1;
+}
+
+static void doc_insert(Doc *d, const char *t)                  /* t may hold newlines */
+{
+    for (; *t; ) {
+        const char *nl = strchr(t, '\n');
+        size_t n = nl ? (size_t)(nl - t) : strlen(t), l = strlen(d->ln[d->cy]);
+        char *s = malloc(l + n + 1);
+        memcpy(s, d->ln[d->cy], (size_t)d->cx); memcpy(s + d->cx, t, n); memcpy(s + d->cx + n, d->ln[d->cy] + d->cx, l - (size_t)d->cx + 1);
+        free(d->ln[d->cy]); d->ln[d->cy] = s; d->cx += (int)n;
+        t += n;
+        if (*t == '\n') {                                      /* split the line */
+            size_t rl = strlen(d->ln[d->cy] + d->cx);
+            char *rest = malloc(rl + 1);
+            memcpy(rest, d->ln[d->cy] + d->cx, rl + 1);
+            d->ln[d->cy][d->cx] = 0;
+            if (d->n == d->cap) { d->cap = d->cap ? d->cap * 2 : 256; d->ln = realloc(d->ln, (size_t)d->cap * sizeof *d->ln); }
+            memmove(&d->ln[d->cy + 2], &d->ln[d->cy + 1], (size_t)(d->n - d->cy - 1) * sizeof *d->ln);
+            d->ln[d->cy + 1] = rest; d->n++;
+            d->cy++; d->cx = 0;
+            t++;
+        }
+    }
+}
+
+static int utf8_prev(const char *s, int i) { if (i > 0) i--; while (i > 0 && (s[i] & 0xC0) == 0x80) i--; return i; }
+static int utf8_next(const char *s, int i) { if (s[i]) i++; while (s[i] && (s[i] & 0xC0) == 0x80) i++; return i; }
+static int col_of(const char *s, int byte) { int c = 0, i = 0; while (i < byte && s[i]) { i = utf8_next(s, i); c++; } return c; }
+static int byte_of(const char *s, int col) { int i = 0; while (col-- > 0 && s[i]) i = utf8_next(s, i); return i; }
+
+static void doc_backspace(Doc *d)
+{
+    if (d->cx > 0) {
+        int p = utf8_prev(d->ln[d->cy], d->cx);
+        memmove(d->ln[d->cy] + p, d->ln[d->cy] + d->cx, strlen(d->ln[d->cy] + d->cx) + 1);
+        d->cx = p;
+    } else if (d->cy > 0) {                                     /* join with the line above */
+        size_t a = strlen(d->ln[d->cy - 1]), b = strlen(d->ln[d->cy]);
+        char *s = realloc(d->ln[d->cy - 1], a + b + 1);
+        memcpy(s + a, d->ln[d->cy], b + 1);
+        d->ln[d->cy - 1] = s;
+        free(d->ln[d->cy]);
+        memmove(&d->ln[d->cy], &d->ln[d->cy + 1], (size_t)(d->n - d->cy - 1) * sizeof *d->ln);
+        d->n--; d->cy--; d->cx = (int)a;
+    }
+}
+
+static void doc_delete(Doc *d)
+{
+    if (d->ln[d->cy][d->cx]) { d->cx = utf8_next(d->ln[d->cy], d->cx); doc_backspace(d); }
+    else if (d->cy < d->n - 1) { d->cy++; d->cx = 0; doc_backspace(d); }
+}
+
+static void doc_show_cursor(Doc *d)
+{
+    int rows = vh() / 18 - 1, cols = (vw() - 60) / 12 - 1, c = col_of(d->ln[d->cy], d->cx);
+    if (d->cy < d->top) d->top = d->cy;
+    if (d->cy >= d->top + rows) d->top = d->cy - rows + 1;
+    if (c < d->left) d->left = c;
+    if (c >= d->left + cols) d->left = c - cols + 1;
+}
+
+static int doc_goto_label(Doc *d, const char *label)
+{
+    char pat[160];
+    int i;
+    snprintf(pat, sizeof pat, "label \"%s\"", label);
+    for (i = 0; i < d->n; i++)
+        if (!strncmp(d->ln[i], pat, strlen(pat))) { d->cy = i; d->cx = 0; d->top = i > 3 ? i - 3 : 0; return 0; }
+    return -1;
+}
+
+static int doc_find(Doc *d, const char *what, int from_next)
+{
+    int i, k;
+    if (!what[0]) return -1;
+    for (k = 0; k <= d->n; k++) {
+        int line = (d->cy + k) % d->n;
+        const char *s = d->ln[line] + (k == 0 ? (from_next ? utf8_next(d->ln[line], d->cx) : d->cx) : 0), *hit;
+        if (k == 0 && s > d->ln[line] + strlen(d->ln[line])) continue;
+        if ((hit = strstr(s, what))) { d->cy = line; d->cx = (int)(hit - d->ln[line]); doc_show_cursor(d); return 0; }
+    }
+    (void)i;
+    return -1;
+}
+
+static int text_mode(void) { return mode >= MODE_SCRIPT; }
+static Doc *cur_doc(void) { return text_mode() && curdoc >= 0 ? &docs[curdoc] : NULL; }
+
+/* the script file of the current map */
+static void open_map_script(void)
+{
+    char rel[200];
+    snprintf(rel, sizeof rel, "scripts/maps/%.96s.lua", maps[cur].id);
+    if (!doc_open(rel)) curdoc = -1;
+}
+
+/* opens the file that defines label (this map's first, then all script files) at the label */
+static int open_label(const char *label)
+{
+    char rel[200];
+    uint8_t *idx;
+    size_t len;
+    int t, n, i;
+    Doc *d;
+    snprintf(rel, sizeof rel, "scripts/maps/%.96s.lua", maps[cur].id);
+    if ((d = doc_open(rel)) && !doc_goto_label(d, label)) { mode = MODE_SCRIPT; return 0; }
+    if (!(idx = pack_read(W.pack, "scripts/index.lua", &len))) return -1;
+    if (lua_table_from((const char *)idx, len, "index")) { free(idx); return -1; }
+    free(idx);
+    t = lua_gettop(L); n = (int)lua_rawlen(L, t);
+    for (i = 1; i <= n; i++) {
+        char pat[160];
+        uint8_t *src;
+        lua_rawgeti(L, t, i);
+        snprintf(rel, sizeof rel, "scripts/%s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
+        lua_pop(L, 1);
+        snprintf(pat, sizeof pat, "label \"%.150s\"", label);
+        if (!(src = pack_read(W.pack, rel, &len))) continue;
+        src = realloc(src, len + 1); src[len] = 0;
+        if (strstr((const char *)src, pat)) {
+            free(src); lua_pop(L, 1);
+            if ((d = doc_open(rel)) && !doc_goto_label(d, label)) { mode = MODE_SCRIPT; return 0; }
+            return -1;
+        }
+        free(src);
+    }
+    lua_pop(L, 1);
+    say(C_WARN, "label %s is not in the script files", label);
+    return -1;
+}
+
+/* "Name" for MAP_SOME_NAME: SomeName */
+static void camel(const char *id, char *out, size_t n)
+{
+    size_t k = 0;
+    int up = 1;
+    for (id += strncmp(id, "MAP_", 4) ? 0 : 4; *id && k + 1 < n; id++) {
+        if (*id == '_') { up = 1; continue; }
+        out[k++] = up ? (char)toupper((unsigned char)*id) : (char)tolower((unsigned char)*id);
+        up = isdigit((unsigned char)*id) != 0;
+    }
+    out[k] = 0;
+}
+
+/* a new script for the selected event: a label in the map's script file, set as the event's script */
+static void new_event_script(void)
+{
+    char name[160], base[96], block[512];
+    Doc *d;
+    int k, l;
+    if (sel_kind < 0 || sel_kind == K_WARP || sel_kind == K_CONN) return;
+    open_map_script();
+    if (curdoc < 0) return;
+    d = &docs[curdoc];
+    camel(maps[cur].id, base, sizeof base);
+    for (k = 1; ; k++) {
+        snprintf(name, sizeof name, "%s_EventScript_New%d", base, k);
+        if (doc_goto_label(d, name)) break;
+    }
+    if (sel_kind == K_OBJ) snprintf(block, sizeof block, "\nlabel \"%s\"\nmsgbox(\"Hallo!\", MSGBOX_NPC)\nend_()\n", name);
+    else if (sel_kind == K_SIGN) snprintf(block, sizeof block, "\nlabel \"%s\"\nmsgbox(\"Ein Schild.\", MSGBOX_SIGN)\nend_()\n", name);
+    else snprintf(block, sizeof block, "\nlabel \"%s\"\nlockall()\nmsgbox(\"...\", MSGBOX_DEFAULT)\nreleaseall()\nend_()\n", name);
+    doc_mark(d, 0);
+    d->cy = d->n - 1; d->cx = (int)strlen(d->ln[d->cy]);
+    if (d->cx) doc_insert(d, "\n");
+    doc_insert(d, block + 1);
+    doc_goto_label(d, name);
+    push_undo(0);
+    l = push_props();
+    lua_pushstring(L, name); lua_setfield(L, l, "script");
+    lua_pop(L, 1);
+    maps[cur].dirty = 1;
+    mode = MODE_SCRIPT;
+    say(C_DIM, "new script %s: edit it, Ctrl+S saves", name);
+}
+
+/* Lua syntax of the changed files; on an error: no saving, the cursor goes there */
+static int docs_check_syntax(void)
+{
+    int i;
+    for (i = 0; i < ndocs; i++)
+        if (docs[i].dirty) {
+            size_t len;
+            char *t = doc_text(&docs[i], &len);
+            int bad = luaL_loadbufferx(L, t, len, docs[i].rel, "t") != LUA_OK;
+            free(t);
+            if (bad) {
+                const char *m = lua_tostring(L, -1), *c = m ? strchr(m, ':') : NULL;
+                int line = c ? atoi(c + 1) : 0;
+                say(C_WARN, "%s", m ? m : "syntax error");
+                lua_pop(L, 1);
+                curdoc = i; mode = strncmp(docs[i].rel, "scripts/maps/", 13) ? MODE_FILES : MODE_SCRIPT;
+                if (line > 0 && line <= docs[i].n) { docs[i].cy = line - 1; docs[i].cx = 0; doc_show_cursor(&docs[i]); }
+                return -1;
+            }
+            lua_pop(L, 1);
+        }
+    return 0;
+}
+
+/* the pack put together like the game does it (another process): the first script error, if any */
+static void check_pack(void)
+{
+    char cmd[2600], line[512], first[300] = "";
+    FILE *f;
+    int errors = 0;
+    if (save_all()) return;
+#ifdef _WIN32
+    snprintf(cmd, sizeof cmd, "\"\"%s\" \"%s\" --check 2>&1\"", self_path, pack_path);
+    f = _popen(cmd, "r");
+#else
+    snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --check 2>&1", self_path, pack_path);
+    f = popen(cmd, "r");
+#endif
+    if (!f) { say(C_WARN, "cannot run the check"); return; }
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "pack:", 5) && !strstr(line, "problems in the scripts") && !strstr(line, "(see the log)")) {
+            const char *t = line + 6;
+            if (!strncmp(t, "[string \"", 9)) {                /* [string "scripts/x.lua"]:12: ... -> scripts/x.lua:12: ... */
+                const char *q = strchr(t + 9, '"');
+                if (q && q[1] == ']') { if (!errors++) snprintf(first, sizeof first, "%.*s%.200s", (int)(q - t - 9), t + 9, q + 2); continue; }
+            }
+            if (!errors++) snprintf(first, sizeof first, "%.290s", t);
+        }
+#ifdef _WIN32
+    _pclose(f);
+#else
+    pclose(f);
+#endif
+    if (!errors) { say(RGB(120, 230, 120), "check: the scripts assemble"); return; }
+    { char *nl = strchr(first, '\n'); if (nl) *nl = 0; }
+    say(C_WARN, "%d error%s: %s", errors, errors == 1 ? "" : "s", first);
+    {                                                          /* "scripts/maps/X.lua:12: ..." -> there */
+        char rel[200];
+        int ln = 0;
+        if (sscanf(first, "%199[^:]:%d", rel, &ln) == 2 && strstr(rel, ".lua")) {
+            Doc *d = doc_open(rel);
+            if (d && ln > 0 && ln <= d->n) { d->cy = ln - 1; d->cx = 0; doc_show_cursor(d); mode = strncmp(rel, "scripts/maps/", 13) ? MODE_FILES : MODE_SCRIPT; }
+        }
+    }
+}
+
+static void draw_doc_view(void)
+{
+    Doc *d = cur_doc();
+    int x0 = LEFT_W, y0 = TOP_H, rows, r;
+    dbg_fill(&scr, x0, y0, vw(), vh(), RGB(24, 26, 32));
+    if (!d) { dbg_text(&scr, x0 + 20, y0 + 20, S, C_DIM, mode == MODE_SCRIPT ? "this map has no script file" : "choose a file on the right"); return; }
+    rows = vh() / 18;
+    dbg_fill(&scr, x0, y0, 56, vh(), RGB(32, 34, 42));
+    for (r = 0; r < rows && d->top + r < d->n; r++) {
+        int ln = d->top + r, y = y0 + 4 + r * 18, x = x0 + 60, col = 0, in_str = 0;
+        const char *s = d->ln[ln], *p = s;
+        uint32_t str_col = RGB(240, 190, 120), base = !strncmp(s, "--", 2) ? C_DIM : !strncmp(s, "label ", 6) ? RGB(120, 200, 255) : C_TEXT;
+        dbg_textf(&scr, x0 + 4, y, S, ln == d->cy ? C_TEXT : RGB(90, 94, 108), "%4d", ln + 1);
+        if (ln == d->cy) dbg_fill(&scr, x0 + 56, y - 3, vw() - 56, 18, RGB(32, 36, 48));
+        while (*p) {
+            const char *q = p;
+            char ch[8];
+            unsigned cp = dbg_utf8(&p);
+            size_t n = (size_t)(p - q);
+            int quote = cp == '"' && (q == s || q[-1] != '\\');
+            if (col >= d->left && x + 12 <= x0 + vw()) {
+                memcpy(ch, q, n); ch[n] = 0;
+                dbg_text(&scr, x, y, S, (in_str || quote) && base != C_DIM ? str_col : base, ch);
+                x += 12;
+            }
+            if (quote) in_str = !in_str;
+            col++;
+        }
+        if (ln == d->cy) {                                     /* the cursor */
+            int cc = col_of(s, d->cx) - d->left;
+            if (cc >= 0) dbg_fill(&scr, x0 + 60 + cc * 12 - 1, y - 2, 2, 16, RGB(255, 255, 255));
+        }
+    }
+}
+
+static void text_clip_tail(int x, int y, int maxw, uint32_t col, const char *t);
+
+static void draw_text_panel(void)
+{
+    Doc *d = cur_doc();
+    int x0 = fbw - RIGHT_W + 10, y = TOP_H + 8, i;
+    if (button(x0, y, 86, 22, "Check", 0)) check_pack();
+    if (button(x0 + 92, y, 86, 22, "Find", 0)) { modal = MODAL_FIND; snprintf(modal_title, sizeof modal_title, "find (F3: again)"); snprintf(modal_buf, sizeof modal_buf, "%s", find_text); SDL_StartTextInput(); }
+    if (d && button(x0 + 184, y, 86, 22, "Undo", 0)) doc_undo(d);
+    y += 30;
+    if (d) { text_clip_tail(x0, y, RIGHT_W - 20, d->dirty ? C_WARN : C_DIM, d->rel); y += 22; }
+    if (mode == MODE_SCRIPT) {                                 /* the labels of the file */
+        dbg_text(&scr, x0, y, 1, C_DIM, "labels (click to go there)"); y += 14;
+        for (i = 0; d && i < d->n && y + ROW <= fbh - BOT_H; i++)
+            if (!strncmp(d->ln[i], "label \"", 7)) {
+                char name[160];
+                const char *e = strchr(d->ln[i] + 7, '"');
+                snprintf(name, sizeof name, "%.*s", e ? (int)(e - d->ln[i] - 7) : 0, d->ln[i] + 7);
+                if (i == d->cy) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, ROW, C_HOT);
+                else if (inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, ROW, C_BTN_HOT);
+                text_clip_tail(x0, y + 5, RIGHT_W - 20, C_TEXT, name);
+                if (clicked && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) { clicked = 0; d->cy = i; d->cx = 0; d->top = i > 3 ? i - 3 : 0; }
+                y += 16;
+            }
+    } else {                                                   /* the data and text files of the pack */
+        int n = pack_file_count(W.pack), row = 0;
+        dbg_text(&scr, x0, y, 1, C_DIM, "files (wheel scrolls)"); y += 14;
+        if (inside(fbw - RIGHT_W, y, RIGHT_W, fbh - BOT_H - y) && rclicked) rclicked = 0;
+        for (i = 0; i < n; i++) {
+            const char *f = pack_file_name(W.pack, i);
+            size_t l = f ? strlen(f) : 0;
+            if (!f || l < 5 || strcmp(f + l - 4, ".lua") || !(!strncmp(f, "data/", 5) || !strncmp(f, "text/", 5) ||
+                (!strncmp(f, "scripts/", 8) && strncmp(f, "scripts/maps/", 13)) || !strcmp(f, "manifest.lua"))) continue;
+            if (row++ < files_scroll) continue;
+            if (y + 16 > fbh - BOT_H) break;
+            if (curdoc >= 0 && !strcmp(docs[curdoc].rel, f)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, 16, C_HOT);
+            else if (inside(fbw - RIGHT_W, y, RIGHT_W, 16)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, 16, C_BTN_HOT);
+            text_clip(x0, y + 4, RIGHT_W - 20, C_TEXT, f);
+            if (clicked && inside(fbw - RIGHT_W, y, RIGHT_W, 16)) { clicked = 0; doc_open(f); }
+            y += 16;
+        }
+    }
+}
+
+/* keys in a text file; 1 when used */
+static int doc_key(SDL_Keysym k)
+{
+    Doc *d = cur_doc();
+    int ctrl = (k.mod & KMOD_CTRL) != 0, rows = vh() / 18 - 1;
+    if (!d) return 0;
+    switch (k.sym) {
+    case SDLK_LEFT: if (d->cx > 0) d->cx = utf8_prev(d->ln[d->cy], d->cx); else if (d->cy > 0) { d->cy--; d->cx = (int)strlen(d->ln[d->cy]); } break;
+    case SDLK_RIGHT: if (d->ln[d->cy][d->cx]) d->cx = utf8_next(d->ln[d->cy], d->cx); else if (d->cy < d->n - 1) { d->cy++; d->cx = 0; } break;
+    case SDLK_UP: case SDLK_DOWN: case SDLK_PAGEUP: case SDLK_PAGEDOWN: {
+        int c = col_of(d->ln[d->cy], d->cx);
+        d->cy += k.sym == SDLK_UP ? -1 : k.sym == SDLK_DOWN ? 1 : k.sym == SDLK_PAGEUP ? -rows : rows;
+        if (d->cy < 0) d->cy = 0;
+        if (d->cy >= d->n) d->cy = d->n - 1;
+        d->cx = byte_of(d->ln[d->cy], c);
+        break;
+    }
+    case SDLK_HOME: if (ctrl) d->cy = 0; d->cx = 0; break;
+    case SDLK_END: if (ctrl) d->cy = d->n - 1; d->cx = (int)strlen(d->ln[d->cy]); break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: {
+        char ind[64];
+        int i = 0;
+        while (d->ln[d->cy][i] == ' ' && i < 60) { ind[i] = ' '; i++; }
+        ind[i] = 0;
+        doc_mark(d, 2); doc_insert(d, "\n"); doc_insert(d, ind);
+        break;
+    }
+    case SDLK_BACKSPACE: doc_mark(d, 3); doc_backspace(d); break;
+    case SDLK_DELETE: doc_mark(d, 3); doc_delete(d); break;
+    case SDLK_TAB: doc_mark(d, 1); doc_insert(d, "  "); break;
+    case SDLK_F3: doc_find(d, find_text, 1); break;
+    default:
+        if (ctrl && k.sym == SDLK_z) doc_undo(d);
+        else if (ctrl && k.sym == SDLK_f) { modal = MODAL_FIND; snprintf(modal_title, sizeof modal_title, "find (F3: again)"); snprintf(modal_buf, sizeof modal_buf, "%s", find_text); SDL_StartTextInput(); }
+        else if (ctrl && k.sym == SDLK_v) { char *c = SDL_GetClipboardText(); if (c && *c) { doc_mark(d, 0); doc_insert(d, c); } SDL_free(c); }
+        else if (ctrl && (k.sym == SDLK_c || k.sym == SDLK_x)) {        /* no selection: the line */
+            char *c = malloc(strlen(d->ln[d->cy]) + 2);
+            sprintf(c, "%s\n", d->ln[d->cy]);
+            SDL_SetClipboardText(c); free(c);
+            if (k.sym == SDLK_x && d->n > 1) {
+                doc_mark(d, 0);
+                free(d->ln[d->cy]);
+                memmove(&d->ln[d->cy], &d->ln[d->cy + 1], (size_t)(d->n - d->cy - 1) * sizeof *d->ln);
+                d->n--; if (d->cy >= d->n) d->cy = d->n - 1; d->cx = 0;
+            }
+        } else return 0;
+    }
+    doc_show_cursor(d);
+    return 1;
+}
+
+static void doc_click(void)
+{
+    Doc *d = cur_doc();
+    int r, c;
+    if (!d) return;
+    r = d->top + (my - TOP_H - 4 + 3) / 18; c = d->left + (mx - LEFT_W - 60 + 6) / 12;
+    if (r < 0) r = 0;
+    if (r >= d->n) r = d->n - 1;
+    if (c < 0) c = 0;
+    d->cy = r; d->cx = byte_of(d->ln[r], c);
 }
 
 /* ---- the map view ---------------------------------------------------------------------------------- */
@@ -1355,20 +1864,27 @@ static void draw_overlays(void)
     }
 }
 
+static void set_mode(int m)
+{
+    mode = m; editing = 0;
+    if (m == MODE_SCRIPT && cur >= 0) open_map_script();
+    if (m == MODE_FILES && curdoc >= 0 && !strncmp(docs[curdoc].rel, "scripts/maps/", 13)) curdoc = -1;
+}
+
 static void draw_top(void)
 {
-    static const char *const names[3] = { "1 Tiles", "2 Collision", "3 Events" };
+    static const char *const names[5] = { "1 Tiles", "2 Coll", "3 Events", "4 Script", "5 Files" };
     int i, x = 8;
     char t[400];
     dbg_fill(&scr, 0, 0, fbw, TOP_H, C_PANEL);
     dbg_fill(&scr, 0, TOP_H - 1, fbw, 1, C_LINE);
-    for (i = 0; i < 3; i++) { if (button(x, 6, 128, 22, names[i], mode == i)) { mode = i; editing = 0; } x += 134; }
+    for (i = 0; i < 5; i++) { if (button(x, 6, 104, 22, names[i], mode == i)) set_mode(i); x += 108; }
     x += 10;
     if (button(x, 6, 70, 22, "Save", 0)) save_all();
     x += 76;
     if (button(x, 6, 70, 22, "Play", 0)) play_here();
     x += 76;
-    if (button(x, 6, 70, 22, "Undo", 0)) undo_step(undo, &nundo, redo, &nredo);
+    if (button(x, 6, 70, 22, "Undo", 0)) { if (cur_doc()) doc_undo(cur_doc()); else undo_step(undo, &nundo, redo, &nredo); }
     x += 76;
     if (button(x, 6, 70, 22, "Redo", 0)) undo_step(redo, &nredo, undo, &nundo);
     x += 76;
@@ -1399,9 +1915,11 @@ static void draw(void)
 {
     scr.px = fb; scr.w = fbw; scr.h = fbh; scr.stride = fbw;
     dbg_fill(&scr, 0, 0, fbw, fbh, C_BG);
-    if (cur >= 0) { blit_map(); draw_overlays(); }
+    if (text_mode()) draw_doc_view();
+    else if (cur >= 0) { blit_map(); draw_overlays(); }
     dbg_fill(&scr, fbw - RIGHT_W, TOP_H, RIGHT_W, fbh - TOP_H - BOT_H, C_PANEL);
-    if (cur >= 0) {
+    if (text_mode()) draw_text_panel();
+    else if (cur >= 0) {
         if (mode == MODE_TILES) draw_tiles_panel();
         else if (mode == MODE_PERM) draw_perm_panel();
         else draw_events_panel();
@@ -1427,6 +1945,10 @@ static void modal_done(void)
     modal = 0;
     SDL_StopTextInput();
     if (m == MODAL_NEWMAP) create_map(modal_buf);
+    if (m == MODAL_FIND && cur_doc()) {
+        snprintf(find_text, sizeof find_text, "%s", modal_buf);
+        if (doc_find(cur_doc(), find_text, 0)) say(C_WARN, "not found: %s", find_text);
+    }
 }
 
 /* ---- input -------------------------------------------------------------------------------------- */
@@ -1483,15 +2005,16 @@ static void key_down(SDL_Keysym k)
         list_scroll = 0;
         return;
     }
-    if (ctrl && k.sym == SDLK_s) save_all();
-    else if (ctrl && k.sym == SDLK_z) undo_step(undo, &nundo, redo, &nredo);
+    if (ctrl && k.sym >= SDLK_1 && k.sym <= SDLK_5) { set_mode((int)(k.sym - SDLK_1)); return; }
+    if (ctrl && k.sym == SDLK_s) { save_all(); return; }
+    if (k.sym == SDLK_F5) { play_here(); return; }
+    if (k.sym == SDLK_F6) { check_pack(); return; }
+    if (text_mode()) { doc_key(k); return; }                  /* typing goes to the file (SDL_TEXTINPUT) */
+    if (ctrl && k.sym == SDLK_z) undo_step(undo, &nundo, redo, &nredo);
     else if (ctrl && (k.sym == SDLK_y || k.sym == SDLK_r)) undo_step(redo, &nredo, undo, &nundo);
     else if (ctrl && k.sym == SDLK_f) { filter_focus = 1; SDL_StartTextInput(); }
-    else if (k.sym == SDLK_1) mode = MODE_TILES;
-    else if (k.sym == SDLK_2) mode = MODE_PERM;
-    else if (k.sym == SDLK_3) mode = MODE_EVENTS;
+    else if (k.sym >= SDLK_1 && k.sym <= SDLK_5) set_mode((int)(k.sym - SDLK_1));
     else if (k.sym == SDLK_g) show_grid = !show_grid;
-    else if (k.sym == SDLK_F5) play_here();
     else if (k.sym == SDLK_DELETE && mode == MODE_EVENTS) ev_delete();
     else if ((k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) && sel_kind == K_WARP) follow_warp();
     else if (k.sym == SDLK_ESCAPE) sel_kind = -1;
@@ -1515,6 +2038,7 @@ static void mouse_down(int button_, int shift)
     if (button_ == SDL_BUTTON_LEFT) clicked = 1;
     if (button_ == SDL_BUTTON_RIGHT) rclicked = 1;
     if (filter_focus && !inside(8, TOP_H + 6, LEFT_W - 16, 22)) { filter_focus = 0; SDL_StopTextInput(); }
+    if (text_mode()) { if (in_view(mx, my) && button_ == SDL_BUTTON_LEFT) { clicked = 0; doc_click(); } return; }
     if (cur < 0 || !in_view(mx, my)) return;
     clicked = 0;
     block_at(mx, my, &bx, &by);
@@ -1570,6 +2094,11 @@ static void mouse_up(void)
 static void wheel(int dy)
 {
     if (mx < LEFT_W) { list_scroll -= dy * 3; if (list_scroll < 0) list_scroll = 0; }
+    else if (text_mode() && mx >= fbw - RIGHT_W) { files_scroll -= dy * 3; if (files_scroll < 0) files_scroll = 0; }
+    else if (text_mode()) {
+        Doc *d = cur_doc();
+        if (d) { d->top -= dy * 3; if (d->top > d->n - 5) d->top = d->n - 5; if (d->top < 0) d->top = 0; }
+    }
     else if (mx >= fbw - RIGHT_W && mode == MODE_TILES) { pal_scroll -= dy * 64; if (pal_scroll < 0) pal_scroll = 0; }
     else if (in_view(mx, my)) set_zoom(zoom + (dy > 0 ? 1 : -1), mx, my);
 }
@@ -1655,6 +2184,39 @@ static int selftest(void)
     text = (char *)pack_read(W.pack, "maps/MAP_ROUTE1.lua", &len);
     ok &= text && strstr(text, "{dir = \"west\", offset = -5, map = \"MAP_PALLET_TOWN\"}") != NULL;
     free(text);
+    /* script editing: a sign gets a new script; a syntax error stops saving; check finds a bad command */
+    {
+        int k = find_map("MAP_PALLET_TOWN"), before, ln;
+        Doc *d;
+        open_map(k);
+        ev_add(K_SIGN);
+        new_event_script();
+        ok &= mode == MODE_SCRIPT && curdoc >= 0 && strstr(docs[curdoc].ln[docs[curdoc].cy], "PalletTown_EventScript_New1") != NULL;
+        d = &docs[curdoc];
+        before = d->n;
+        d->cy = d->n - 1; d->cx = (int)strlen(d->ln[d->cy]);
+        doc_mark(d, 0); doc_insert(d, "\nmsgbox(\"Grüße\"");
+        ok &= docs_check_syntax() != 0 && save_all() != 0 && d->dirty;      /* not saved */
+        doc_undo(d);
+        ok &= d->n == before;
+        d->cy = d->n - 1; d->cx = (int)strlen(d->ln[d->cy]);
+        doc_mark(d, 0); doc_insert(d, "\nlabel \"Bad_Here\"\nbogus_cmd(1)");
+        ln = d->n - 1;
+        d->cy = 0; d->cx = 0;
+        check_pack();                                         /* saves, runs ember-edit --check, goes to the error */
+        ok &= curdoc >= 0 && &docs[curdoc] == d && d->cy == ln && !d->dirty;
+        if (!ok) fprintf(stderr, "selftest: script editing failed (line %d, want %d)\n", d->cy, ln);
+        doc_mark(d, 0); d->cy = ln - 1; d->cx = 0;
+        free(d->ln[ln]); d->ln[ln] = malloc(8); strcpy(d->ln[ln], "end_()");
+        save_all();
+        text = (char *)pack_read(W.pack, "scripts/maps/MAP_PALLET_TOWN.lua", &len);
+        ok &= text && strstr(text, "MSGBOX_SIGN") && strstr(text, "label \"Bad_Here\"\nend_()");
+        free(text);
+        text = (char *)pack_read(W.pack, "maps/MAP_PALLET_TOWN.lua", &len);
+        ok &= text && strstr(text, "PalletTown_EventScript_New1") != NULL;
+        free(text);
+        mode = MODE_TILES;
+    }
     /* a new map, 12x9, from Pallet Town */
     if (create_map("MAP_EDITOR_TEST 12 9")) ok = 0;
     else {
@@ -1730,25 +2292,38 @@ int main(int argc, char **argv)
         }
     }
     pack_path = pack_dir(W.pack);
+    {                                                          /* this program, for the script check */
+        char *base = SDL_GetBasePath();
+#ifdef _WIN32
+        snprintf(self_path, sizeof self_path, "%sember-edit.exe", base ? base : "");
+#else
+        snprintf(self_path, sizeof self_path, "%sember-edit", base ? base : "./");
+#endif
+        SDL_free(base);
+    }
     L = luaL_newstate();
     luaL_requiref(L, "_G", luaopen_base, 1); luaL_requiref(L, "string", luaopen_string, 1);
     luaL_requiref(L, "table", luaopen_table, 1); luaL_requiref(L, "math", luaopen_math, 1);
     lua_settop(L, 0);
     if (luaL_dostring(L, serializer)) { fprintf(stderr, "%s\n", lua_tostring(L, -1)); return 1; }
     if (list_maps()) return 1;
+    for (i = 2; i < argc; i++) if (!strcmp(argv[i], "--check")) { printf("check: the pack opened\n"); return 0; }
     for (i = 2; i < argc; i++) if (!strcmp(argv[i], "--roundtrip")) return roundtrip();
     for (i = 2; i < argc; i++) if (!strcmp(argv[i], "--selftest")) return selftest();
 
     fbw = 1400; fbh = 860;
     {
-        const char *shot = NULL, *start = NULL;
+        const char *shot = NULL, *start = NULL, *open_file = NULL;
         for (i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
             else if (!strcmp(argv[i], "--map") && i + 1 < argc) start = argv[++i];
             else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = atoi(argv[++i]);
+            else if (!strcmp(argv[i], "--file") && i + 1 < argc) open_file = argv[++i];
         }
         fb = calloc((size_t)fbw * fbh, 4);
         open_map(start ? find_map(start) : find_map("MAP_PALLET_TOWN") >= 0 ? find_map("MAP_PALLET_TOWN") : 0);
+        if (mode == MODE_SCRIPT) open_map_script();
+        if (open_file) { mode = MODE_FILES; doc_open(open_file); }
         if (shot) {                                          /* headless: one frame to a PNG */
             hover_x = -1; mx = my = -1;
             if (mode == MODE_EVENTS && list_len(K_OBJ)) { sel_kind = K_OBJ; sel_idx = 1; }
@@ -1789,6 +2364,7 @@ int main(int argc, char **argv)
                 if (modal && strlen(modal_buf) + strlen(e.text.text) < sizeof modal_buf - 1) strcat(modal_buf, e.text.text);
                 else if (editing && strlen(edit_buf) + strlen(e.text.text) < sizeof edit_buf - 1) strcat(edit_buf, e.text.text);
                 else if (filter_focus && strlen(filter) + strlen(e.text.text) < sizeof filter - 1) { strcat(filter, e.text.text); list_scroll = 0; }
+                else if (cur_doc()) { doc_mark(cur_doc(), 1); doc_insert(cur_doc(), e.text.text); doc_show_cursor(cur_doc()); }
                 break;
             case SDL_MOUSEBUTTONDOWN: mx = e.button.x; my = e.button.y; mouse_down(e.button.button, (SDL_GetModState() & KMOD_SHIFT) != 0); break;
             case SDL_MOUSEBUTTONUP: mx = e.button.x; my = e.button.y; mouse_up(); break;
@@ -1803,6 +2379,11 @@ int main(int argc, char **argv)
             }
             if (clicked) break;                                /* one click per frame for the widgets */
             got = SDL_PollEvent(&e);
+        }
+        {                                                      /* text input while something takes text */
+            int want = editing || modal || filter_focus || cur_doc() != NULL;
+            if (want && !SDL_IsTextInputActive()) SDL_StartTextInput();
+            if (!want && SDL_IsTextInputActive()) SDL_StopTextInput();
         }
         if (!redraw || !fb) continue;
         draw();

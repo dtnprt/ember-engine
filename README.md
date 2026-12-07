@@ -37,6 +37,10 @@ battles, heal, give/take Pokémon and items, level, species, moves, money, flags
 Paint metatiles (1), collision and elevation (2), place and edit events and the map header (3); Ctrl+S saves into
 the pack (layouts/*.bin, maps/*.lua), F5 starts the game at the cursor (with its own test save), Ctrl+Z/Y undo/redo.
 Right drag picks a stamp from the map, Shift+click fills, wheel zooms, middle drag pans; Enter on a warp opens its target.
+The header edits the map size and the border (painted in the tile panel); around the map the connected maps are shown, and
+connections are added and edited there ("way back" fixes the other map's side). "+New" makes a map like the current one.
+Script (4) edits the map's script file (labels list; "edit/new script" on an event jumps there), Files (5) the pack's
+data, text and common script files; saving checks the Lua syntax, Check (F6) assembles all scripts and goes to the first error.
 
 ## Nintendo Switch
     make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)

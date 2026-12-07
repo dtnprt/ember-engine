@@ -60,6 +60,9 @@ static int load_table(Pack *p, const char *rel);
 static int fint(lua_State *L, int t, const char *k, int def);
 static void fstr(lua_State *L, int t, const char *k, char *buf, size_t n);
 
+int pack_file_count(const Pack *p) { return p->zip ? zip_count(p->zip) : 0; }
+const char *pack_file_name(const Pack *p, int i) { return p->zip ? zip_name(p->zip, i) : NULL; }
+
 int pack_reload_maps(Pack *p)
 {
     int i, n;

@@ -100,6 +100,24 @@ static const unsigned char font[95][7] = {
     {0x00,0x00,0x08,0x15,0x02,0x00,0x00},  /* ~ */
 };
 
+
+/* a few more: German letters, accents, the ellipsis and the gender signs of the game texts */
+static const struct { unsigned cp; unsigned char rows[7]; } extra[] = {
+    { 0x00E4, {0x0A,0x00,0x0E,0x01,0x0F,0x11,0x0F} },
+    { 0x00F6, {0x0A,0x00,0x0E,0x11,0x11,0x11,0x0E} },
+    { 0x00FC, {0x0A,0x00,0x11,0x11,0x11,0x13,0x0D} },
+    { 0x00C4, {0x0A,0x0E,0x11,0x11,0x1F,0x11,0x11} },
+    { 0x00D6, {0x0A,0x0E,0x11,0x11,0x11,0x11,0x0E} },
+    { 0x00DC, {0x0A,0x00,0x11,0x11,0x11,0x11,0x0E} },
+    { 0x00DF, {0x0C,0x12,0x12,0x14,0x12,0x12,0x16} },
+    { 0x00E9, {0x02,0x04,0x0E,0x11,0x1F,0x10,0x0E} },
+    { 0x00E8, {0x08,0x04,0x0E,0x11,0x1F,0x10,0x0E} },
+    { 0x00C9, {0x02,0x1F,0x10,0x1E,0x10,0x10,0x1F} },
+    { 0x2026, {0x00,0x00,0x00,0x00,0x00,0x00,0x15} },
+    { 0x2642, {0x07,0x01,0x0D,0x12,0x12,0x12,0x0C} },
+    { 0x2640, {0x0E,0x11,0x11,0x0E,0x04,0x0E,0x04} },
+};
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -109,17 +127,36 @@ static void put(Surf *s, int x, int y, uint32_t c)
     if (x >= 0 && y >= 0 && x < s->w && y < s->h) s->px[y * s->stride + x] = c;
 }
 
+/* the next code point of UTF-8 text (bad bytes are taken as Latin-1) */
+unsigned dbg_utf8(const char **t)
+{
+    const unsigned char *p = (const unsigned char *)*t;
+    unsigned c = *p++;
+    if (c >= 0xC0 && c < 0xE0 && (p[0] & 0xC0) == 0x80) c = (c & 31) << 6 | (p[0] & 63), p++;
+    else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63), p += 2;
+    *t = (const char *)p;
+    return c;
+}
+
+static const unsigned char *glyph_of(unsigned c)
+{
+    size_t i;
+    if (c >= 32 && c <= 126) return font[c - 32];
+    for (i = 0; i < sizeof extra / sizeof *extra; i++) if (extra[i].cp == c) return extra[i].rows;
+    return font['?' - 32];
+}
+
 int dbg_text(Surf *s, int x, int y, int scale, uint32_t col, const char *t)
 {
     if (scale < 1) scale = 1;
-    for (; *t; t++, x += DBG_CW * scale) {
-        unsigned char c = (unsigned char)*t;
+    while (*t) {
+        const unsigned char *g = glyph_of(dbg_utf8(&t));
         int r, b, i, j;
-        if (c < 32 || c > 126) c = '?';
         for (r = 0; r < 7; r++)
             for (b = 0; b < 5; b++)
-                if (font[c - 32][r] >> (4 - b) & 1)
+                if (g[r] >> (4 - b) & 1)
                     for (j = 0; j < scale; j++) for (i = 0; i < scale; i++) put(s, x + b * scale + i, y + r * scale + j, col);
+        x += DBG_CW * scale;
     }
     return x;
 }
@@ -139,7 +176,12 @@ int dbg_text_shadow(Surf *s, int x, int y, int scale, uint32_t col, const char *
     return dbg_text(s, x, y, scale, col, t);
 }
 
-int dbg_text_w(const char *t, int scale) { return (int)strlen(t) * DBG_CW * (scale < 1 ? 1 : scale); }
+int dbg_text_w(const char *t, int scale)
+{
+    int n = 0;
+    while (*t) { dbg_utf8(&t); n++; }
+    return n * DBG_CW * (scale < 1 ? 1 : scale);
+}
 
 void dbg_fill(Surf *s, int x, int y, int w, int h, uint32_t col)
 {
