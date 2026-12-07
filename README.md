@@ -15,6 +15,8 @@ trademark of its owners. You need your own legally obtained ROM.
 License: MIT (see LICENSE). `third_party/lua` is Lua 5.4.7, MIT, (c) Lua.org, PUC-Rio.
 ROMs are looked for in `../private/roms` by the Makefile targets (`make story ROMS=/path/to/roms`).
 
+Full guide (German): [docs/index.html](docs/index.html)
+
 ## Play (Linux)
     make build/ember
     ./build/ember path/to/firered.gba            # symbol map is found in data/ automatically
@@ -62,4 +64,4 @@ catching, bag, switching, EXP, move learning, evolution, money) · `mon.c` (stat
 effects) · `menu.c` (start menu, party, bag, summary, Pokédex, trainer card, shops, multichoice) · `save.c` · `audio.c` (music,
 fanfares, sound effects, cries) · `main.c` (SDL2 frontend, shared by Linux and Switch). All game data comes from the ROM.
 
-Not done yet: naming screen (nicknames are kept), PC box UI (simple stand-in), door animations, double battles, HMs in the field.
+Not done yet: PC box UI (simple stand-in), door animations, double battles, HMs in the field.

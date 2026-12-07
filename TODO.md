@@ -15,10 +15,13 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 - [x] Teaching TMs/HMs, move tutors, move deleter
 - [x] Day care, trades with NPCs, Game Corner (coins), Safari Zone
 - [ ] Remaining unimplemented script commands and specials (POKE_DEBUG lists them)
-- [ ] **Boot and intro as in the original**: copyright screen, Game Freak logo, intro movie (Gengar vs. Nidorino),
-      title screen (Charizard/Venusaur, flames/leaves, music), main menu; Prof. Oak's speech (Nidoran, the world
-      of Pokémon, gender with the player sprite, name with suggestions, rival name), shrinking into the world.
-      Currently "New game" goes straight to the gender question on black.
+- [x] **Boot and intro as in the original** (src/ppu.c, scene.c, intro.c, title.c, oak.c, main menu in main.c):
+      copyright, Game Freak logo with shooting star, intro movie (Nidorino vs. Gengar), title screen
+      (FireRed: Charizard, flames, music), main menu (CONTINUE with player data / NEW GAME), controls guide,
+      Pikachu introduction, Prof. Oak's speech (Nidoran♀, gender, names with suggestions, rival, exit).
+  - [ ] LeafGreen title screen (Venusaur, leaves)
+  - [ ] Poké Ball release/return of Nidoran♀ is simplified (zoom + white flash instead of the ball sprite)
+  - [ ] the original's text cursor sprite is drawn as a simple triangle; top bar uses the normal font, not the small one
 - [x] Battle engine rewrite: 4 battlers, all 214 move effects, abilities, held items, weather, trainer AI by AI flags,
       trainer items, Safari/ghost/old-man battles, EVs, Exp. Share/Lucky Egg/traded bonus, Pickup, Pay Day
 
@@ -54,6 +57,10 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 - [ ] Script export: ROM scripts -> readable Lua (`--export-lua DIR`), local only.
 - [ ] Ultra Violet as a Lua mod (converter from the user's IPS + US ROM, German texts), playable on the German ROM.
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
+- [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an
+  ember asset archive (PNG graphics, Lua/JSON data, maps, scripts, texts, songs); the engine then runs from the
+  archive without the ROM. Needs an asset layer between engine and ROM (today many direct offset reads).
+  Archives are generated locally and never distributed. Enables plain-file mods, HD packs, ROM hacks as data.
 - [ ] **Mod support**: own scripts and graphics loaded from a mod folder next to the ROM, without touching the ROM
   - [ ] Scripts: replace or add event scripts / map scripts / texts (own script format or the ROM script bytecode
         from a file), new NPCs, items, trainers

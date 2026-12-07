@@ -20,6 +20,10 @@
 #include "audio.h"
 #include "png.h"
 #include "gfx.h"
+#include "intro.h"
+#include "title.h"
+#include "oak.h"
+#include "frconst.h"
 #include "mod.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -58,40 +62,177 @@ static int file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(
 
 /* ---- title screen ------------------------------------------------------------ */
 
-typedef struct { int active, cursor, has_save, msg_t; } Title;
+/* Main menu as in the original: light blue background, CONTINUE window with the player's data (name, time,
+ * Pokédex, badges) in the gender colour, NEW GAME below; everything outside the selected window is darkened. */
+typedef struct { int active, cursor, has_save, msg_t, loaded, fade, fade_dir, choice; } Title;
 
+static int oak_on;                                       /* new game scene running */
 static uint32_t *title_fb(void) { fb_stride = view_w; return fb; }
 
-static void title_render(Title *t)
+static uint32_t c555(uint16_t c)                            /* BGR555 -> frame buffer (0xAABBGGRR) */
 {
-    static const char *de[2] = { "WEITER", "NEUES SPIEL" }, *en[2] = { "CONTINUE", "NEW GAME" };
-    const char **lab = ui_de(&game) ? de : en;
-    int i, first = t->has_save ? 0 : 1, y = 64;
-    uint32_t *fb = title_fb();
-    gfx_frame_begin(fb, NULL);
-    for (i = 0; i < view_w * view_h; i++) fb[i] = 0xFF302018u;
-    fb = fb + (view_h - SCREEN_H) / 2 * view_w + (view_w - SCREEN_W) / 2;
-    ui_box(fb, 8, 8, SCREEN_W - 16, 40);
-    ui_text_s(&game, fb, 20, 14, rom.profile && rom.profile->lang == LANG_DE ? "POKéMON FEUERROT / BLATTGRÜN" : "POKéMON FIRERED / LEAFGREEN", UI_FG, UI_SH);
-    ui_text_s(&game, fb, 20, 30, "ember-engine", 0xFF9090A0u, UI_SH);
-    ui_box(fb, 64, y, 112, 16 * (2 - first) + 12);
-    for (i = first; i < 2; i++) {
-        ui_text_s(&game, fb, 84, y + 6 + (i - first) * 16, lab[i], UI_FG, UI_SH);
-        if (t->cursor == i) ui_cursor(fb, 72, y + 6 + (i - first) * 16);
-    }
-    if (t->msg_t > 0) { ui_box(fb, 8, SCREEN_H - 32, SCREEN_W - 16, 24); ui_text_s(&game, fb, 16, SCREEN_H - 26, ui_de(&game) ? "Spielstand defekt." : "Save file is damaged.", UI_FG, UI_SH); t->msg_t--; }
+    uint32_t r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+    return 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
+}
+static uint32_t mm_sym(const char *n) { uint32_t o = 0; return symmap_lookup(game.world->sym, n, ui_de(&game) || rom.hack, &o) ? 0 : o; }
+static uint32_t rd32(uint32_t o) { return o + 4 <= rom.size ? (uint32_t)(rom.data[o] | rom.data[o + 1] << 8 | rom.data[o + 2] << 16 | (uint32_t)rom.data[o + 3] << 24) : 0; }
+
+/* one tile of the user's window frame (gUserFrames[0]: 9 tiles TL T TR L C R BL B BR) */
+static void mm_frame_tile(uint32_t *fb, int x, int y, int t, int hf, int vf)
+{
+    uint32_t fr = mm_sym("gUserFrames"), tiles, palo;
+    int px, py;
+    if (!fr) return;
+    tiles = rd32(fr) & 0x1FFFFFF; palo = rd32(fr + 4) & 0x1FFFFFF;
+    if (!tiles || !palo || tiles + 9 * 32 > rom.size) return;
+    for (py = 0; py < 8; py++)
+        for (px = 0; px < 8; px++) {
+            int sx = hf ? 7 - px : px, sy = vf ? 7 - py : py;
+            int v = (rom.data[tiles + t * 32 + sy * 4 + sx / 2] >> ((sx & 1) * 4)) & 15;
+            if (v) fb[(y + py) * view_w + x + px] = c555((uint16_t)(rom.data[palo + v * 2] | rom.data[palo + v * 2 + 1] << 8));
+        }
+}
+static void mm_window(uint32_t *fb, int tl, int tt, int tw, int th)
+{
+    int x, y, X = tl * 8, Y = tt * 8;
+    for (y = 0; y < th * 8; y++) for (x = 0; x < tw * 8; x++) fb[(Y + y) * view_w + X + x] = c555(0x7FFF);
+    mm_frame_tile(fb, X - 8, Y - 8, 0, 0, 0); mm_frame_tile(fb, X + tw * 8, Y - 8, 2, 0, 0);
+    mm_frame_tile(fb, X - 8, Y + th * 8, 6, 0, 0); mm_frame_tile(fb, X + tw * 8, Y + th * 8, 8, 0, 0);
+    for (x = 0; x < tw; x++) { mm_frame_tile(fb, X + x * 8, Y - 8, 1, 0, 0); mm_frame_tile(fb, X + x * 8, Y + th * 8, 7, 0, 0); }
+    for (y = 0; y < th; y++) { mm_frame_tile(fb, X - 8, Y + y * 8, 3, 0, 0); mm_frame_tile(fb, X + tw * 8, Y + y * 8, 5, 0, 0); }
+}
+static void mm_rom_text(uint32_t *fb, int x, int y, const char *sym, const char *fallback, uint32_t fg, uint32_t sh)
+{
+    uint32_t o = mm_sym(sym);
+    if (o && o + 1 < rom.size && rom.data[o] == 0xFF && rom.data[o + 1] != 0xFF) o++;   /* map hit the previous text's end */
+    if (o && o < rom.size && rom.data[o] != 0xFF) ui_text(&game, fb, x, y, rom.data + o, fg, sh);
+    else ui_text_s(&game, fb, x, y, fallback, fg, sh);
 }
 
-static void title_update(Title *t, unsigned pressed)
+static void mm_render(Title *t)
 {
-    int first = t->has_save ? 0 : 1;
-    if (pressed & (BTN_UP | BTN_DOWN)) t->cursor = t->cursor == 1 ? first : 1;
-    if (pressed & (BTN_A | BTN_START)) {
-        if (t->cursor == 0) {
-            if (save_read(&game, save_path)) { t->msg_t = 120; t->has_save = 0; t->cursor = 1; return; }
-        } else game_new(&game);
-        t->active = 0;
+    uint32_t *full = title_fb(), *fb;
+    uint32_t fg = c555(0x318C), sh = c555(0x675A), stat = c555(game.save.gender ? (31 | 3 << 5 | 21 << 10) : (4 | 16 << 5 | 31 << 10));
+    int i, x0 = (view_w - SCREEN_W) / 2, y0 = (view_h - SCREEN_H) / 2, top, bot;
+    int de = ui_de(&game);
+    gfx_frame_begin(full, NULL);
+    for (i = 0; i < view_w * view_h; i++) full[i] = c555(0x7E51);
+    fb = full + y0 * view_w + x0;
+    if (t->has_save) {
+        char buf[32];
+        int k, badges = 0, dex = 0;
+        mm_window(fb, 3, 1, 24, 10);
+        mm_window(fb, 3, 13, 24, 2);
+        ui_text_s(&game, fb, 24 + 2, 8 + 2, de ? "WEITER" : "CONTINUE", fg, sh);
+        ui_text_s(&game, fb, 24 + 2, 104 + 2, de ? "NEUES SPIEL" : "NEW GAME", fg, sh);
+        mm_rom_text(fb, 26, 8 + 18, "gText_Player", de ? "SPIELER" : "PLAYER", stat, sh);
+        ui_text(&game, fb, 24 + 62, 8 + 18, game.save.player_name, stat, sh);
+        mm_rom_text(fb, 26, 8 + 34, "gText_Time", de ? "ZEIT" : "TIME", stat, sh);
+        snprintf(buf, sizeof buf, "%u:%02u", (unsigned)(game.save.play_frames / 216000u), (unsigned)(game.save.play_frames / 3600u % 60u));
+        ui_text_s(&game, fb, 24 + 62, 8 + 34, buf, stat, sh);
+        if (flag_get(&game, FLAG_SYS_POKEDEX_GET)) {
+            for (k = 1; k < 56 * 8; k++) dex += game.save.caught[k >> 3] >> (k & 7) & 1;
+            mm_rom_text(fb, 26, 8 + 50, "gText_Pokedex", "POKéDEX", stat, sh);
+            snprintf(buf, sizeof buf, "%d", dex);
+            ui_text_s(&game, fb, 24 + 62, 8 + 50, buf, stat, sh);
+        }
+        for (k = 0; k < 8; k++) badges += flag_get(&game, FLAG_BADGE01_GET + k) != 0;
+        mm_rom_text(fb, 26, 8 + 66, "gText_Badges", de ? "ORDEN" : "BADGES", stat, sh);
+        snprintf(buf, sizeof buf, "%d", badges);
+        ui_text_s(&game, fb, 24 + 62, 8 + 66, buf, stat, sh);
+        top = t->cursor == 0 ? 0 : 0x60; bot = t->cursor == 0 ? 0x60 : 0x80;
+    } else {
+        mm_window(fb, 3, 1, 24, 2);
+        ui_text_s(&game, fb, 24 + 2, 8 + 2, de ? "NEUES SPIEL" : "NEW GAME", fg, sh);
+        top = 0; bot = 0x20;
     }
+    if (t->msg_t > 0) {
+        mm_window(fb, 3, 15, 24, 4);
+        ui_text_s(&game, fb, 24, 120 + 2, de ? "Der Spielstand ist beschädigt." : "The save file is corrupted.", fg, sh);
+        t->msg_t--;
+    }
+    {                                                   /* WIN0 = selected window; outside darkened by 7/16 */
+        int x, y;
+        for (y = 0; y < view_h; y++)
+            for (x = 0; x < view_w; x++) {
+                int sx = x - x0, sy = y - y0;
+                uint32_t c, r, g, b;
+                if (sx >= 18 && sx < 222 && sy >= top + 2 && sy < bot - 2) continue;
+                c = full[y * view_w + x];
+                r = c & 0xFF; g = c >> 8 & 0xFF; b = c >> 16 & 0xFF;
+                r -= r * 7 / 16; g -= g * 7 / 16; b -= b * 7 / 16;
+                full[y * view_w + x] = 0xFF000000u | b << 16 | g << 8 | r;
+            }
+    }
+    if (t->fade) {                                      /* palette fade from/to black */
+        int k = t->fade, n = view_w * view_h;
+        for (i = 0; i < n; i++) {
+            uint32_t c = full[i], r = c & 0xFF, g = c >> 8 & 0xFF, b = c >> 16 & 0xFF;
+            r -= r * k / 16; g -= g * k / 16; b -= b * k / 16;
+            full[i] = 0xFF000000u | b << 16 | g << 8 | r;
+        }
+    }
+}
+
+/* returns 1 when the menu wants to go back to the title screen */
+static int mm_update(Title *t, unsigned pressed)
+{
+    if (!t->loaded) {                                  /* the menu shows the saved game's data */
+        t->loaded = 1; t->fade = 16; t->fade_dir = -2; t->choice = -1;
+        if (t->has_save && save_read(&game, save_path)) { t->msg_t = 120; t->has_save = 0; }
+        t->cursor = t->has_save ? 0 : 1;
+    }
+    if (t->fade_dir) {
+        t->fade += t->fade_dir;
+        if (t->fade <= 0) { t->fade = 0; t->fade_dir = 0; }
+        if (t->fade >= 16) {
+            t->fade = 16; t->fade_dir = 0;
+            if (t->choice == 2) { t->loaded = 0; return 1; }
+            t->active = 0; t->loaded = 0;
+            if (t->choice == 1) {                      /* new game: controls guide, Pikachu, Prof. Oak */
+                game_new(&game);
+                memset(&game.ui, 0, sizeof game.ui);
+                oak_on = 1; oak_start(&game);
+            }
+        }
+        return 0;
+    }
+    if (t->has_save && (pressed & (BTN_UP | BTN_DOWN))) { t->cursor ^= 1; game_play_se(&game, 5); }
+    if (pressed & BTN_A) { game_play_se(&game, 5); t->choice = t->has_save ? t->cursor : 1; t->fade_dir = 2; }
+    else if (pressed & BTN_B) { game_play_se(&game, 5); t->choice = 2; t->fade_dir = 2; }
+    return 0;
+}
+
+/* ---- boot: intro -> title screen -> main menu ---------------------------------------------------------- */
+static int boot_step(int *intro_on, int *tscreen_on, Title *menu, unsigned pressed, unsigned held)
+{
+    if (oak_on) {
+        if (!oak_update(&game, pressed, held)) {
+            oak_end(); oak_on = 0;
+            game.fade = 16; game.fade_dir = -1;            /* the bedroom fades in */
+            game_set_music(&game, game.map_music);
+        }
+        return 1;
+    }
+    if (*intro_on) {
+        if (!intro_update(&game, pressed)) { intro_end(); *intro_on = 0; *tscreen_on = 1; title_start(&game); }
+        return 1;
+    }
+    if (*tscreen_on) {
+        int r = title_update(&game, pressed, held);
+        if (r == 1) { title_end(); *tscreen_on = 0; menu->active = 1; }
+        else if (r == 2) { title_end(); *tscreen_on = 0; *intro_on = 1; intro_start(&game); }
+        return 1;
+    }
+    return 0;
+}
+
+static void boot_render(int intro_on, int tscreen_on)
+{
+    gfx_frame_begin(title_fb(), NULL);
+    if (oak_on) oak_render(&game, fb, view_w, view_h, view_w);
+    else if (intro_on) intro_render(&game, fb, view_w, view_h, view_w);
+    else if (tscreen_on) title_render(&game, fb, view_w, view_h, view_w);
 }
 
 /* ---- input --------------------------------------------------------------------- */
@@ -233,11 +374,13 @@ int main(int argc, char **argv)
     Title title = {0};
     const char *optv[64]; int optn = 0;
     const char *mod_arg = NULL;
+    int intro_on = 0, no_intro = 0, tscreen_on = 0;
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--map") && i + 2 < argc) { group = atoi(argv[i + 1]); num = atoi(argv[i + 2]); i += 2; }
         else if (!strcmp(argv[i], "--pos") && i + 2 < argc) { px = atoi(argv[i + 1]); py = atoi(argv[i + 2]); i += 2; }
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--no-intro")) no_intro = 1;
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) { script = argv[++i]; headless = 1; }
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_arg = argv[++i];
@@ -365,7 +508,10 @@ int main(int argc, char **argv)
         if (open_ui && !strcmp(open_ui, "nick") && game.save.nparty) nick_ask_open(&game, &game.save.party[0]);
     } else if (direct == 1) game_new(&game);
     else if (direct == 2) { if (save_read(&game, save_path)) { fprintf(stderr, "cannot load %s\n", save_path); return 1; } }
-    else { title.active = 1; title.has_save = file_exists(save_path); title.cursor = title.has_save ? 0 : 1; }
+    else {
+        title.active = 1; title.has_save = file_exists(save_path); title.cursor = title.has_save ? 0 : 1;
+        if (!no_intro) { title.active = 0; intro_on = 1; intro_start(&game); }
+    }
 
     if (getenv("POKE_DEBUG")) {
         int k;
@@ -402,7 +548,8 @@ int main(int argc, char **argv)
             if (*p == ',') p++;
             while (frames-- > 0) {
                 unsigned b = wait ? 0 : btn;
-                if (title.active) { title_update(&title, b & ~prev); prev = b; continue; }
+                if (boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b)) { prev = b; game.nsfx = 0; game.cry = 0; continue; }
+                if (title.active) { if (mm_update(&title, b & ~prev)) { title.active = 0; tscreen_on = 1; title_start(&game); } prev = b; continue; }
                 { int ox = game.x, oy = game.y, om = game.map.num;
                   game_update(&game, b);
                   if (getenv("POKE_POS") && (ox != game.x || oy != game.y || om != game.map.num)) fprintf(stderr, "pos %d.%d (%d,%d) frame %lu\n", game.map.group, game.map.num, game.x, game.y, game.frame); }
@@ -410,7 +557,8 @@ int main(int argc, char **argv)
                 if (game.want_save) { game.want_save = 0; printf("save -> %s: %s\n", save_path, save_write(&game, save_path) ? "FAILED" : "ok"); }
             }
         }
-        if (title.active) title_render(&title); else game_render(&game, fb);
+        if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
+        else if (title.active) mm_render(&title); else game_render(&game, fb);
         if (getenv("POKE_DEBUG")) { int k; for (k = 0; k < game.map.nobj; k++) printf("  objstate %d id %d gfx %d: active %d removed %d hidden %d at (%d,%d) perm (%d,%d) flag %x=%d\n", k, game.map.obj[k].local_id, game.map.obj[k].gfx, game.objs[k].active, game.objs[k].removed, game.objs[k].hidden, game.objs[k].x, game.objs[k].y, game.map.obj[k].x, game.map.obj[k].y, game.map.obj[k].flag, game.map.obj[k].flag ? flag_get(&game, game.map.obj[k].flag) : 0); printf("  script active %d wait %d pc %06x  fade %d/%d  battle %d phase %d  ui %d  msg %d\n", game.script.active, game.script.wait, game.script.pc, game.fade, game.fade_dir, game.bt.active, game.bt.phase, game.ui.mode, game.msg.state); }
         printf("end: map %d.%d at (%d,%d) facing %d, party %d, money %u\n", game.map.group, game.map.num, game.x, game.y, game.facing, game.save.nparty, (unsigned)game.save.money);
         if (shot) { save_shot(shot, scale); printf("screenshot -> %s\n", shot); }
@@ -467,14 +615,29 @@ int main(int argc, char **argv)
             if (acc > 0.25) acc = 0.25;
             while (acc >= FRAME_SECONDS) {
                 acc -= FRAME_SECONDS;
-                if (title.active) { title_update(&title, b & ~prev); prev = b; continue; }
+                if (intro_on || tscreen_on) {
+                    boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b); prev = b;
+                    if (audio_dev) SDL_LockAudioDevice(audio_dev);
+                    audio_frame(&game);
+                    if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
+                    continue;
+                }
+                if (title.active) {
+                    if (mm_update(&title, b & ~prev)) { title.active = 0; tscreen_on = 1; title_start(&game); }
+                    prev = b;
+                    if (audio_dev) SDL_LockAudioDevice(audio_dev);
+                    audio_frame(&game);
+                    if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
+                    continue;
+                }
                 game_update(&game, b);
                 if (audio_dev) SDL_LockAudioDevice(audio_dev);
                 audio_frame(&game);
                 if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
                 if (game.want_save) { game.want_save = 0; if (save_write(&game, save_path)) fprintf(stderr, "save failed: %s\n", save_path); }
             }
-            if (title.active) title_render(&title); else game_render(&game, fb);
+            if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
+            else if (title.active) mm_render(&title); else game_render(&game, fb);
             if (gfx_dirty) gfx_save(cfg_path);
             {
                 int ow, oh;

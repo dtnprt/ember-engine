@@ -68,6 +68,7 @@ static void finish(Game *g)
     if (u->name_target) {
         if (n == 0) {
             if (u->name_kind == 2) u->name_target[0] = 0xFF;          /* no nickname: species name */
+            else if (u->name_kind <= 1 && u->name_target[0] != 0xFF) { /* keep the preset (random) default name */ }
             else if (u->name_kind == 0) gen3_encode(g->save.gender ? DE(g, "GRÜN", "LEAF") : DE(g, "ROT", "RED"), u->name_target, 8);
             else if (u->name_kind == 1) gen3_encode(DE(g, "BLAU", "BLUE"), u->name_target, 8);
         } else {

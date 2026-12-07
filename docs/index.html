@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ember-engine – Anleitung</title>
+<style>
+  :root {
+    --bg: #fbf8f4; --fg: #22201d; --muted: #6b645c; --line: #e4ddd3;
+    --accent: #c2410c; --code-bg: #f1ece4; --card: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17150f; --fg: #ece7df; --muted: #a39b8f; --line: #353026;
+            --accent: #fb923c; --code-bg: #24201a; --card: #1e1b15; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  header { text-align: center; padding: 1rem 0 2rem; border-bottom: 1px solid var(--line); }
+  header img { max-width: 520px; width: 100%; height: auto; }
+  header p { color: var(--muted); margin: .5rem 0 0; }
+  nav { margin: 1.5rem 0; padding: 1rem 1.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  nav ol { margin: 0; padding-left: 1.25rem; columns: 2; }
+  nav a { color: var(--fg); text-decoration: none; }
+  nav a:hover { color: var(--accent); }
+  h2 { margin-top: 2.5rem; padding-bottom: .3rem; border-bottom: 2px solid var(--accent); font-size: 1.4rem; }
+  h3 { margin-top: 1.6rem; font-size: 1.1rem; }
+  a { color: var(--accent); }
+  code, pre { font: 14px/1.5 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: .9rem 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  kbd { font: 13px ui-monospace, monospace; padding: .1em .4em; border: 1px solid var(--line);
+        border-bottom-width: 2px; border-radius: 4px; background: var(--card); }
+  .note { border-left: 4px solid var(--accent); background: var(--card); padding: .75rem 1rem; margin: 1rem 0; border-radius: 0 6px 6px 0; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+  @media (max-width: 600px) { nav ol { columns: 1; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <img src="../assets/logo.svg" alt="ember-engine">
+  <p>Native C99-Engine für Pokémon Feuerrot / Blattgrün – Anleitung</p>
+</header>
+
+<nav>
+  <ol>
+    <li><a href="#was">Was ist ember-engine?</a></li>
+    <li><a href="#bauen">Bauen</a></li>
+    <li><a href="#spielen">Spielen</a></li>
+    <li><a href="#steuerung">Steuerung</a></li>
+    <li><a href="#grafik">Grafik-Optionen</a></li>
+    <li><a href="#texturen">Texturpakete</a></li>
+    <li><a href="#switch">Nintendo Switch</a></li>
+    <li><a href="#mods">Lua-Mods</a></li>
+    <li><a href="#hacks">ROM-Hacks</a></li>
+    <li><a href="#dev">Entwickler-Optionen</a></li>
+    <li><a href="#tools">Werkzeuge</a></li>
+    <li><a href="#stand">Stand &amp; Grenzen</a></li>
+  </ol>
+</nav>
+
+<h2 id="was">1. Was ist ember-engine?</h2>
+<p>ember-engine ist eine Neuimplementierung der Gen-3-Spiel-Engine in C99, kompatibel mit
+<b>Pokémon Feuerrot / Blattgrün</b> (deutsche und US-ROMs). Es wird <b>nichts emuliert</b>: Die Spiellogik ist C-Code,
+alle Spieldaten (Grafiken, Karten, Texte, Musik, Event-Skripte) werden zur Laufzeit aus <b>deinem eigenen ROM-Dump</b> gelesen.</p>
+<div class="note">Das Repository enthält keinen Spielcode und keine Assets – nur Namen, Offsets und Prüfsummen.
+Du brauchst ein legal erworbenes ROM. Nicht verbunden mit Nintendo, Creatures, Game Freak oder The Pokémon Company.</div>
+
+<h2 id="bauen">2. Bauen</h2>
+<p>Voraussetzungen unter Linux: ein C-Compiler (gcc oder clang), <code>make</code> und <b>SDL2</b> (Entwicklerpaket).
+Lua 5.4 liegt unter <code>third_party/lua</code> bei und wird mitgebaut.</p>
+<pre><code># Arch / Manjaro
+sudo pacman -S base-devel sdl2
+# Debian / Ubuntu
+sudo apt install build-essential libsdl2-dev
+
+git clone https://github.com/dtnprt/ember-engine.git
+cd ember-engine
+make build/ember</code></pre>
+
+<h2 id="spielen">3. Spielen</h2>
+<pre><code>./build/ember pfad/zu/feuerrot.gba</code></pre>
+<p>Die passende Symboltabelle aus <code>data/</code> wird automatisch anhand des ROMs gewählt. Unterstützt:
+Feuerrot und Blattgrün, Deutsch und Englisch.</p>
+<p>Das Spiel startet wie das Original: Copyright, Game-Freak-Logo, Intro, Titelbild, danach das Hauptmenü
+mit <b>WEITER</b> / <b>NEUES SPIEL</b>. Ein neues Spiel beginnt mit Steuerungs-Erklärung, Pikachu-Einführung und
+Prof. Eichs Rede (Geschlecht, Spielername, Rivalenname).</p>
+<p>Der Spielstand wird neben dem ROM als <code>&lt;rom&gt;.esav</code> gespeichert, die Grafik-Einstellungen in
+<code>ember.cfg</code> im selben Ordner.</p>
+
+<h2 id="steuerung">4. Steuerung</h2>
+<table>
+  <tr><th>GBA-Taste</th><th>Tastatur</th><th>Gamepad</th></tr>
+  <tr><td>Steuerkreuz</td><td><kbd>Pfeiltasten</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>Steuerkreuz / Stick</td></tr>
+  <tr><td>A</td><td><kbd>Z</kbd> / <kbd>Leertaste</kbd></td><td>A</td></tr>
+  <tr><td>B</td><td><kbd>X</kbd> / <kbd>Rücktaste</kbd> / <kbd>Shift</kbd></td><td>B</td></tr>
+  <tr><td>START</td><td><kbd>Enter</kbd></td><td>Start</td></tr>
+  <tr><td>SELECT</td><td><kbd>Shift rechts</kbd></td><td>Back / Select</td></tr>
+</table>
+<table>
+  <tr><th>Taste</th><th>Funktion</th></tr>
+  <tr><td><kbd>F1</kbd></td><td>Screenshot (<code>shot.png</code>)</td></tr>
+  <tr><td><kbd>F2</kbd></td><td>Grafik-Optionen im Spiel</td></tr>
+  <tr><td><kbd>F11</kbd></td><td>Vollbild an/aus</td></tr>
+  <tr><td><kbd>M</kbd></td><td>Ton aus/an</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Beenden</td></tr>
+</table>
+
+<h2 id="grafik">5. Grafik-Optionen</h2>
+<p>Die Standardwerte zeigen das Bild exakt wie das Original. Ändern lassen sich die Optionen im Spiel mit <kbd>F2</kbd>,
+in <code>ember.cfg</code> oder per Kommandozeile mit <code>--opt schlüssel=wert</code>:</p>
+<pre><code>./build/ember feuerrot.gba --opt view=16:9 --opt filter=scale2x --opt daynight=on</code></pre>
+<table>
+  <tr><th>Schlüssel</th><th>Werte</th><th>Wirkung</th></tr>
+  <tr><td><code>view</code></td><td><code>gba</code> · <code>4:3</code> · <code>16:9</code> · <code>480x270</code> · <code>640x360</code> · <code>auto</code></td>
+      <td>Größerer Bildausschnitt der Spielwelt (bis 640×360). Menüs behalten das 240×160-Layout. <code>auto</code> passt die Breite ans Fenster an.</td></tr>
+  <tr><td><code>scaling</code></td><td><code>fill</code> · <code>integer</code> · <code>smooth</code></td><td>Seitenverhältnis halten / nur ganzzahlig / scharf-bilinear</td></tr>
+  <tr><td><code>filter</code></td><td><code>none</code> · <code>scale2x</code> · <code>scale3x</code> · <code>scale4x</code> · <code>scanlines</code> · <code>lcd</code></td><td>Pixel-Art-Upscaler oder Bildschirm-Effekte</td></tr>
+  <tr><td><code>color</code></td><td><code>on</code>/<code>off</code></td><td>Farbkorrektur wie auf dem GBA-Display</td></tr>
+  <tr><td><code>hdtext</code></td><td><code>on</code>/<code>off</code></td><td>Geglättete Schriftkanten beim Hochskalieren</td></tr>
+  <tr><td><code>daynight</code></td><td><code>on</code>/<code>off</code></td><td>Außenbereiche nach Systemuhrzeit einfärben</td></tr>
+  <tr><td><code>softlight</code></td><td><code>on</code>/<code>off</code></td><td>Weicher Lichtkreis von Blitz in dunklen Höhlen</td></tr>
+  <tr><td><code>weather</code></td><td><code>on</code>/<code>off</code></td><td>Wetter der Karte (Nebel, Regen, Schnee, Asche, Sand)</td></tr>
+  <tr><td><code>smooth</code></td><td><code>on</code>/<code>off</code></td><td>Weichere Bildschirm-Blenden</td></tr>
+  <tr><td><code>texpack</code></td><td><code>on</code>/<code>off</code></td><td>Texturpaket laden (siehe unten)</td></tr>
+  <tr><td><code>dump</code></td><td><code>on</code>/<code>off</code></td><td>Originale Kacheln/Sprites als PNG sichern</td></tr>
+</table>
+
+<h2 id="texturen">6. Texturpakete</h2>
+<ol>
+  <li>Mit <code>--opt dump=on</code> spielen: Alle gezeigten Kacheln und Sprites landen als PNG in <code>textures_dump/</code> (neben dem Spielstand).</li>
+  <li>Gewünschte PNGs bearbeiten (gern in höherer Auflösung) und nach <code>textures/</code> kopieren – Dateiname bleibt gleich.</li>
+  <li>Mit <code>--opt texpack=on</code> starten.</li>
+</ol>
+<div class="note">Gedumpte Texturen stammen aus deinem ROM und dürfen nicht weitergegeben werden.</div>
+
+<h2 id="switch">7. Nintendo Switch</h2>
+<pre><code>make switch      # baut build-switch/ember.nro im devkitpro-Container (podman; CONTAINER=docker geht auch)</code></pre>
+<p><code>ember.nro</code> und das <code>.gba</code>-ROM nach <code>sdmc:/switch/ember/</code> kopieren und über das
+Homebrew-Menü starten – am besten per Title-Takeover (volle Speicher). Tasten wie beschriftet, <kbd>X</kbd> oder
+<kbd>+</kbd> = START, <kbd>−</kbd> = SELECT, <kbd>+</kbd> und <kbd>−</kbd> zusammen beenden. Spielstand:
+<code>sdmc:/switch/ember/ember.sav</code>.</p>
+
+<h2 id="mods">8. Lua-Mods</h2>
+<p>Eine Mod ist ein Ordner mit einer <code>main.lua</code>. Sie läuft einmal nach dem Laden des ROMs und kann das ROM
+<i>im Speicher</i> verändern, Texte und Daten im freien ROM-Bereich anlegen und Lua-Funktionen als Event-Skripte einsetzen.
+In die ROM-Datei wird nichts zurückgeschrieben; jede Mod hat ihren eigenen Spielstand (<code>rom.&lt;mod&gt;.esav</code>).</p>
+<pre><code>./build/ember feuerrot.gba --mod mods/test</code></pre>
+
+<h3>Beispiel: ein Schild, das einen Trank verschenkt</h3>
+<pre><code>local C, S, M = require("const"), require("script"), require("map")
+local sign = M.at(M.signs(M.header(C.MAP_PALLET_TOWN)), 9, 11)
+M.set_script(sign, S.new(function()
+  S.msgbox("Hallo {PLAYER}!")
+  if S.yesno("Möchtest du einen Trank?") then S.giveitem(C.ITEM_POTION, 2) end
+end))</code></pre>
+<p>Jeder Befehl führt den echten Skriptbefehl des Spiels aus und wartet, bis er fertig ist – Nachrichten,
+Bewegungen und Kämpfe verhalten sich also wie im Original.</p>
+
+<h3>Bibliotheken (<code>mods/lib</code>)</h3>
+<table>
+  <tr><th>Modul</th><th>Inhalt</th></tr>
+  <tr><td><code>const</code></td><td>Namen → Zahlen: <code>SPECIES_*</code>, <code>ITEM_*</code>, <code>MOVE_*</code>, <code>FLAG_*</code>, <code>VAR_*</code>, <code>MAP_*</code> …</td></tr>
+  <tr><td><code>text</code></td><td><code>text.encode(s)</code>, <code>text.rom(s)</code> (Text in freiem ROM-Bereich), <code>text.decode(off)</code></td></tr>
+  <tr><td><code>script</code></td><td><code>S.msgbox</code>, <code>S.yesno</code>, <code>S.giveitem</code>, <code>S.move</code>, <code>S.cmd(name, …)</code>, <code>S.flag</code>, <code>S.var</code>, <code>S.goto_rom</code>, <code>S.call_rom</code></td></tr>
+  <tr><td><code>map</code></td><td><code>map.header</code>, <code>map.objects</code>, <code>map.signs</code>, <code>map.triggers</code>, <code>map.warps</code>, <code>map.at</code>, <code>map.set_script</code></td></tr>
+  <tr><td><code>data</code></td><td>Spieldaten-Tabellen (wilde Pokémon, Attacken-Lernlisten, Tausch)</td></tr>
+</table>
+<p>Textcodes: <code>\n</code> neue Zeile, <code>\v</code> scrollen, <code>\f</code> neue Box,
+Platzhalter wie <code>{PLAYER}</code>, <code>{RIVAL}</code>, <code>{STR_VAR_1}</code>.</p>
+
+<h3>Kern-API (<code>ember</code>)</h3>
+<ul>
+  <li><b>ROM:</b> <code>ember.u8/u16/u32(off)</code>, <code>ember.read(off, n)</code>, <code>ember.write(off, bytes)</code>, <code>ember.w8/w16/w32</code>, <code>ember.size()</code>, <code>ember.alloc(n [, align])</code>, <code>ember.reserve(off, n)</code></li>
+  <li><b>Symbole:</b> <code>ember.sym(name)</code> → Offset in diesem ROM, <code>ember.sym_set(name, off)</code></li>
+  <li><b>Skripte:</b> <code>ember.script(fn)</code>, <code>ember.run(bytecode)</code>, <code>ember.cmd(name)</code></li>
+  <li><b>Spiel:</b> <code>ember.flag</code>, <code>ember.var</code>, <code>ember.lang()</code> (<code>"de"</code>/<code>"en"</code>), <code>ember.game()</code>, <code>ember.log(…)</code>, <code>ember.on(event, fn)</code>, <code>ember.dir</code></li>
+</ul>
+<div class="note">Mods in diesem Repository enthalten nur Code und Fakten (IDs, Zahlen, eigene Texte). Inhalte aus ROMs oder
+ROM-Hacks werden lokal erzeugt (<code>mods/*/generated/</code>) und nie eingecheckt.</div>
+
+<h2 id="hacks">9. ROM-Hacks</h2>
+<p>Erkennt ember ein ROM nicht als Original, vergleicht es den Code mit Feuerrot (US) und meldet, wie viel davon
+übereinstimmt. Tabellen, die der Hack verschoben hat, werden über ihre Zeiger wiedergefunden. So laufen viele
+Hacks, die die Engine selbst nicht stark verändern.</p>
+
+<h2 id="dev">10. Entwickler-Optionen</h2>
+<table>
+  <tr><th>Option</th><th>Wirkung</th></tr>
+  <tr><td><code>--new</code> / <code>--continue</code></td><td>Titelbild überspringen</td></tr>
+  <tr><td><code>--no-intro</code></td><td>Intro überspringen</td></tr>
+  <tr><td><code>--map G N --pos X Y</code></td><td>Auf beliebiger Karte starten</td></tr>
+  <tr><td><code>--give SP LV</code>, <code>--wild SP LV</code>, <code>--trainer ID</code></td><td>Pokémon geben, wilden Kampf / Trainerkampf starten</td></tr>
+  <tr><td><code>--flag ID</code>, <code>--teach SLOT MOVE</code>, <code>--item ID QTY</code>, <code>--use KEYITEM</code></td><td>Spielzustand vorbereiten</td></tr>
+  <tr><td><code>--open pc|pcmenu|nick</code></td><td>Menü direkt öffnen</td></tr>
+  <tr><td><code>--script "U16,A2,W30,S2"</code></td><td>Headless-Lauf mit Eingaben: <code>U D L R A B S E</code> + Frames, <code>W</code> = warten</td></tr>
+  <tr><td><code>--shot out.png</code>, <code>--scale N</code>, <code>--mute</code>, <code>--save PFAD</code></td><td>Screenshot am Ende, Skalierung, Ton aus, anderer Spielstand</td></tr>
+</table>
+<p>Umgebungsvariablen: <code>POKE_DEBUG=1</code> (Events, nicht implementierte Befehle), <code>POKE_TRACE=1</code>
+(Skript-Trace), <code>POKE_POS=1</code> (Positionen), <code>POKE_GRID=1</code> (ASCII-Karte).</p>
+<pre><code>make story ROMS=/pfad/zu/roms   # Story-Regressionstests
+make asan                       # Kampf- und Welttests unter ASan/UBSan</code></pre>
+
+<h2 id="tools">11. Werkzeuge</h2>
+<table>
+  <tr><th>Tool</th><th>Zweck</th></tr>
+  <tr><td><code>romid rom…</code></td><td>ROM-Version erkennen (Spielcode, Revision, SHA-1)</td></tr>
+  <tr><td><code>dumpnames rom off size first count</code></td><td>Gen-3-Stringtabellen ausgeben</td></tr>
+  <tr><td><code>dumpmons rom map species|moves|items</code></td><td>Spieltabellen als TSV</td></tr>
+  <tr><td><code>mapimg rom map group num out.png</code></td><td>Karte als PNG rendern</td></tr>
+  <tr><td><code>mapcheck romA romB map [dir]</code></td><td>Alle Karten zweier ROMs vergleichen</td></tr>
+  <tr><td><code>songrender rom map song secs out.wav</code></td><td>Musikstück als WAV rendern</td></tr>
+  <tr><td><code>songplay rom map song [secs]</code></td><td>Musikstück live abspielen</td></tr>
+</table>
+<p>Die Symboltabelle <code>data/firered_us_rev0.sym</code> stammt aus einem byte-identischen Build von pret/pokefirered.
+<code>tools/build_map.sh &lt;rom&gt; &lt;out.map&gt;</code> überträgt sie auf andere ROM-Versionen.</p>
+
+<h2 id="stand">12. Stand &amp; Grenzen</h2>
+<p>Spielbar: Intro, Titelbild, Hauptmenü, Prof. Eichs Rede, Oberwelt, NPCs, Event-Skripte aus dem ROM, wilde und
+Trainerkämpfe, Fangen, Beutel, Team, Entwicklung, Läden, Pokédex, Speichern, Musik und Soundeffekte.</p>
+<p>Noch offen: Doppelkämpfe, VMs auf der Oberwelt, Türanimationen, vollständige PC-Boxen, Blattgrün-Titelbild,
+Lua-Hooks, Skript-Exporter. Den aktuellen Stand führt <code>TODO.md</code>.</p>
+
+<footer>
+  ember-engine · MIT-Lizenz · <code>third_party/lua</code>: Lua 5.4.7 (MIT, © Lua.org, PUC-Rio).<br>
+  Pokémon ist eine Marke der jeweiligen Inhaber. Dieses Projekt enthält keine Spieldaten.
+</footer>
+
+</div>
+</body>
+</html>
