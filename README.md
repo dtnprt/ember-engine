@@ -4,8 +4,9 @@
 
 Native C99 reimplementation of a Gen-3 GBA RPG engine, compatible with Pokémon FireRed/LeafGreen
 (German + US ROMs), for Linux, Nintendo Switch and (planned) the Miyoo Mini Plus. No emulation: the game
-logic is written in C; all game data is read at runtime from your own ROM dump. This repository contains no
-game code or assets (only names, offsets and checksums).
+logic is written in C. On the first start your own ROM dump is converted into a game pack (`<rom>.ember`:
+maps, scripts as Lua, graphics as PNG, sound, data), and the engine plays that pack. This repository contains
+no game code or assets (only names, offsets and checksums).
 
 Features: HD views up to 640x360, scalers and colour correction, texture packs, Lua 5.4 mods, ROM-hack support.
 
@@ -19,9 +20,11 @@ Full guide (German): [docs/index.html](docs/index.html)
 
 ## Play (Linux)
     make build/ember
-    ./build/ember path/to/firered.gba            # symbol map is found in data/ automatically
+    ./build/ember path/to/firered.gba            # first start: builds path/to/firered.ember (a few seconds)
+    ./build/ember path/to/firered.ember          # or play a pack directly (also: ember with a pack next to it)
 
-Title screen: CONTINUE / NEW GAME. The save file is written next to the ROM (`<rom>.esav`).
+Title screen: CONTINUE / NEW GAME. The save file is written next to the pack (`<name>.esav`, as before).
+A pack made by an older ember-pack is built again when its ROM is next to it.
 Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
 M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads are supported (SDL GameController).
 

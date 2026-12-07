@@ -11,6 +11,13 @@ static uint32_t ptr_off(const Rom *r, uint32_t p)
 static uint32_t ptr_at(const Rom *r, uint32_t o) { return o + 4 <= r->size ? ptr_off(r, rom_u32(r, o)) : 0xFFFFFFFFu; }
 static uint16_t rd16(const Rom *r, uint32_t o) { return o + 2 <= r->size ? r->data[o] | r->data[o + 1] << 8 : 0; }
 
+void world_init_pack(World *w, const Rom *stub, struct Pack *p)
+{
+    memset(w, 0, sizeof *w);
+    w->rom = w->code = w->sound = w->assets = stub;
+    w->pack = p;
+}
+
 uint32_t world_asset(const World *w, const char *name)
 {
     uint32_t o = 0;

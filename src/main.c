@@ -1,6 +1,9 @@
 /* ember: the game frontend (SDL2). Shared by the desktop build and the Nintendo Switch build.
  *
- *   ember [rom.gba] [map_file] [options]
+ *   ember [game.ember | rom.gba] [symbol_map_dir] [options]
+ *
+ * The engine plays game packs only. A ROM is converted into a pack next to it on the first start (ember-pack
+ * linked in, packbuild.h); without an argument the first .ember or .gba next to the program is used.
  *
  * Desktop controls: arrows/WASD move, Z/Enter/Space = A, X/Backspace/Shift = B,
  *   Enter = START (outside menus also opens the menu), Right Shift = SELECT,
@@ -12,7 +15,7 @@
  *   --new                 start a new game directly   --continue  load the save directly
  *   --give SPECIES LEVEL  --wild SPECIES LEVEL  --trainer ID
  *   --flag ID  --teach SLOT MOVE  --item ID QTY  --use KEYITEM  --open pc|pcmenu|nick
- *   --pack DIR            take maps from a game pack (ember-pack)
+ *   --pack PACK           play this game pack (a .ember file or a pack folder)
  *   --script "U16,A2,W30,S1"  tokens: U D L R A B S(tart) E(select) + frame count, W<n> waits
  *   --shot out.png  --scale N  --mute  --save path
  *   --mod DIR             load a Lua mod (a folder with main.lua, e.g. mods/leafgreen); own save file
@@ -27,6 +30,9 @@
 #include "frconst.h"
 #include "mod.h"
 #include "pack.h"
+#include "packbuild.h"
+#include <sys/stat.h>
+#include <ctype.h>
 #include "gamedata.h"
 #include "touch.h"
 #include <SDL2/SDL.h>
@@ -44,9 +50,9 @@
 
 #define FRAME_SECONDS (1.0 / 59.7275)
 
-static Rom rom; static SymMap *sym; static World world; static Game game;
+static Rom rom; static World world; static Game game;
 static uint32_t fb[VIEW_MAX_W * VIEW_MAX_H];
-static char save_path[1024], cfg_path[1100], hack_refs[1100];
+static char save_path[1100], cfg_path[1100];
 static SDL_AudioDeviceID audio_dev;
 static int muted;
 
@@ -330,14 +336,14 @@ static void open_pads(void)
 
 /* ---- paths --------------------------------------------------------------------- */
 
-/* the first .gba file in dir (dir ends with a separator) */
-static int find_rom(char *out, size_t n, const char *dir)
+/* the first file with extension ext (".gba", ".ember") in dir (dir ends with a separator) */
+static int find_file(char *out, size_t n, const char *dir, const char *ext)
 {
 #ifdef _WIN32
     char pat[1100];
     struct _finddata_t fd;
     intptr_t h;
-    snprintf(pat, sizeof pat, "%s*.gba", dir);
+    snprintf(pat, sizeof pat, "%s*%s", dir, ext);
     if ((h = _findfirst(pat, &fd)) == -1) return -1;
     snprintf(out, n, "%s%s", dir, fd.name);
     _findclose(h);
@@ -345,10 +351,13 @@ static int find_rom(char *out, size_t n, const char *dir)
 #else
     DIR *d = opendir(dir[0] ? dir : ".");
     struct dirent *e;
+    size_t el = strlen(ext);
     if (!d) return -1;
     while ((e = readdir(d))) {
-        size_t l = strlen(e->d_name);
-        if (l > 4 && (!strcmp(e->d_name + l - 4, ".gba") || !strcmp(e->d_name + l - 4, ".GBA"))) {
+        size_t l = strlen(e->d_name), k;
+        int same = l > el;
+        for (k = 0; same && k < el; k++) same = tolower((unsigned char)e->d_name[l - el + k]) == ext[k];
+        if (same) {
             snprintf(out, n, "%s%s", dir, e->d_name);
             closedir(d);
             return 0;
@@ -357,6 +366,42 @@ static int find_rom(char *out, size_t n, const char *dir)
     closedir(d);
     return -1;
 #endif
+}
+
+static int file_exists_in(const char *dir, const char *name)
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s%s", dir, name);
+    return file_exists(p);
+}
+
+/* path with its extension replaced by ext */
+static void with_ext(char *out, size_t n, const char *path, const char *ext)
+{
+    const char *dot = strrchr(path, '.'), *sl = strrchr(path, '/');
+    size_t l = dot && (!sl || dot > sl) ? (size_t)(dot - path) : strlen(path);
+    snprintf(out, n, "%.*s%s", (int)(l < 1000 ? l : 1000), path, ext);
+}
+
+static int is_pack_path(const char *p)                      /* a .ember file or a pack folder */
+{
+    size_t l = strlen(p);
+    struct stat st;
+    if (l > 6 && !strcmp(p + l - 6, ".ember")) return 1;
+    return !stat(p, &st) && S_ISDIR(st.st_mode);
+}
+
+/* the pack is missing, or an older ember-pack made it: build it (again) from the ROM */
+static int pack_outdated(const char *path)
+{
+    const char *err;
+    Pack *p;
+    int v;
+    if (!file_exists(path)) return 1;
+    if (!(p = pack_open(path, &err))) return 1;
+    v = pack_manifest_int(p, NULL, "packer", 0);
+    pack_close(p);
+    return v < EMBER_PACKER;
 }
 
 #ifdef __ANDROID__
@@ -409,15 +454,14 @@ static void fatal_screen(const char *msg)
 int main(int argc, char **argv)
 {
     const char *err = "", *script = NULL, *shot = NULL, *rom_arg = NULL, *map_arg = NULL, *save_arg = NULL;
-    char rom_path[1024] = "", map_path[1024] = "", msg[1400];
+    char rom_path[1024] = "", map_dir[1024] = "", pack_path[1100] = "", dir[1024] = "", msg[1400];
     int group = -1, num = 0, px = -1, py = -1, scale = 3, i, direct = 0;
     int give[6][2], ngive = 0, wild[2] = {0, 0}, trainer = -1;
     const char *open_ui = NULL;
     unsigned flags[32]; int use_item = 0, nflags = 0, teach[8][2], nteach = 0, items[8][2], nitems = 0;
     Title title = {0};
     const char *optv[64]; int optn = 0;
-    const char *mod_arg = NULL, *export_dir = NULL, *pack_arg = NULL;
-    char export_mod[1100];
+    const char *mod_arg = NULL, *pack_arg = NULL;
     int intro_on = 0, no_intro = 0, tscreen_on = 0;
 
     for (i = 1; i < argc; i++) {
@@ -431,7 +475,6 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mute")) muted = 1;
         else if (!strcmp(argv[i], "--touch")) touch_show(1);
         else if (!strcmp(argv[i], "--mod") && i + 1 < argc) mod_arg = argv[++i];
-        else if (!strcmp(argv[i], "--export-lua") && i + 1 < argc) export_dir = argv[++i];
         else if (!strcmp(argv[i], "--pack") && i + 1 < argc) pack_arg = argv[++i];
         else if (!strcmp(argv[i], "--opt") && i + 1 < argc) { if (optn < 64) optv[optn++] = argv[i + 1]; i++; }
         else if (!strcmp(argv[i], "--new")) direct = 1;
@@ -447,61 +490,62 @@ int main(int argc, char **argv)
         else if (argv[i][0] != '-') { if (!rom_arg) rom_arg = argv[i]; else if (!map_arg) map_arg = argv[i]; }
     }
 
+    if (rom_arg && is_pack_path(rom_arg)) { pack_arg = rom_arg; rom_arg = NULL; }   /* ember game.ember */
 #ifdef __SWITCH__
     romfsInit();
-    if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
-    else if (find_rom(rom_path, sizeof rom_path, "sdmc:/switch/ember/")) {
-        fatal_screen("Keine ROM gefunden / no ROM found.\n\nCopy your FireRed/LeafGreen .gba file to\nsdmc:/switch/ember/");
-        return 1;
-    }
-    if (map_arg) snprintf(map_path, sizeof map_path, "%s", map_arg);
-    else if (file_exists("sdmc:/switch/ember/firered_de_rev0.map")) snprintf(map_path, sizeof map_path, "sdmc:/switch/ember/firered_de_rev0.map");
-    else snprintf(map_path, sizeof map_path, "romfs:/firered_de_rev0.map");
-    snprintf(save_path, sizeof save_path, "sdmc:/switch/ember/ember.sav");
+    snprintf(dir, sizeof dir, "sdmc:/switch/ember/");
+    if (map_arg) snprintf(map_dir, sizeof map_dir, "%s", map_arg);
+    else if (file_exists("sdmc:/switch/ember/firered_de_rev0.map")) snprintf(map_dir, sizeof map_dir, "sdmc:/switch/ember/");
+    else snprintf(map_dir, sizeof map_dir, "romfs:/");
 #elif defined(__ANDROID__)
-    {   /* ROM, saves and config in the app's external files folder (Android/data/<package>/files) */
+    {   /* ROM, pack, saves and config in the app's external files folder (Android/data/<package>/files) */
         const char *ext = SDL_AndroidGetExternalStoragePath(), *in = SDL_AndroidGetInternalStoragePath();
-        char dir[1024], idir[1024];
         snprintf(dir, sizeof dir, "%s/", ext ? ext : ".");
-        snprintf(idir, sizeof idir, "%s/", in ? in : ".");
-        android_copy_data(idir);
+        snprintf(map_dir, sizeof map_dir, "%s/", in ? in : ".");
+        android_copy_data(map_dir);
         touch_show(1);
-        if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
-        else if (find_rom(rom_path, sizeof rom_path, dir)) {
-            snprintf(msg, sizeof msg, "Keine ROM gefunden / no ROM found.\n\nCopy your FireRed/LeafGreen .gba file to\n%s", dir);
-            fatal_screen(msg);
-            return 1;
-        }
-        snprintf(map_path, sizeof map_path, "%sfirered_de_rev0.map", idir);
-        {
-            const char *dot = strrchr(rom_path, '.');
-            size_t l = dot ? (size_t)(dot - rom_path) : strlen(rom_path);
-            snprintf(save_path, sizeof save_path, "%.*s.esav", (int)(l < 1000 ? l : 1000), rom_path);
-        }
     }
 #else
-    if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
-    else {                                                  /* no argument: a .gba next to the program, then here */
+    {   /* no argument: a pack or a .gba next to the program, then here */
         char *base = SDL_GetBasePath();
-        if (!base || find_rom(rom_path, sizeof rom_path, base))
-            if (find_rom(rom_path, sizeof rom_path, "")) snprintf(rom_path, sizeof rom_path, "rom.gba");
+        snprintf(dir, sizeof dir, "%s", base ? base : "");
+        if (map_arg) snprintf(map_dir, sizeof map_dir, "%s", map_arg);
+        else {
+            snprintf(map_dir, sizeof map_dir, "%s", dir);
+            if (!file_exists_in(map_dir, "firered_de_rev0.map")) snprintf(map_dir, sizeof map_dir, "%sdata/", dir);
+            if (!file_exists_in(map_dir, "firered_de_rev0.map")) snprintf(map_dir, sizeof map_dir, "%s../data/", dir);
+            if (!file_exists_in(map_dir, "firered_de_rev0.map")) snprintf(map_dir, sizeof map_dir, "data/");
+        }
         SDL_free(base);
-    }
-    if (map_arg) snprintf(map_path, sizeof map_path, "%s", map_arg);
-    else {
-        char *base = SDL_GetBasePath();
-        snprintf(map_path, sizeof map_path, "%sfirered_de_rev0.map", base ? base : "");
-        if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "%sdata/firered_de_rev0.map", base ? base : "");
-        if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "%s../data/firered_de_rev0.map", base ? base : "");
-        if (!file_exists(map_path)) snprintf(map_path, sizeof map_path, "data/firered_de_rev0.map");
-        SDL_free(base);
-    }
-    {
-        const char *dot = strrchr(rom_path, '.');
-        size_t l = dot ? (size_t)(dot - rom_path) : strlen(rom_path);
-        snprintf(save_path, sizeof save_path, "%.*s.esav", (int)(l < 1000 ? l : 1000), rom_path);
     }
 #endif
+    if (pack_arg) snprintf(pack_path, sizeof pack_path, "%s", pack_arg);
+    else {
+        if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
+        else if (find_file(rom_path, sizeof rom_path, dir, ".gba")
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+                 && find_file(rom_path, sizeof rom_path, "", ".gba")
+#endif
+                ) rom_path[0] = 0;
+        if (rom_path[0]) with_ext(pack_path, sizeof pack_path, rom_path, ".ember");   /* the ROM's pack lives next to it */
+        else if (find_file(pack_path, sizeof pack_path, dir, ".ember")
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+                 && find_file(pack_path, sizeof pack_path, "", ".ember")
+#endif
+                ) {
+            snprintf(msg, sizeof msg, "Kein Spiel gefunden / no game found.\n\nCopy your FireRed/LeafGreen .gba file to\n%s", dir[0] ? dir : "this folder");
+            fatal_screen(msg); return 1;
+        }
+    }
+    if (rom_path[0] && pack_outdated(pack_path)) {           /* first start (or an older pack): build it from the ROM */
+        char perr[400];
+        printf("building the game pack %s from %s ...\n", pack_path, rom_path);
+        if (ember_pack_build(rom_path, pack_path, map_dir, perr, sizeof perr)) {
+            snprintf(msg, sizeof msg, "ROM: %s\n%s\n(supported: Pokemon FireRed / LeafGreen, German or English)", rom_path, perr);
+            fatal_screen(msg); return 1;
+        }
+    }
+    with_ext(save_path, sizeof save_path, pack_path, ".esav");
     if (mod_arg && !save_arg) {                             /* a mod gets its own save next to the ROM's */
         char *dot = strrchr(save_path, '.');
         const char *mn = mod_arg + strlen(mod_arg);
@@ -532,39 +576,7 @@ int main(int argc, char **argv)
         gfx_apply_view();
     }
 
-    if (!rom_load(&rom, rom_path, &err) && !rom.profile) {    /* a ROM hack? match its code against FireRed (USA) */
-        char refs[1100];
-        const char *sl = strrchr(map_path, '/');
-        size_t np;
-        const RomProfile *pr = rom_profiles(&np);
-        int m;
-        snprintf(refs, sizeof refs, "%.*sfirered_us_rev0.refs", sl ? (int)(sl - map_path + 1) : 0, map_path);
-        m = symmap_refs_match(refs, rom.data, rom.size);
-        if (m >= 600) {
-            rom.profile = &pr[0]; rom.hack = 1;
-            snprintf(hack_refs, sizeof hack_refs, "%s", refs);
-            printf("ROM hack \"%s\" (%s): %d.%d%% of the code matches %s\n", rom.title, rom.code, m / 10, m % 10, pr[0].name);
-        } else err = m ? "unknown ROM (not close enough to FireRed USA Rev 0)" : "unknown ROM";
-    }
-    if (!rom.data || !rom.profile) {
-        snprintf(msg, sizeof msg, "ROM: %s\n%s\n(supported: Pokemon FireRed / LeafGreen, German or English)", rom_path, err);
-        fatal_screen(msg); return 1;
-    }
-    sym = symmap_open(map_path, &rom);
-    if (sym && rom.hack) printf("  %d tables moved by the hack\n", symmap_follow_refs(sym, hack_refs, rom.data, rom.size, 1));
-    if (sym && export_dir) {                                /* ROM scripts -> Lua files (mods/export), then quit */
-        char *base = SDL_GetBasePath();
-        snprintf(export_mod, sizeof export_mod, "%s../mods/export/main.lua", base ? base : "");
-        if (!file_exists(export_mod)) snprintf(export_mod, sizeof export_mod, "%smods/export/main.lua", base ? base : "");
-        if (!file_exists(export_mod)) snprintf(export_mod, sizeof export_mod, "mods/export/main.lua");
-        export_mod[strlen(export_mod) - 9] = 0;
-        SDL_free(base);
-        mod_set_arg(export_dir);
-        if (mod_load(export_mod, &rom, sym, &err)) { fprintf(stderr, "export: %s\n", err); return 1; }
-        mod_unload();
-        return 0;
-    }
-    if (pack_arg) {                                          /* scripts come from the pack; mods/lib for its Lua runtime */
+    {   /* the pack's Lua runtime finds mods/lib next to the program */
         char lib[1200], *base = SDL_GetBasePath();
         snprintf(lib, sizeof lib, "%s../mods/lib/script.lua", base ? base : "");
         if (!file_exists(lib)) snprintf(lib, sizeof lib, "%smods/lib/script.lua", base ? base : "");
@@ -574,19 +586,19 @@ int main(int argc, char **argv)
         mod_set_lib_dir(lib);
         mod_set_pack_mode(1);
     }
-    if (sym && mod_arg) {
-        if (mod_load(mod_arg, &rom, sym, &err)) { fatal_screen(err); return 1; }
+    {
+        Pack *pk = pack_open(pack_path, &err);
+        if (!pk || pack_rom_stub(pk, &rom, &err)) { snprintf(msg, sizeof msg, "%s\n%s", pack_path, err); fatal_screen(msg); return 1; }
+        world_init_pack(&world, &rom, pk);
+    }
+    if (mod_arg) {
+        if (mod_load(mod_arg, &rom, NULL, &err)) { fatal_screen(err); return 1; }
         printf("mod %s loaded\n", mod_name());
     }
-    if (!sym || world_init(&world, &rom, sym, &err)) {
-        snprintf(msg, sizeof msg, "symbol map %s: %s", map_path, sym ? err : "cannot read");
-        fatal_screen(msg); return 1;
-    }
-    if (pack_arg && !(world.pack = pack_open(pack_arg, &err))) { fatal_screen(err); return 1; }   /* maps from a game pack */
-    if (world.pack) {                                             /* a game pack: Ember-Only scripts, then the scripts */
+    {                                                         /* Ember-Only scripts, then the scripts, sound, assets */
         Rom *cm; uint32_t scr;
         script_set_family(rom_family(&rom));
-        mod_runtime(&rom, sym);
+        mod_runtime(&rom, NULL);
         pack_lua_files(world.pack, mod_pack_file);
         if (pack_scripts(world.pack, &world, script_cmd_find, mod_named_scripts) < 0) fprintf(stderr, "pack: script errors\n");
         if ((cm = pack_script_memory(world.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
@@ -776,7 +788,7 @@ int main(int argc, char **argv)
         audio_shutdown();
         SDL_Quit();
     }
-    game_free(&game); pack_close(world.pack); if (world.data) { gamedata_free(world.data); free(world.data); } symmap_free(sym); rom_free(&rom);
+    game_free(&game); pack_close(world.pack); if (world.data) { gamedata_free(world.data); free(world.data); } rom_free(&rom);
 #ifdef __SWITCH__
     romfsExit();
 #endif

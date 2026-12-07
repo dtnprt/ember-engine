@@ -48,6 +48,10 @@ int      pack_cry_id(Pack *p, unsigned hoenn_index);       /* cry id of species 
 int      pack_assets(Pack *p, World *w);
 uint32_t pack_asset(const Pack *p, const char *name);
 
+/* a pack-only start: r becomes a ROM without data that carries the game profile of the pack (manifest
+   engine/source code + revision); 0 on success */
+int      pack_rom_stub(Pack *p, Rom *r, const char **err);
+
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
 const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n);

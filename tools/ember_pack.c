@@ -12,6 +12,7 @@
 #include "../src/zip.h"
 #include "../src/gamedata.h"
 #include "../src/gen3text.h"
+#include "../src/packbuild.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,15 +74,25 @@ static const char *const behavior_names[512] = {
 #include "../src/data_names.inc"
 
 /* text.c's drawing code refers to the engine's screen; the converter never draws */
+#ifdef EMBER_PACK_LIB                                         /* linked into the game: errors return */
+#include <setjmp.h>
+static jmp_buf die_jmp;
+static char die_msg[300];
+#else
 int view_w = 240, view_h = 160, fb_stride = 240;
 void gfx_mark_text(const uint32_t *px) { (void)px; }
+#endif
 
 static Rom rom;
 static SymMap *sym;
 static World world;
 static char out[1024];
 
+#ifdef EMBER_PACK_LIB
+static void die(const char *m) { snprintf(die_msg, sizeof die_msg, "%s", m); longjmp(die_jmp, 1); }
+#else
 static void die(const char *m) { fprintf(stderr, "ember-pack: %s\n", m); exit(1); }
+#endif
 
 /* outputs: built in memory, then written into the pack (a .ember ZIP file or, for development, a folder) */
 typedef struct { char rel[256]; char *b; size_t n, cap; } Out;
@@ -126,7 +137,7 @@ static void put_file(const char *rel, const void *data, size_t n)
         char p[1400];
         FILE *f;
         snprintf(p, sizeof p, "%s/%s", out, rel);
-        if (!(f = fopen(p, "wb")) || (n && fwrite(data, 1, n, f) != n) || fclose(f)) { fprintf(stderr, "ember-pack: cannot write %s\n", p); exit(1); }
+        if (!(f = fopen(p, "wb")) || (n && fwrite(data, 1, n, f) != n) || fclose(f)) die("cannot write a file of the pack");
     }
     nfiles++;
 }
@@ -879,14 +890,26 @@ static void write_map(int group, int num, const Map *m, Out *index)
     oprintf(index, "  {group = %d, num = %d, id = \"%s\"},\n", group, num, id);
 }
 
-int main(int argc, char **argv)
+static int pack_main(int argc, char **argv)
 {
     const char *err = NULL, *mapdir = argc > 3 ? argv[3] : "data/";
+    char hack_refs[1100] = "";
     int g, n, nmaps = 0;
     Out *f;
-    if (argc < 3) { fprintf(stderr, "usage: ember-pack ROM OUTDIR [SYMBOL_MAP_DIR]\n"); return 2; }
-    if (rom_load(&rom, argv[1], &err) || !rom.profile) die(err ? err : "unknown ROM");
+    if (argc < 3) { fprintf(stderr, "usage: ember-pack ROM OUTFILE.ember|OUTDIR [SYMBOL_MAP_DIR]\n"); return 2; }
+    if (rom_load(&rom, argv[1], &err)) die(err ? err : "cannot read the ROM");
+    if (!rom.profile) {                                      /* a ROM hack? match its code against FireRed (USA) */
+        size_t np, ml = strlen(mapdir);
+        const RomProfile *pr = rom_profiles(&np);
+        int m;
+        snprintf(hack_refs, sizeof hack_refs, "%s%sfirered_us_rev0.refs", mapdir, ml && mapdir[ml - 1] != '/' ? "/" : "");
+        m = symmap_refs_match(hack_refs, rom.data, rom.size);
+        if (m < 600) die(m ? "unknown ROM (not close enough to FireRed USA Rev 0)" : "unknown ROM (supported: Pokemon FireRed / LeafGreen / Ruby)");
+        rom.profile = &pr[0]; rom.hack = 1;
+        printf("ROM hack \"%s\" (%s): %d.%d%% of the code matches %s\n", rom.title, rom.code, m / 10, m % 10, pr[0].name);
+    }
     if (!(sym = symmap_open(mapdir, &rom))) die("no symbol map for this ROM");
+    if (rom.hack) printf("  %d tables moved by the hack\n", symmap_follow_refs(sym, hack_refs, rom.data, rom.size, 1));
     if (world_init(&world, &rom, sym, &err)) die(err);
     snprintf(out, sizeof out, "%s", argv[2]);
     {
@@ -936,8 +959,9 @@ int main(int argc, char **argv)
         const Map *dummy = NULL; (void)dummy;
         int frlg = rom_family(&rom) == FAM_FRLG, de = rom.profile->lang == LANG_DE;
         oprintf(f, "-- built by ember-pack from %s; contains the ROM's content: local use only, do not distribute\n", rom.profile->name);
-        oprintf(f, "return {\n  format = 1,\n  name = \"%s\", lang = \"%s\",\n", rom.profile->name, de ? "de" : "en");
+        oprintf(f, "return {\n  format = 1, packer = %d,\n  name = \"%s\", lang = \"%s\",\n", EMBER_PACKER, rom.profile->name, de ? "de" : "en");
         oprintf(f, "  source = { code = \"%s\", revision = %d, sha1 = \"%s\" },\n", rom.code, rom.revision, rom.sha1);
+        oprintf(f, "  engine = { code = \"%s\", revision = %d },   -- the game the engine plays it as\n", rom.profile->code, rom.profile->revision);
         oprintf(f, "  limits = { tiles_primary = %d, metatiles_primary = %d, metatiles_total = 1024, pals_primary = %d, pals_total = %d },\n",
                 frlg ? 640 : 512, frlg ? 640 : 512, frlg ? 7 : 6, frlg ? 13 : rom_family(&rom) == FAM_E ? 13 : 12);
         if (frlg) oprintf(f, "  start = { map = \"MAP_PALLET_TOWN_PLAYERS_HOUSE_2F\", x = 6, y = 6, facing = \"north\" },\n");
@@ -959,3 +983,20 @@ int main(int argc, char **argv)
     symmap_free(sym); rom_free(&rom);
     return 0;
 }
+
+#ifdef EMBER_PACK_LIB
+int ember_pack_build(const char *rom_path, const char *out_path, const char *map_dir, char *err, size_t errn)
+{
+    char *argv[4];
+    argv[0] = (char *)"ember-pack"; argv[1] = (char *)rom_path; argv[2] = (char *)out_path; argv[3] = (char *)map_dir;
+    if (setjmp(die_jmp)) {
+        snprintf(err, errn, "%s", die_msg);
+        if (zw) zw = NULL;                                     /* the half-written file is removed below */
+        remove(out_path);
+        return -1;
+    }
+    return pack_main(4, argv) ? -1 : 0;
+}
+#else
+int main(int argc, char **argv) { return pack_main(argc, argv); }
+#endif

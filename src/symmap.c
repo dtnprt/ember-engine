@@ -96,13 +96,13 @@ const char *symmap_name_at(SymMap *m, uint32_t off)
 
 int symmap_lookup_col(const SymMap *m, const char *name, int col, uint32_t *off)
 {
-    const Entry *e = find(m, name);
+    const Entry *e = m ? find(m, name) : NULL;
     if (!e) return -1;
     *off = col ? e->tgt : e->ref;
     return 0;
 }
 
-int symmap_lookup(const SymMap *m, const char *name, uint32_t *off) { return symmap_lookup_col(m, name, m->col, off); }
+int symmap_lookup(const SymMap *m, const char *name, uint32_t *off) { return m ? symmap_lookup_col(m, name, m->col, off) : -1; }
 void symmap_column(SymMap *m, int col) { if (m) m->col = col; }
 
 int symmap_set(SymMap *m, const char *name, uint32_t off)

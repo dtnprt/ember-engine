@@ -185,6 +185,26 @@ const char *pack_manifest_str(Pack *p, const char *section, const char *key, cha
     return buf[0] ? buf : NULL;
 }
 
+int pack_rom_stub(Pack *p, Rom *r, const char **err)
+{
+    char code[16];
+    int rev;
+    size_t n, i;
+    const RomProfile *pr = rom_profiles(&n);
+    memset(r, 0, sizeof *r);
+    if (!pack_manifest_str(p, "engine", "code", code, sizeof code) && !pack_manifest_str(p, "source", "code", code, sizeof code)) {
+        *err = "pack: manifest.lua names no game (engine.code)"; return -1;
+    }
+    rev = pack_manifest_int(p, "engine", "revision", -1);
+    if (rev < 0) rev = pack_manifest_int(p, "source", "revision", 0);
+    for (i = 0; i < n; i++) if (!strcmp(pr[i].code, code) && pr[i].revision == rev) r->profile = &pr[i];
+    if (!r->profile) { *err = "pack: the game of this pack is not supported"; return -1; }
+    snprintf(r->code, sizeof r->code, "%.4s", code); r->revision = (uint8_t)rev;
+    snprintf(r->title, sizeof r->title, "%s", "PACK");
+    r->exact = 1;
+    return 0;
+}
+
 /* ---- tilesets ------------------------------------------------------------------------ */
 
 static unsigned behavior_id(const char *name)

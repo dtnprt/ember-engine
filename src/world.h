@@ -88,6 +88,9 @@ typedef struct {
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);
 /* an event script by its label (pret name), as a script address (0x08xxxxxx); 0 if there is none */
+/* a world for a game pack alone: no ROM data, no symbol map (stub from pack_rom_stub) */
+void world_init_pack(World *w, const Rom *stub, struct Pack *p);
+
 /* offset of a named asset (src/assets.inc) in w->assets, 0 if none */
 uint32_t world_asset(const World *w, const char *name);
 uint32_t world_script(const World *w, const char *label);
