@@ -114,6 +114,10 @@ Prof. Eichs Rede (Geschlecht, Spielername, Rivalenname).</p>
   <tr><th>Taste</th><th>Funktion</th></tr>
   <tr><td><kbd>F1</kbd></td><td>Screenshot (<code>shot.png</code>)</td></tr>
   <tr><td><kbd>F2</kbd></td><td>Grafik-Optionen im Spiel</td></tr>
+  <tr><td><kbd>F3</kbd></td><td>Debug: Infos (Karte, Position, Kachel) und Kollisions-/Event-Ansicht</td></tr>
+  <tr><td><kbd>F4</kbd></td><td>Debug-Menü: Warpen, durch Wände laufen, keine Zufallskämpfe, heilen, Pokémon/Items geben und
+    nehmen, Level, Art, Attacken, Geld, Flags, Variablen (Änderungen landen beim Speichern im Spielstand)</td></tr>
+  <tr><td><kbd>Tab</kbd> (halten)</td><td>Vorspulen (4×)</td></tr>
   <tr><td><kbd>F11</kbd></td><td>Vollbild an/aus</td></tr>
   <tr><td><kbd>M</kbd></td><td>Ton aus/an</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Beenden</td></tr>
@@ -190,6 +194,14 @@ Platzhalter wie <code>{PLAYER}</code>, <code>{RIVAL}</code>, <code>{STR_VAR_1}</
 </ul>
 <div class="note">Mods in diesem Repository enthalten nur Code und Fakten (IDs, Zahlen, eigene Texte). Inhalte aus ROMs oder
 ROM-Hacks werden lokal erzeugt und nie eingecheckt.</div>
+
+<h3>Karteneditor</h3>
+<pre><code>./build/ember-edit feuerrot.ember</code></pre>
+<p>Modi: <kbd>1</kbd> Metatiles malen, <kbd>2</kbd> Kollision und Höhe, <kbd>3</kbd> Events (Personen, Warps, Schilder,
+Trigger) und Kartenkopf. <kbd>Strg+S</kbd> speichert ins Paket, <kbd>F5</kbd> startet das Spiel an der Cursor-Position
+(mit eigenem Test-Spielstand), <kbd>Strg+Z</kbd>/<kbd>Strg+Y</kbd> Rückgängig/Wiederholen. Rechts ziehen nimmt einen
+Stempel von der Karte, <kbd>Shift</kbd>+Klick füllt, Mausrad zoomt, mittlere Maustaste verschiebt, <kbd>Enter</kbd> auf
+einem Warp öffnet dessen Ziel.</p>
 
 <h2 id="hacks">9. ROM-Hacks</h2>
 <p>Erkennt ember-pack ein ROM nicht als Original, vergleicht es den Code mit Feuerrot (US) und meldet, wie viel davon

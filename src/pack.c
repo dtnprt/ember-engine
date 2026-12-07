@@ -54,6 +54,46 @@ static uint8_t *read_file(const Pack *p, const char *rel, size_t *len)
     return d;
 }
 
+uint8_t *pack_read(const Pack *p, const char *rel, size_t *len) { return read_file(p, rel, len); }
+
+static int in_list(const char *name, int n, const char *const *names)
+{
+    int i;
+    for (i = 0; i < n; i++) if (!strcmp(names[i], name)) return 1;
+    return 0;
+}
+
+int pack_write(Pack *p, int n, const char *const *names, const uint8_t *const *data, const size_t *lens, const char **err)
+{
+    char tmp[1100], path[1400];
+    int i;
+    if (!p->zip) {                                             /* a folder: write the files */
+        for (i = 0; i < n; i++) {
+            FILE *f;
+            snprintf(path, sizeof path, "%s/%s", p->dir, names[i]);
+            if (!(f = fopen(path, "wb")) || fwrite(data[i], 1, lens[i], f) != lens[i]) { if (f) fclose(f); *err = "cannot write a pack file"; return -1; }
+            if (fclose(f)) { *err = "cannot write a pack file"; return -1; }
+        }
+        return 0;
+    }
+    {                                                          /* a .ember: a new ZIP next to it, then swapped in */
+        ZipWriter *w;
+        snprintf(tmp, sizeof tmp, "%s.tmp", p->dir);
+        if (!(w = zip_create(tmp))) { *err = "cannot create the new pack file"; return -1; }
+        for (i = 0; i < zip_count(p->zip); i++)
+            if (!in_list(zip_name(p->zip, i), n, names)) zip_copy(w, p->zip, zip_name(p->zip, i));
+        for (i = 0; i < n; i++) zip_add(w, names[i], data[i], lens[i]);
+        if (zip_finish(w)) { remove(tmp); *err = "writing the pack failed"; return -1; }
+        zip_close(p->zip); p->zip = NULL;                      /* Windows cannot replace an open file */
+#ifdef _WIN32
+        remove(p->dir);
+#endif
+        if (rename(tmp, p->dir)) { *err = "cannot replace the pack file"; p->zip = zip_open(p->dir); return -1; }
+        if (!(p->zip = zip_open(p->dir))) { *err = "the new pack file does not open"; return -1; }
+    }
+    return 0;
+}
+
 /* runs a pack Lua file and leaves its table on the stack; -1 on error (nothing pushed) */
 static int load_table(Pack *p, const char *rel)
 {

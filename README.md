@@ -27,6 +27,15 @@ Title screen: CONTINUE / NEW GAME. The save file is written next to the pack (`<
 A pack made by an older ember-pack is built again when its ROM is next to it.
 Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
 M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads are supported (SDL GameController).
+Debug tools: F3 info panel and collision/event view, F4 debug menu (warp, walk through walls, no wild
+battles, heal, give/take Pokémon and items, level, species, moves, money, flags, variables), hold Tab to fast forward.
+
+## Map editor
+    ./build/ember-edit path/to/firered.ember     # or a ROM: its pack is made first
+
+Paint metatiles (1), collision and elevation (2), place and edit events and the map header (3); Ctrl+S saves into
+the pack (layouts/*.bin, maps/*.lua), F5 starts the game at the cursor (with its own test save), Ctrl+Z/Y undo/redo.
+Right drag picks a stamp from the map, Shift+click fills, wheel zooms, middle drag pans; Enter on a warp opens its target.
 
 ## Nintendo Switch
     make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)

@@ -186,3 +186,13 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [ ] GBA export: pack -> pret decomp export -> GBA ROM (see spec "Back to the GBA"); Ember-Only scripts excluded
 - [ ] ember-edit: compact editor for Linux/Windows: ROM -> pack, pack -> ROM (via GBA export), edit maps,
       events, scripts, data, graphics; mods as packs on top of a base pack
+  - [x] map editor (tools/ember_edit.c): metatiles (stamps, fill), collision/elevation, events and header,
+        undo/redo, save into the pack (pack_write: other ZIP entries copied raw), play-test at the cursor (F5);
+        --roundtrip (all 425 map files written back byte-identical), --selftest (edits, saves, checks)
+  - [ ] map resize, new maps, connections editing, border, tileset editing, script view/editor, data editor
+- [x] debug tools in the game (src/debug.c): F3 info + collision/event view, F4 menu (warp, noclip, no wild,
+      heal, give/take Pokémon and items, level, species, moves, money, flags, vars), Tab fast forward;
+      tools/debugtest drives the menu and checks the results
+- [ ] pack selection menu in game style at start (all packs next to the binary / in the data folder)
+- [ ] hack profiles: a file per ROM hack that describes new script commands and table sizes, so ember-pack can
+      convert hacks that change the engine (more species, own commands)

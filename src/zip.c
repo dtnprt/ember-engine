@@ -96,21 +96,16 @@ ZipWriter *zip_create(const char *path)
     return w;
 }
 
-int zip_add(ZipWriter *w, const char *name, const uint8_t *data, size_t len)
+static int add_entry(ZipWriter *w, const char *name, unsigned method, uint32_t crc, const uint8_t *body, uint32_t bl, uint32_t len)
 {
-    uint8_t h[46], *z = NULL;
-    size_t zl = 0, nl = strlen(name);
-    const uint8_t *body = data;
-    uint32_t crc = crc32_of(data, len), bl = (uint32_t)len;
-    unsigned method = 0;
-    if (w->err || nl > 0xFFFF || len > 0x7FFFFFFFu) return w->err = -1;
-    if (len > 64 && !deflate_raw(data, len, &z, &zl) && zl < len) { body = z; bl = (uint32_t)zl; method = 8; }
+    uint8_t h[46];
+    size_t nl = strlen(name);
+    if (w->err || nl > 0xFFFF) return w->err = -1;
     memset(h, 0, sizeof h);                                    /* local header */
     put32(h, 0x04034b50u); put16(h + 4, 20); put16(h + 6, 0x0800); put16(h + 8, method);
     put16(h + 10, 0); put16(h + 12, 0x21);                     /* 1980-01-01 00:00: reproducible packs */
-    put32(h + 14, crc); put32(h + 18, bl); put32(h + 22, (uint32_t)len); put16(h + 26, (unsigned)nl);
+    put32(h + 14, crc); put32(h + 18, bl); put32(h + 22, len); put16(h + 26, (unsigned)nl);
     if (fwrite(h, 1, 30, w->f) != 30 || fwrite(name, 1, nl, w->f) != nl || (bl && fwrite(body, 1, bl, w->f) != bl)) w->err = -1;
-    free(z);
     if (w->cdn + 46 + nl > w->cdcap) {                         /* central directory entry */
         size_t nc = w->cdcap ? w->cdcap * 2 : 65536;
         uint8_t *nb;
@@ -120,12 +115,40 @@ int zip_add(ZipWriter *w, const char *name, const uint8_t *data, size_t len)
     }
     memset(h, 0, sizeof h);
     put32(h, 0x02014b50u); put16(h + 4, 20); put16(h + 6, 20); put16(h + 8, 0x0800); put16(h + 10, method);
-    put16(h + 12, 0); put16(h + 14, 0x21); put32(h + 16, crc); put32(h + 20, bl); put32(h + 24, (uint32_t)len);
+    put16(h + 12, 0); put16(h + 14, 0x21); put32(h + 16, crc); put32(h + 20, bl); put32(h + 24, len);
     put16(h + 28, (unsigned)nl); put32(h + 42, w->pos);
     memcpy(w->cd + w->cdn, h, 46); memcpy(w->cd + w->cdn + 46, name, nl);
     w->cdn += 46 + nl; w->n++;
     w->pos += 30u + (uint32_t)nl + bl;
     return w->err;
+}
+
+int zip_add(ZipWriter *w, const char *name, const uint8_t *data, size_t len)
+{
+    uint8_t *z = NULL;
+    size_t zl = 0;
+    int r;
+    if (len > 0x7FFFFFFFu) return w->err = -1;
+    if (len > 64 && !deflate_raw(data, len, &z, &zl) && zl < len)
+        r = add_entry(w, name, 8, crc32_of(data, len), z, (uint32_t)zl, (uint32_t)len);
+    else r = add_entry(w, name, 0, crc32_of(data, len), data, (uint32_t)len, (uint32_t)len);
+    free(z);
+    return r;
+}
+
+int zip_copy(ZipWriter *w, Zip *z, const char *name)
+{
+    Entry key, *e;
+    uint8_t h[30], *c;
+    int r;
+    key.name = (char *)name;
+    if (!z || !(e = bsearch(&key, z->e, (size_t)z->n, sizeof *z->e, by_name))) return w->err = -1;
+    if (fseek(z->f, (long)e->off, SEEK_SET) || fread(h, 1, 30, z->f) != 30 || le32(h) != 0x04034b50u ||
+        fseek(z->f, (long)e->off + 30 + le16(h + 26) + le16(h + 28), SEEK_SET)) return w->err = -1;
+    if (!(c = malloc(e->csize + 1)) || fread(c, 1, e->csize, z->f) != e->csize) { free(c); return w->err = -1; }
+    r = add_entry(w, e->name, e->method, e->crc, c, e->csize, e->usize);
+    free(c);
+    return r;
 }
 
 int zip_finish(ZipWriter *w)

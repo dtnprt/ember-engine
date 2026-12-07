@@ -21,9 +21,12 @@ $(OUT)/liblua.a: $(LUA_SRC)
 $(OUT)/ember.exe: src/main.c $(SRC) src/*.h src/*.inc $(OUT)/liblua.a
 	$(CC) $(CFLAGS) -o $@ src/main.c $(SRC) $(OUT)/liblua.a $(LDLIBS)
 
-$(OUT)/ember-windows.zip: $(OUT)/ember.exe
+$(OUT)/ember-edit.exe: tools/ember_edit.c tools/toolboot.h $(SRC) src/*.h src/*.inc $(OUT)/liblua.a
+	$(CC) $(CFLAGS) -o $@ tools/ember_edit.c $(SRC) $(OUT)/liblua.a $(LDLIBS)
+
+$(OUT)/ember-windows.zip: $(OUT)/ember.exe $(OUT)/ember-edit.exe
 	rm -rf $(PKG) $@ && mkdir -p $(PKG)/data $(PKG)/mods
-	cp $(OUT)/ember.exe $(SDL)/bin/SDL2.dll $(PKG)/
+	cp $(OUT)/ember.exe $(OUT)/ember-edit.exe $(SDL)/bin/SDL2.dll $(PKG)/
 	cp data/*.map data/*.refs $(PKG)/data/
 	cp -r mods/lib mods/README.md $(PKG)/mods/
 	cp LICENSE $(PKG)/LICENSE.txt

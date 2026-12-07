@@ -5,6 +5,7 @@
 #include "frconst.h"
 #include "pack.h"
 #include "mod.h"
+#include "debug.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -510,6 +511,7 @@ static int try_encounter(Game *g)
     unsigned et = encounter_type_at(g, g->x, g->y), beh = behavior_at(g, g->x, g->y);
     const WildArea *wa;
     int rate, roll, k, acc, lv, mn, mx, prev = g->last_behavior;
+    if (g->dbg_no_wild) return 0;
     g->last_behavior = (int)beh;
     water = et == 2 && g->save.avatar == 2;
     if ((et != 1 && !water) || !g->save.nparty || getenv("POKE_NO_WILD")) return 0;
@@ -1112,6 +1114,10 @@ void game_update(Game *g, unsigned buttons)
         unsigned b = behavior_at(g, tx, ty);
         int here_warp = warp_at(&g->map, g->x, g->y);
         if (here_warp >= 0 && behavior_at(g, g->x, g->y) == arrow_for(want)) { do_warp(g, here_warp); return; }   /* before water checks: the S.S. Anne gangway */
+        if (g->dbg_noclip && tx >= 0 && ty >= 0 && tx < g->map.w && ty < g->map.h && warp_at(&g->map, tx, ty) < 0) {
+            g->moving = 1; g->step_t = 0; g->step_len = 2;   /* debug: through walls, water and people */
+            return;
+        }
         if (field_try_move(g, want)) return;
         if (ledge_dir(b) == want && !blocked(g, tx + dx_of[want], ty + dy_of[want]) && object_at(g, tx, ty) < 0) {
             g->jumping = 1; g->step_t = 0;
@@ -1378,6 +1384,7 @@ void game_render(Game *g, uint32_t *fb)
         }
     }
     draw_bg(&g->map, fb, 2, camx, camy);
+    if (g->dbg_view) debug_draw_field(g, fb, camx, camy);
     gfx_fx.clear = g->map.pri.pal[0][0]; gfx_fx.camx = camx; gfx_fx.camy = camy;
     gfx_fx.outdoor = field_outdoors(g); gfx_fx.weather = field_weather(g);
     gfx_world_done(fb);

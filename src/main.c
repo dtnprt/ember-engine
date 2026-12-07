@@ -35,6 +35,7 @@
 #include <ctype.h>
 #include "gamedata.h"
 #include "touch.h"
+#include "debug.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -676,6 +677,7 @@ int main(int argc, char **argv)
         int running = 1, fullscreen = 0;
         unsigned prev = 0;
         Uint64 last, freq; double acc = 0;
+        int fast = 0, fps = 0, fps_n = 0; Uint32 fps_t = 0;
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) { fatal_screen(SDL_GetError()); return 1; }
 #ifdef __SWITCH__
         win = SDL_CreateWindow("ember-engine", 0, 0, 1280, 720, SDL_WINDOW_FULLSCREEN);
@@ -710,7 +712,17 @@ int main(int argc, char **argv)
                 if (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP)
                     touch_finger((long)e.tfinger.fingerId, e.type != SDL_FINGERUP, e.tfinger.x, e.tfinger.y);
                 if (e.type == SDL_APP_WILLENTERBACKGROUND) touch_reset();
+                if (e.type == SDL_TEXTINPUT && debug_menu_open()) debug_text(&game, e.text.text);
+                if (e.type == SDL_KEYDOWN && debug_menu_open() && !title.active) {    /* the debug menu takes the keyboard */
+                    SDL_Keycode k = e.key.keysym.sym;
+                    if (k == SDLK_F4) debug_toggle_menu(&game);
+                    else debug_key(&game, k == SDLK_UP ? DK_UP : k == SDLK_DOWN ? DK_DOWN : k == SDLK_LEFT ? DK_LEFT : k == SDLK_RIGHT ? DK_RIGHT :
+                                          k == SDLK_RETURN || k == SDLK_KP_ENTER ? DK_ENTER : k == SDLK_BACKSPACE ? DK_BACK : k == SDLK_ESCAPE ? DK_ESC : 0);
+                    continue;
+                }
                 if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+                    if (e.key.keysym.sym == SDLK_F3 && !title.active) game.dbg_view = !game.dbg_view;
+                    if (e.key.keysym.sym == SDLK_F4 && !title.active && !intro_on && !tscreen_on && !oak_on) debug_toggle_menu(&game);
                     if (e.key.keysym.sym == SDLK_ESCAPE) running = 0;
                     if (e.key.keysym.sym == SDLK_m) muted = !muted;
                     if (e.key.keysym.sym == SDLK_F1) { save_shot("shot.png", scale); printf("saved shot.png\n"); }
@@ -719,10 +731,14 @@ int main(int argc, char **argv)
                 }
             }
             b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(tw, th);
+            if (debug_menu_open()) b = 0;
             if (quit) running = 0;
+            fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB] != 0;      /* fast forward while held */
             now = SDL_GetPerformanceCounter();
-            acc += (double)(now - last) / (double)freq; last = now;
-            if (acc > 0.25) acc = 0.25;
+            acc += (double)(now - last) / (double)freq * (fast ? 4 : 1); last = now;
+            if (acc > (fast ? 1.0 : 0.25)) acc = fast ? 1.0 : 0.25;
+            fps_n++;
+            if (SDL_GetTicks() - fps_t >= 1000) { fps = fps_n; fps_n = 0; fps_t = SDL_GetTicks(); }
             while (acc >= FRAME_SECONDS) {
                 acc -= FRAME_SECONDS;
                 if (boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b)) {    /* intro, title screen, Oak (same as headless) */
@@ -762,6 +778,7 @@ int main(int argc, char **argv)
                 gfx_window(ow, oh);                         /* view=auto follows the window */
                 if (tex && outbuf) {
                     gfx_present(fb, view_w, view_h, outbuf, ow, oh);
+                    if (!title.active && !intro_on && !tscreen_on && !oak_on) debug_draw(&game, outbuf, ow, oh, fps, fast);
                     touch_draw(outbuf, ow, oh, b);
                     SDL_UpdateTexture(tex, NULL, outbuf, ow * 4);
                 }

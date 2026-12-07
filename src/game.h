@@ -253,6 +253,7 @@ typedef struct Game {
     int          battle_kind;      /* BK_*: set right before starting a special battle */
     int          shake_t, shake_n, shake_dur, shake_ax, shake_ay, shake_dx, shake_dy;   /* ShakeScreen / elevator */
     int          rng_seed;
+    int          dbg_view, dbg_noclip, dbg_no_wild;   /* developer tools (src/debug.c) */
 } Game;
 
 /* script.c */
