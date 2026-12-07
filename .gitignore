@@ -17,3 +17,6 @@ textures/
 *.gba
 *.cfg
 __pycache__/
+build-win/
+build-android/
+build-linux/

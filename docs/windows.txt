@@ -1,0 +1,17 @@
+ember-engine for Windows
+========================
+
+1. Put your own FireRed or LeafGreen ROM (.gba, German or English) into this folder, next to ember.exe.
+   You can also drag the .gba file onto ember.exe.
+2. Start ember.exe.
+
+The save file is written next to the ROM (<rom name>.esav), the options to ember.cfg.
+
+Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
+F2 options, M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads work too.
+
+Mods: ember.exe rom.gba --mod mods\<name>      Script export: ember.exe rom.gba --export-lua <folder>
+(from a command prompt in this folder). See mods\README.md.
+
+Not affiliated with Nintendo, Creatures, Game Freak or The Pokemon Company. No game data is included.
+License: MIT (LICENSE.txt).

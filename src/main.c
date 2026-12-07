@@ -549,6 +549,7 @@ int main(int argc, char **argv)
     if (sym && export_dir) {                                /* ROM scripts -> Lua files (mods/export), then quit */
         char *base = SDL_GetBasePath();
         snprintf(export_mod, sizeof export_mod, "%s../mods/export/main.lua", base ? base : "");
+        if (!file_exists(export_mod)) snprintf(export_mod, sizeof export_mod, "%smods/export/main.lua", base ? base : "");
         if (!file_exists(export_mod)) snprintf(export_mod, sizeof export_mod, "mods/export/main.lua");
         export_mod[strlen(export_mod) - 9] = 0;
         SDL_free(base);

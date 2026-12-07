@@ -88,3 +88,27 @@ $(LUALIB): $(LUA_SRC) third_party/lua/*.h
 	@mkdir -p build/lua
 	cd build/lua && $(CC) -O2 -std=gnu99 -w -c $(addprefix ../../,$(LUA_SRC))
 	ar rcs $@ build/lua/*.o
+
+# Windows .zip (MinGW-w64 cross build in a container, see tools/containers/windows.Containerfile)
+WIN_IMAGE ?= localhost/ember-mingw
+windows:
+	$(CONTAINER) image exists $(WIN_IMAGE) || $(CONTAINER) build -t $(WIN_IMAGE) -f tools/containers/windows.Containerfile tools/containers
+	$(CONTAINER) run --rm -v $(CURDIR):/work:Z -w /work $(WIN_IMAGE) make -j2 -f Makefile.windows
+.PHONY: windows
+
+# Linux release .tar.gz (built on Ubuntu 22.04 in a container for an older glibc)
+LINUX_IMAGE ?= localhost/ember-linux
+linux:
+	$(CONTAINER) image exists $(LINUX_IMAGE) || $(CONTAINER) build -t $(LINUX_IMAGE) -f tools/containers/linux.Containerfile tools/containers
+	$(CONTAINER) run --rm -v $(CURDIR):/work:Z -w /work $(LINUX_IMAGE) make -j2 linux-package
+linux-package:
+	rm -rf build-linux && mkdir -p build-linux/ember-linux/data build-linux/ember-linux/mods build-linux/lua
+	cd build-linux/lua && $(CC) -O2 -std=gnu99 -w -c $(addprefix ../../,$(LUA_SRC))
+	ar rcs build-linux/liblua.a build-linux/lua/*.o
+	$(CC) -O2 -Wall -std=c99 -o build-linux/ember-linux/ember src/main.c $(SRC) build-linux/liblua.a -lm `sdl2-config --cflags --libs`
+	strip build-linux/ember-linux/ember
+	cp data/*.map data/*.refs build-linux/ember-linux/data/
+	cp -r mods/lib mods/export mods/README.md build-linux/ember-linux/mods/
+	cp LICENSE build-linux/ember-linux/ && cp docs/linux.txt build-linux/ember-linux/README.txt
+	cd build-linux && tar czf ember-linux-x86_64.tar.gz ember-linux
+.PHONY: linux linux-package

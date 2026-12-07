@@ -1,0 +1,35 @@
+# Windows build (x86_64, MinGW-w64), run inside the container from tools/containers/windows.Containerfile:
+#   make windows        (from the main Makefile)
+# Output: build-win/ember-windows.zip (ember.exe, SDL2.dll, symbol maps, Lua libs and mods)
+CC      := x86_64-w64-mingw32-gcc
+AR      := x86_64-w64-mingw32-ar
+SDL     ?= /opt/sdl2
+OUT     := build-win
+CFLAGS  := -O2 -Wall -std=c99 -I$(SDL)/include -Dmain=SDL_main
+LDLIBS  := -L$(SDL)/lib -lmingw32 -lSDL2main -lSDL2 -lm -mwindows -static-libgcc
+SRC     := $(filter-out src/main.c,$(wildcard src/*.c))
+LUA_SRC := $(filter-out third_party/lua/lua.c third_party/lua/luac.c,$(wildcard third_party/lua/*.c))
+PKG     := $(OUT)/ember-windows
+
+all: $(OUT)/ember-windows.zip
+
+$(OUT)/liblua.a: $(LUA_SRC)
+	@mkdir -p $(OUT)/lua
+	cd $(OUT)/lua && $(CC) -O2 -std=gnu99 -w -c $(addprefix ../../,$^)
+	$(AR) rcs $@ $(OUT)/lua/*.o
+
+$(OUT)/ember.exe: src/main.c $(SRC) src/*.h src/*.inc $(OUT)/liblua.a
+	$(CC) $(CFLAGS) -o $@ src/main.c $(SRC) $(OUT)/liblua.a $(LDLIBS)
+
+$(OUT)/ember-windows.zip: $(OUT)/ember.exe
+	rm -rf $(PKG) $@ && mkdir -p $(PKG)/data $(PKG)/mods
+	cp $(OUT)/ember.exe $(SDL)/bin/SDL2.dll $(PKG)/
+	cp data/*.map data/*.refs $(PKG)/data/
+	cp -r mods/lib mods/export mods/README.md $(PKG)/mods/
+	cp LICENSE $(PKG)/LICENSE.txt
+	cp docs/windows.txt $(PKG)/README.txt
+	cd $(OUT) && zip -qr ember-windows.zip ember-windows
+
+clean:
+	rm -rf $(OUT)
+.PHONY: all clean

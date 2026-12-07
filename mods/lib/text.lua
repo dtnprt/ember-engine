@@ -61,7 +61,12 @@ function M.decode(off, max)
     if b == 0xFC or b == 0xFD then
       local a = ember.u8(off + n + 1)
       local name
-      for k, v in pairs(charmap.codes) do if v[1] == b and v[2] == a and #v == 2 then name = k break end end
+      for k, v in pairs(charmap.codes) do                  -- deterministic: field names before battle ones, then shortest
+        if v[1] == b and v[2] == a and #v == 2 then
+          local function rank(n) return (n:match("^B_") and 1000 or 0) + #n end
+          if not name or rank(k) < rank(name) or (rank(k) == rank(name) and k < name) then name = k end
+        end
+      end
       t[#t + 1] = "{" .. (name or ("%02X %02X"):format(b, a)) .. "}"
       n = n + 2
     else

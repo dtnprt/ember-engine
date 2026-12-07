@@ -1,0 +1,15 @@
+ember-engine for Linux (x86_64)
+===============================
+
+Needs SDL2 (Debian/Ubuntu: sudo apt install libsdl2-2.0-0, Arch: sudo pacman -S sdl2, Fedora: sudo dnf install SDL2).
+
+1. Put your own FireRed or LeafGreen ROM (.gba, German or English) into this folder, next to "ember".
+2. Run ./ember   (or ./ember path/to/rom.gba)
+
+The save file is written next to the ROM (<rom name>.esav), the options to ember.cfg.
+Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
+F2 options, M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads work too.
+Mods: ./ember rom.gba --mod mods/<name>   Script export: ./ember rom.gba --export-lua <folder>   (mods/README.md)
+
+Not affiliated with Nintendo, Creatures, Game Freak or The Pokemon Company. No game data is included.
+License: MIT (LICENSE).
