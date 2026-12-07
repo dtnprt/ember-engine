@@ -39,12 +39,18 @@ static const uint32_t C_BG = RGB(30, 32, 38), C_PANEL = RGB(42, 45, 54), C_LINE 
 
 enum { MODE_TILES, MODE_PERM, MODE_EVENTS };
 enum { K_OBJ, K_WARP, K_SIGN, K_TRIG, NKIND };
-static const char *const kind_list[NKIND] = { "objects", "warps", "signs", "triggers" };
-static const char *const kind_name[NKIND] = { "Object", "Warp", "Sign", "Trigger" };
-static const uint32_t kind_col[NKIND] = { RGB(80, 220, 255), RGB(255, 80, 220), RGB(255, 220, 60), RGB(90, 230, 110) };
+#define K_CONN NKIND                           /* connections: in the header's list, not on the map */
+static const char *const kind_list[NKIND + 1] = { "objects", "warps", "signs", "triggers", "connections" };
+static const char *const kind_name[NKIND + 1] = { "Object", "Warp", "Sign", "Trigger", "Connection" };
+static const uint32_t kind_col[NKIND + 1] = { RGB(80, 220, 255), RGB(255, 80, 220), RGB(255, 220, 60), RGB(90, 230, 110), RGB(230, 230, 230) };
 
 /* ---- the pack and its maps ---------------------------------------------------------------------- */
-typedef struct { char name[96]; int w, h; uint16_t *grid; int dirty; } Layout;
+typedef struct {
+    char name[96], pri[96], sec[96];           /* layouts/<name>.lua: size, border, tilesets */
+    int w, h, bw, bh; uint16_t border[16];
+    uint16_t *grid;                            /* layouts/<name>.bin; shared by the maps using the layout */
+    int dirty, lua_dirty;
+} Layout;
 typedef struct { char id[96]; int group, num; int loaded, ref, dirty; Map m; Layout *lay; } EdMap;
 
 static World W; static Rom R;
@@ -69,6 +75,8 @@ static int pal_scroll, list_scroll;
 static char filter[64]; static int filter_focus;
 static char status[256]; static uint32_t status_col;
 static int editing; static char edit_key[64], edit_buf[256];
+enum { MODAL_NONE, MODAL_NEWMAP, MODAL_FIND };
+static int modal; static char modal_title[256], modal_buf[160];
 static int quit;
 
 /* mouse, for the immediate-mode widgets of one frame */
@@ -203,17 +211,108 @@ static int ev_pos(int k, int i, int *x, int *y)
     return ok;
 }
 
-/* ---- loading maps ------------------------------------------------------------------------------ */
+/* ---- layouts ------------------------------------------------------------------------------------ */
+static int layout_parse(const char *src, size_t len, Layout *l)
+{
+    int t, i;
+    if (lua_table_from(src, len, "layout")) return -1;
+    t = lua_gettop(L);
+    l->w = t_int(t, "width", 0); l->h = t_int(t, "height", 0);
+    l->bw = t_int(t, "border_width", 2); l->bh = t_int(t, "border_height", 2);
+    if (l->bw < 1 || l->bh < 1 || l->bw * l->bh > 16) { l->bw = 2; l->bh = 2; }
+    lua_getfield(L, t, "border");
+    for (i = 0; i < l->bw * l->bh; i++) {
+        lua_rawgeti(L, -1, i + 1);
+        l->border[i] = (uint16_t)(lua_isnumber(L, -1) ? lua_tointeger(L, -1) : 0);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    t_str(t, "primary", l->pri, sizeof l->pri); t_str(t, "secondary", l->sec, sizeof l->sec);
+    lua_pop(L, 1);
+    return 0;
+}
+
+/* layouts/<name>.lua in the converter's format */
+static char *layout_lua(const Layout *l, size_t *len)
+{
+    char *o = malloc(1024);
+    int n, i;
+    if (!o) return NULL;
+    n = snprintf(o, 1024, "return {\n  width = %d, height = %d,\n  border_width = %d, border_height = %d, border = {", l->w, l->h, l->bw, l->bh);
+    for (i = 0; i < l->bw * l->bh; i++) n += snprintf(o + n, 1024 - (size_t)n, "%s0x%04X", i ? ", " : "", l->border[i]);
+    n += snprintf(o + n, 1024 - (size_t)n, "},\n  primary = \"%s\", secondary = \"%s\",\n}\n", l->pri, l->sec);
+    *len = (size_t)n;
+    return o;
+}
+
 static Layout *layout_of(const char *name, Map *m)
 {
     int i;
+    Layout *l;
+    char rel[160];
+    uint8_t *src;
+    size_t len;
     for (i = 0; i < nlayouts; i++)
         if (!strcmp(layouts[i].name, name)) { free(m->grid); m->grid = layouts[i].grid; return &layouts[i]; }
     if (nlayouts == (int)(sizeof layouts / sizeof *layouts)) return NULL;
-    snprintf(layouts[nlayouts].name, sizeof layouts[nlayouts].name, "%s", name);
-    layouts[nlayouts].w = m->w; layouts[nlayouts].h = m->h; layouts[nlayouts].grid = m->grid;
-    return &layouts[nlayouts++];
+    l = &layouts[nlayouts];
+    memset(l, 0, sizeof *l);
+    snprintf(l->name, sizeof l->name, "%s", name);
+    snprintf(rel, sizeof rel, "layouts/%.96s.lua", name);
+    if (!(src = pack_read(W.pack, rel, &len))) return NULL;
+    i = layout_parse((const char *)src, len, l);
+    free(src);
+    if (i) return NULL;
+    l->w = m->w; l->h = m->h; l->grid = m->grid;
+    nlayouts++;
+    return l;
 }
+
+/* a new grid for a layout (owned by it), for every loaded map that uses it */
+static void layout_set_grid(Layout *l, int w, int h, uint16_t *grid)
+{
+    int i;
+    if (grid != l->grid) free(l->grid);
+    l->grid = grid; l->w = w; l->h = h;
+    for (i = 0; i < nmaps; i++)
+        if (maps[i].loaded && maps[i].lay == l) { maps[i].m.grid = grid; maps[i].m.w = w; maps[i].m.h = h; }
+    for (i = 0; i < nmaps; i++)
+        if (maps[i].loaded && maps[i].lay == l) {
+            int k;
+            maps[i].m.bw = l->bw; maps[i].m.bh = l->bh;
+            for (k = 0; k < 16; k++) maps[i].m.border[k] = l->border[k];
+        }
+}
+
+static uint16_t border_at(const Layout *l, int x, int y)
+{
+    return l->border[(((y % l->bh) + l->bh) % l->bh) * l->bw + (((x % l->bw) + l->bw) % l->bw)];
+}
+
+/* new size: the old blocks stay at the top left, new ones are the border's, blocked */
+static void layout_resize(Layout *l, int nw, int nh)
+{
+    uint16_t *g = malloc((size_t)nw * nh * 2);
+    int x, y;
+    if (!g) return;
+    for (y = 0; y < nh; y++)
+        for (x = 0; x < nw; x++)
+            g[y * nw + x] = x < l->w && y < l->h ? l->grid[y * l->w + x] : (uint16_t)((border_at(l, x, y) & 0x3FF) | 1 << 10);
+    layout_set_grid(l, nw, nh, g);
+    l->dirty = l->lua_dirty = 1;
+}
+
+static void border_resize(Layout *l, int bw, int bh)
+{
+    uint16_t nb[16];
+    int x, y;
+    for (y = 0; y < bh; y++) for (x = 0; x < bw; x++) nb[y * bw + x] = border_at(l, x, y);
+    memcpy(l->border, nb, sizeof nb);
+    l->bw = bw; l->bh = bh; l->lua_dirty = 1;
+    layout_set_grid(l, l->w, l->h, l->grid);
+}
+
+/* ---- loading maps ------------------------------------------------------------------------------ */
 
 static int load_map(int i)
 {
@@ -267,20 +366,77 @@ static void draw_metatile(Surf *s, const Map *m, unsigned id, int x, int y, int 
         for (k = 0; k < 4; k++) draw_tile8(s, m, mt[layer * 4 + k], x + (k & 1) * 8 * sc, y + (k >> 1) * 8 * sc, sc);
 }
 
+#define MARGIN 8                               /* blocks drawn around the map: connected maps, else the border */
+static struct { int dir, off, idx; } nb[8]; static int nnb;
+
 static void render_block(int bx, int by)
 {
     Surf s;
     s.px = mapimg; s.w = mapimg_w; s.h = mapimg_h; s.stride = mapimg_w;
-    draw_metatile(&s, M, M->grid[by * M->w + bx] & 0x3FF, bx * 16, by * 16, 1);
+    draw_metatile(&s, M, M->grid[by * M->w + bx] & 0x3FF, (bx + MARGIN) * 16, (by + MARGIN) * 16, 1);
+}
+
+static int load_map(int i);
+static int find_map(const char *id);
+
+/* the connections of the current map, with their maps loaded */
+static void find_neighbours(void)
+{
+    int t, n, i;
+    nnb = 0;
+    push_map_table(cur); t = lua_gettop(L);
+    lua_getfield(L, t, "connections");
+    n = lua_istable(L, -1) ? (int)lua_rawlen(L, -1) : 0;
+    for (i = 1; i <= n && nnb < 8; i++) {
+        char dir[16], id[96];
+        int k, d;
+        lua_rawgeti(L, t + 1, i);
+        t_str(t + 2, "dir", dir, sizeof dir); t_str(t + 2, "map", id, sizeof id);
+        nb[nnb].off = t_int(t + 2, "offset", 0);
+        lua_pop(L, 1);
+        d = !strcmp(dir, "north") ? DIR_NORTH : !strcmp(dir, "south") ? DIR_SOUTH : !strcmp(dir, "west") ? DIR_WEST : !strcmp(dir, "east") ? DIR_EAST : 0;
+        if (!d || (k = find_map(id)) < 0 || load_map(k)) continue;
+        nb[nnb].dir = d; nb[nnb].idx = k; nnb++;
+    }
+    lua_pop(L, 2);
+}
+
+static void render_outside(int x, int y)
+{
+    Surf s;
+    const Map *src = M;
+    unsigned id = border_at(maps[cur].lay, x, y) & 0x3FF;
+    int i, px = (x + MARGIN) * 16, py = (y + MARGIN) * 16, j;
+    for (i = 0; i < nnb; i++) {
+        const Map *n = &maps[nb[i].idx].m;
+        int nx = -1, ny = -1;
+        if (nb[i].dir == DIR_NORTH && y < 0) { nx = x - nb[i].off; ny = n->h + y; }
+        else if (nb[i].dir == DIR_SOUTH && y >= M->h) { nx = x - nb[i].off; ny = y - M->h; }
+        else if (nb[i].dir == DIR_WEST && x < 0) { nx = n->w + x; ny = y - nb[i].off; }
+        else if (nb[i].dir == DIR_EAST && x >= M->w) { nx = x - M->w; ny = y - nb[i].off; }
+        if (nx >= 0 && ny >= 0 && nx < n->w && ny < n->h) { src = n; id = n->grid[ny * n->w + nx] & 0x3FF; break; }
+    }
+    s.px = mapimg; s.w = mapimg_w; s.h = mapimg_h; s.stride = mapimg_w;
+    draw_metatile(&s, src, id, px, py, 1);
+    for (j = 0; j < 16; j++)                                  /* dimmed: it is not this map */
+        for (i = 0; i < 16; i++) {
+            uint32_t *c = &mapimg[(size_t)(py + j) * mapimg_w + px + i];
+            *c = 0xFF000000u | ((*c >> 1) & 0x7F7F7F) | (src == M ? 0 : 0x101010);
+        }
 }
 
 static void render_map(void)
 {
     int x, y;
     free(mapimg);
-    mapimg_w = M->w * 16; mapimg_h = M->h * 16;
+    mapimg_w = (M->w + 2 * MARGIN) * 16; mapimg_h = (M->h + 2 * MARGIN) * 16;
     mapimg = malloc((size_t)mapimg_w * mapimg_h * 4);
-    for (y = 0; y < M->h; y++) for (x = 0; x < M->w; x++) render_block(x, y);
+    find_neighbours();
+    for (y = -MARGIN; y < M->h + MARGIN; y++)
+        for (x = -MARGIN; x < M->w + MARGIN; x++) {
+            if (x >= 0 && y >= 0 && x < M->w && y < M->h) render_block(x, y);
+            else render_outside(x, y);
+        }
 }
 
 static int vw(void) { return fbw - LEFT_W - RIGHT_W; }
@@ -321,7 +477,7 @@ static int find_map(const char *id)
 }
 
 /* ---- undo ---------------------------------------------------------------------------------------- */
-typedef struct { int map; Layout *lay; uint16_t *grid; char *events; } Snap;
+typedef struct { int map; Layout *lay; uint16_t *grid; int w, h, bw, bh; uint16_t border[16]; char *events; } Snap;
 static Snap undo[200], redo[200]; static int nundo, nredo;
 
 static void snap_free(Snap *s) { free(s->grid); free(s->events); memset(s, 0, sizeof *s); }
@@ -333,6 +489,8 @@ static Snap snap_take(int map, int grid)
     s.map = map;
     if (grid) {
         s.lay = maps[map].lay;
+        s.w = s.lay->w; s.h = s.lay->h; s.bw = s.lay->bw; s.bh = s.lay->bh;
+        memcpy(s.border, s.lay->border, sizeof s.border);
         if ((s.grid = malloc((size_t)s.lay->w * s.lay->h * 2))) memcpy(s.grid, s.lay->grid, (size_t)s.lay->w * s.lay->h * 2);
     } else { push_map_table(map); s.events = serialize_top(NULL); lua_pop(L, 1); }
     return s;
@@ -352,8 +510,13 @@ static void snap_restore(Snap *s)
 {
     if (s->map != cur) open_map(s->map);
     if (s->grid) {
-        memcpy(s->lay->grid, s->grid, (size_t)s->lay->w * s->lay->h * 2);
+        int resized = s->w != s->lay->w || s->h != s->lay->h || s->bw != s->lay->bw || s->bh != s->lay->bh ||
+                      memcmp(s->border, s->lay->border, sizeof s->border);
+        s->lay->bw = s->bw; s->lay->bh = s->bh; memcpy(s->lay->border, s->border, sizeof s->border);
+        layout_set_grid(s->lay, s->w, s->h, s->grid);
+        s->grid = NULL;                                        /* the layout owns it now */
         s->lay->dirty = 1;
+        if (resized) s->lay->lua_dirty = 1;
         if (maps[s->map].lay == s->lay) render_map();
     } else if (s->events && !lua_table_from(s->events, strlen(s->events), "undo")) {
         luaL_unref(L, LUA_REGISTRYINDEX, maps[s->map].ref);
@@ -369,7 +532,7 @@ static void undo_step(Snap *from, int *nfrom, Snap *to, int *nto)
     if (!*nfrom) return;
     s = from[--*nfrom];
     if (*nto == 200) { snap_free(&to[0]); memmove(to, to + 1, sizeof undo - sizeof *undo); (*nto)--; }
-    to[(*nto)++] = snap_take(s.map, s.grid != NULL);
+    to[(*nto)++] = snap_take(s.map, s.lay != NULL);
     snap_restore(&s);
     snap_free(&s);
 }
@@ -390,6 +553,13 @@ static int save_all(void)
             paths[n] = malloc(200); snprintf(paths[n], 200, "layouts/%.96s.bin", l->name);
             names[n] = paths[n]; data[n] = b; lens[n] = (size_t)l->w * l->h * 2; n++;
         }
+    for (i = 0; i < nlayouts && n < 1200; i++)
+        if (layouts[i].lua_dirty) {
+            paths[n] = malloc(200); snprintf(paths[n], 200, "layouts/%.96s.lua", layouts[i].name);
+            names[n] = paths[n];
+            if (!(data[n] = (uint8_t *)layout_lua(&layouts[i], &lens[n]))) { free(paths[n]); continue; }
+            n++;
+        }
     for (i = 0; i < nmaps && n < 1200; i++)
         if (maps[i].loaded && maps[i].dirty) {
             char *t;
@@ -402,7 +572,7 @@ static int save_all(void)
     rc = pack_write(W.pack, n, names, data, lens, &err);
     for (i = 0; i < n; i++) { free(paths[i]); free((void *)data[i]); }
     if (rc) { say(C_WARN, "save failed: %s", err); return -1; }
-    for (i = 0; i < nlayouts; i++) layouts[i].dirty = 0;
+    for (i = 0; i < nlayouts; i++) layouts[i].dirty = layouts[i].lua_dirty = 0;
     for (i = 0; i < nmaps; i++) maps[i].dirty = 0;
     say(RGB(120, 230, 120), "saved %d file%s", n, n == 1 ? "" : "s");
     return 0;
@@ -411,8 +581,113 @@ static int save_all(void)
 static int any_dirty(void)
 {
     int i;
-    for (i = 0; i < nlayouts; i++) if (layouts[i].dirty) return 1;
+    for (i = 0; i < nlayouts; i++) if (layouts[i].dirty || layouts[i].lua_dirty) return 1;
     for (i = 0; i < nmaps; i++) if (maps[i].dirty) return 1;
+    return 0;
+}
+
+/* text with line inserted before its last '}' (the end of a returned table) */
+static char *insert_before_brace(const char *rel, const char *line, size_t *len)
+{
+    size_t n, ll = strlen(line);
+    char *src = (char *)pack_read(W.pack, rel, &n), *o, *end;
+    if (!src) return NULL;
+    src = realloc(src, n + 1); src[n] = 0;
+    if (!(end = strrchr(src, '}')) || !(o = malloc(n + ll + 1))) { free(src); return NULL; }
+    memcpy(o, src, (size_t)(end - src));
+    memcpy(o + (end - src), line, ll);
+    memcpy(o + (end - src) + ll, end, n - (size_t)(end - src));
+    *len = n + ll;
+    free(src);
+    return o;
+}
+
+static void open_map(int i);
+
+/* "MAP_ID W H": a new map like the current one (header, tilesets, border), empty, in its map group */
+static int create_map(const char *spec)
+{
+    char id[96], lname[120], rel[6][200], line[3][200], *text[6];
+    const char *names[6]; const uint8_t *data[6]; size_t lens[6];
+    const char *err = "";
+    int w = 0, h = 0, g, num = -1, i, k, t, nt, rc;
+    Layout nl, *cl;
+    uint16_t *grid;
+    if (sscanf(spec, "%95s %d %d", id, &w, &h) != 3 || strncmp(id, "MAP_", 4) || w < 1 || h < 1 || w > 255 || h > 255) {
+        say(C_WARN, "new map: MAP_NAME WIDTH HEIGHT"); return -1;
+    }
+    for (i = 0; id[i]; i++) if (!isupper((unsigned char)id[i]) && !isdigit((unsigned char)id[i]) && id[i] != '_') { say(C_WARN, "map names: A-Z, 0-9 and _"); return -1; }
+    if (find_map(id) >= 0) { say(C_WARN, "%s exists", id); return -1; }
+    if (any_dirty() && save_all()) return -1;
+    g = maps[cur].group;
+    for (i = 0; i < nmaps; i++) if (maps[i].group == g && maps[i].num > num) num = maps[i].num;
+    if (++num > 255) { say(C_WARN, "map group %d is full", g); return -1; }
+    snprintf(lname, sizeof lname, "%s_Layout", id + 4);
+    snprintf(rel[0], sizeof rel[0], "layouts/%s.lua", lname);
+    { uint8_t *x = pack_read(W.pack, rel[0], &lens[0]); if (x) { free(x); say(C_WARN, "layout %s exists", lname); return -1; } }
+    cl = maps[cur].lay;
+    nl = *cl;
+    snprintf(nl.name, sizeof nl.name, "%.90s", lname);
+    nl.w = w; nl.h = h;
+    if (!(grid = malloc((size_t)w * h * 2))) return -1;
+    for (k = 0; k < w * h; k++) grid[k] = (uint16_t)((stamp[0] & 0x3FF) | 3 << 12);   /* the stamp's metatile, walkable */
+    /* files: layout .lua/.bin, map .lua, scripts, the indexes */
+    text[0] = layout_lua(&nl, &lens[0]);
+    snprintf(rel[1], sizeof rel[1], "layouts/%s.bin", lname);
+    text[1] = malloc((size_t)w * h * 2); lens[1] = (size_t)w * h * 2;
+    for (k = 0; text[1] && k < w * h; k++) { text[1][k * 2] = (char)(grid[k] & 0xFF); text[1][k * 2 + 1] = (char)(grid[k] >> 8); }
+    free(grid);
+    push_map_table(cur); t = lua_gettop(L);
+    lua_newtable(L); nt = t + 1;
+    lua_pushnil(L);
+    while (lua_next(L, t)) {                                   /* the header's plain values */
+        if (lua_type(L, -2) == LUA_TSTRING && !lua_istable(L, -1)) { lua_pushvalue(L, -2); lua_insert(L, -2); lua_rawset(L, nt); }
+        else lua_pop(L, 1);
+    }
+    lua_pushstring(L, id); lua_setfield(L, nt, "id");
+    lua_pushinteger(L, g); lua_setfield(L, nt, "group");
+    lua_pushinteger(L, num); lua_setfield(L, nt, "num");
+    lua_pushstring(L, lname); lua_setfield(L, nt, "layout");
+    lua_pushnil(L); lua_setfield(L, nt, "map_scripts");
+    for (k = 0; k <= NKIND; k++) { lua_newtable(L); lua_setfield(L, nt, kind_list[k]); }
+    text[2] = serialize_top(&lens[2]);
+    lua_pop(L, 2);
+    snprintf(rel[2], sizeof rel[2], "maps/%s.lua", id);
+    snprintf(rel[3], sizeof rel[3], "maps/index.lua");
+    snprintf(line[0], sizeof line[0], "  {group = %d, num = %d, id = \"%s\"},\n", g, num, id);
+    text[3] = insert_before_brace(rel[3], line[0], &lens[3]);
+    snprintf(rel[4], sizeof rel[4], "scripts/index.lua");
+    snprintf(line[1], sizeof line[1], "  \"maps/%s.lua\",\n", id);
+    text[4] = insert_before_brace(rel[4], line[1], &lens[4]);
+    snprintf(rel[5], sizeof rel[5], "scripts/constants.lua");
+    snprintf(line[2], sizeof line[2], "  %s = 0x%X,\n", id, g << 8 | num);
+    text[5] = insert_before_brace(rel[5], line[2], &lens[5]);
+    for (k = 0; k < 6; k++) { names[k] = rel[k]; data[k] = (const uint8_t *)text[k]; }
+    rc = 0;
+    for (k = 0; k < 6; k++) if (!text[k]) rc = -1;
+    if (!rc) {
+        static char script_rel[200], script_text[] = "-- event scripts (ember-edit)\n";
+        const char *n2[7]; const uint8_t *d2[7]; size_t l2[7];
+        for (k = 0; k < 6; k++) { n2[k] = names[k]; d2[k] = data[k]; l2[k] = lens[k]; }
+        snprintf(script_rel, sizeof script_rel, "scripts/maps/%s.lua", id);
+        n2[6] = script_rel; d2[6] = (const uint8_t *)script_text; l2[6] = strlen(script_text);
+        rc = pack_write(W.pack, 7, n2, d2, l2, &err);
+    }
+    for (k = 0; k < 6; k++) free(text[k]);
+    if (rc || pack_reload_maps(W.pack)) { say(C_WARN, "new map failed: %s", err); return -1; }
+    /* into the list, in name order */
+    for (k = 0; k < nmaps && strcmp(maps[k].id, id) < 0; k++) ;
+    memmove(&maps[k + 1], &maps[k], (size_t)(nmaps - k) * sizeof *maps);
+    memset(&maps[k], 0, sizeof maps[k]);
+    snprintf(maps[k].id, sizeof maps[k].id, "%s", id);
+    maps[k].group = g; maps[k].num = num;
+    nmaps++;
+    if (cur >= k) cur++;
+    M = &maps[cur].m;
+    for (i = 0; i < nundo; i++) if (undo[i].map >= k) undo[i].map++;
+    for (i = 0; i < nredo; i++) if (redo[i].map >= k) redo[i].map++;
+    open_map(k);
+    say(RGB(120, 230, 120), "%s made (%dx%d, map %d.%d)", id, w, h, g, num);
     return 0;
 }
 
@@ -515,10 +790,11 @@ static void ev_add(int k)
     if (k == K_OBJ) for (i = 1; i <= n; i++) { lua_rawgeti(L, l, i); if (lua_istable(L, -1) && t_int(lua_gettop(L), "id", 0) > maxid) maxid = t_int(lua_gettop(L), "id", 0); lua_pop(L, 1); }
     lua_newtable(L);
 #define SETI(key, v) (lua_pushinteger(L, (v)), lua_setfield(L, -2, key))
+    if (k == K_CONN) { lua_pushstring(L, "north"); lua_setfield(L, -2, "dir"); SETI("offset", 0); lua_pushstring(L, maps[cur].id); lua_setfield(L, -2, "map"); }
     if (k == K_OBJ) SETI("id", maxid + 1);
     if (k == K_OBJ) SETI("gfx", 0);
-    SETI("x", cursor_x); SETI("y", cursor_y);
-    if (k != K_TRIG) SETI("elevation", k == K_OBJ ? 3 : 0);
+    if (k != K_CONN) { SETI("x", cursor_x); SETI("y", cursor_y); }
+    if (k != K_TRIG && k != K_CONN) SETI("elevation", k == K_OBJ ? 3 : 0);
     if (k == K_OBJ) { SETI("movement", 8); SETI("range_x", 0); SETI("range_y", 0); SETI("trainer_type", 0); SETI("trainer_range", 0); SETI("reveal_flag", 0); SETI("flag", 0); }
     if (k == K_WARP) { lua_pushstring(L, maps[cur].id); lua_setfield(L, -2, "map"); SETI("warp", 0); }
     if (k == K_SIGN) SETI("kind", 0);
@@ -529,7 +805,8 @@ static void ev_add(int k)
     maps[cur].dirty = 1;
     sel_kind = k; sel_idx = n + 1;
     (void)id;
-    say(C_DIM, "new %s at %d,%d", kind_name[k], cursor_x, cursor_y);
+    if (k == K_CONN) say(C_DIM, "new connection: set its direction, map and offset");
+    else say(C_DIM, "new %s at %d,%d", kind_name[k], cursor_x, cursor_y);
 }
 
 static void ev_delete(void)
@@ -544,7 +821,57 @@ static void ev_delete(void)
     lua_pop(L, 1);
     maps[cur].dirty = 1;
     say(C_DIM, "%s %d deleted", kind_name[sel_kind], sel_idx);
+    if (sel_kind == K_CONN) { sel_kind = -1; render_map(); }
     sel_kind = -1;
+}
+
+static const char *opposite(const char *d)
+{
+    return !strcmp(d, "north") ? "south" : !strcmp(d, "south") ? "north" : !strcmp(d, "west") ? "east" :
+           !strcmp(d, "east") ? "west" : !strcmp(d, "dive") ? "emerge" : !strcmp(d, "emerge") ? "dive" : d;
+}
+
+/* the selected connection's way back, in the connected map: added, or corrected */
+static void mirror_connection(void)
+{
+    char dir[16], id[96];
+    int l, off, t, n, i, k, found = 0;
+    if (sel_kind != K_CONN) return;
+    l = push_list(K_CONN);
+    lua_rawgeti(L, l, sel_idx);
+    t_str(l + 1, "dir", dir, sizeof dir); t_str(l + 1, "map", id, sizeof id); off = t_int(l + 1, "offset", 0);
+    lua_pop(L, 2);
+    if ((k = find_map(id)) < 0 || k == cur || load_map(k)) { say(C_WARN, "no other map %s", id); return; }
+    push_map_table(k); t = lua_gettop(L);
+    lua_getfield(L, t, "connections");
+    if (!lua_istable(L, -1)) { lua_pop(L, 1); lua_newtable(L); lua_pushvalue(L, -1); lua_setfield(L, t, "connections"); }
+    n = (int)lua_rawlen(L, t + 1);
+    for (i = 1; i <= n && !found; i++) {
+        char m2[96];
+        lua_rawgeti(L, t + 1, i);
+        t_str(t + 2, "map", m2, sizeof m2);
+        if (!strcmp(m2, maps[cur].id)) found = i;
+        lua_pop(L, 1);
+    }
+    if (found) lua_rawgeti(L, t + 1, found);
+    else { lua_newtable(L); lua_pushvalue(L, -1); lua_rawseti(L, t + 1, n + 1); }
+    lua_pushstring(L, opposite(dir)); lua_setfield(L, -2, "dir");
+    lua_pushinteger(L, -off); lua_setfield(L, -2, "offset");
+    lua_pushstring(L, maps[cur].id); lua_setfield(L, -2, "map");
+    lua_pop(L, 3);
+    maps[k].dirty = 1;
+    say(C_DIM, "%s: %s connection back %s", id, found ? "corrected the" : "added a", opposite(dir));
+}
+
+static void follow_connection(void)
+{
+    char id[96];
+    int l, k;
+    l = push_list(K_CONN);
+    lua_rawgeti(L, l, sel_idx);
+    t_str(l + 1, "map", id, sizeof id);
+    lua_pop(L, 2);
+    if ((k = find_map(id)) >= 0) open_map(k); else say(C_WARN, "no map %s", id);
 }
 
 /* opens the target of the selected warp and selects the warp it arrives at */
@@ -601,10 +928,15 @@ static void draw_map_list(void)
 {
     int y = TOP_H + 34, i, row = 0, first = list_scroll;
     dbg_fill(&scr, 0, TOP_H, LEFT_W, fbh - TOP_H - BOT_H, C_PANEL);
-    dbg_fill(&scr, 8, TOP_H + 6, LEFT_W - 16, 22, filter_focus ? RGB(20, 22, 28) : C_BTN);
+    dbg_fill(&scr, 8, TOP_H + 6, LEFT_W - 76, 22, filter_focus ? RGB(20, 22, 28) : C_BTN);
     if (filter[0] || filter_focus) dbg_textf(&scr, 14, TOP_H + 10, S, C_TEXT, "%s%s", filter, filter_focus ? "_" : "");
-    else dbg_text(&scr, 14, TOP_H + 10, S, C_DIM, "filter (Ctrl+F)");
-    if (clicked && inside(8, TOP_H + 6, LEFT_W - 16, 22)) { filter_focus = 1; clicked = 0; SDL_StartTextInput(); }
+    else dbg_text(&scr, 14, TOP_H + 10, S, C_DIM, "filter");
+    if (clicked && inside(8, TOP_H + 6, LEFT_W - 76, 22)) { filter_focus = 1; clicked = 0; SDL_StartTextInput(); }
+    if (cur >= 0 && button(LEFT_W - 64, TOP_H + 6, 56, 22, "+New", 0)) {
+        modal = MODAL_NEWMAP; modal_buf[0] = 0;
+        snprintf(modal_title, sizeof modal_title, "new map (like %s): MAP_NAME WIDTH HEIGHT", maps[cur].id);
+        SDL_StartTextInput();
+    }
     for (i = 0; i < nmaps; i++) {
         if (!matches(maps[i].id)) continue;
         if (row++ < first) continue;
@@ -631,16 +963,17 @@ static int pal_id(int col, int row)
     return row * 8 + col < (int)M->sec.nmeta ? M->prim_meta + row * 8 + col : -1;
 }
 static int pal_anchor_c = -1, pal_anchor_r;
+static int pal_bottom(void) { return fbh - BOT_H - (cur >= 0 ? maps[cur].lay->bh * 32 + 40 : 0); }
 
 static void draw_tiles_panel(void)
 {
     int rows = pal_rows_pri() + 1 + ((int)M->sec.nmeta + 7) / 8, r, c, top = PAL_Y - pal_scroll;
     Surf clip = scr;
     dbg_text(&scr, fbw - RIGHT_W + 14, TOP_H + 8, S, C_DIM, "metatiles (Shift: fill)");
-    clip.h = fbh - BOT_H;
+    clip.h = pal_bottom();
     for (r = 0; r < rows; r++) {
         int y = top + r * 32;
-        if (y + 32 < PAL_Y || y > fbh - BOT_H) continue;
+        if (y + 32 < PAL_Y || y > pal_bottom()) continue;
         for (c = 0; c < 8; c++) {
             int id = pal_id(c, r);
             if (id < 0) continue;
@@ -659,14 +992,36 @@ static void draw_tiles_panel(void)
                     if (y >= PAL_Y) { dbg_frame(&scr, PAL_X + c * 32 - 1, y - 1, stamp_w * 32 + 2, stamp_h * 32 + 2, RGB(255, 255, 255)); }
                 }
     }
-    if (inside(fbw - RIGHT_W, PAL_Y, RIGHT_W, fbh - BOT_H - PAL_Y)) {
+    if (inside(fbw - RIGHT_W, PAL_Y, RIGHT_W, pal_bottom() - PAL_Y)) {
         int col = (mx - PAL_X) / 32, row = (my - top) / 32, id;
         if (mx >= PAL_X && col < 8 && (id = pal_id(col, row)) >= 0) {
             dbg_frame(&scr, PAL_X + col * 32, top + row * 32, 32, 32, C_HOT);
-            dbg_fill(&scr, fbw - RIGHT_W, fbh - BOT_H - 22, RIGHT_W, 22, C_PANEL);
-            dbg_textf(&scr, fbw - RIGHT_W + 14, fbh - BOT_H - 18, S, C_TEXT, "metatile 0x%03X", id);
+            dbg_fill(&scr, fbw - RIGHT_W, pal_bottom() - 22, RIGHT_W, 22, C_PANEL);
+            dbg_textf(&scr, fbw - RIGHT_W + 14, pal_bottom() - 18, S, C_TEXT, "metatile 0x%03X", id);
             if (clicked) { pal_anchor_c = col; pal_anchor_r = row; clicked = 0; }
         }
+    }
+    {                                                          /* the border: left click paints, right click picks */
+        Layout *l = maps[cur].lay;
+        int y0 = pal_bottom(), x, y;
+        dbg_fill(&scr, fbw - RIGHT_W, y0, RIGHT_W, fbh - BOT_H - y0, C_PANEL);
+        dbg_fill(&scr, fbw - RIGHT_W, y0, RIGHT_W, 1, C_LINE);
+        dbg_text(&scr, fbw - RIGHT_W + 14, y0 + 8, S, C_DIM, "border");
+        for (y = 0; y < l->bh; y++)
+            for (x = 0; x < l->bw; x++) {
+                int cx = PAL_X + 96 + x * 32, cy = y0 + 30 + y * 32;
+                draw_metatile(&scr, M, l->border[y * l->bw + x] & 0x3FF, cx, cy, 2);
+                if (inside(cx, cy, 32, 32)) {
+                    dbg_frame(&scr, cx, cy, 32, 32, C_HOT);
+                    if (clicked) {
+                        clicked = 0; push_undo(1);
+                        l->border[y * l->bw + x] = stamp[0] & 0x3FF;
+                        l->lua_dirty = 1;
+                        layout_set_grid(l, l->w, l->h, l->grid);
+                        render_map();
+                    } else if (rclicked) { rclicked = 0; stamp[0] = l->border[y * l->bw + x] & 0x3FF; stamp_w = stamp_h = 1; stamp_full = 0; }
+                }
+            }
     }
 }
 
@@ -724,7 +1079,8 @@ static const char *const order_sign[] = { "x", "y", "elevation", "kind", "script
 static const char *const order_trig[] = { "x", "y", "var", "value", "script", NULL };
 static const char *const order_head[] = { "id", "group", "num", "layout", "music", "music_id", "mapsec", "cave", "weather", "map_type", "floor",
                                           "battle_scene", "allow_bike", "allow_escape", "allow_run", "show_name", "map_scripts", NULL };
-static const char *const *const kind_order[NKIND] = { order_obj, order_warp, order_sign, order_trig };
+static const char *const order_conn[] = { "dir", "map", "offset", NULL };
+static const char *const *const kind_order[NKIND + 1] = { order_obj, order_warp, order_sign, order_trig, order_conn };
 
 /* pushes the table whose fields the panel shows: the selected event, or the map header */
 static int push_props(void)
@@ -753,6 +1109,26 @@ static void commit_edit(void)
     long long v;
     editing = 0;
     SDL_StopTextInput();
+    if (!strncmp(edit_key, "L:", 2)) {                         /* the layout: size and border size */
+        Layout *l = maps[cur].lay;
+        v = strtoll(edit_buf, &end, 0);
+        if (*end || v < 1 || v > (edit_key[2] == 'b' ? 4 : 255)) { say(C_WARN, "%s: 1-%d", edit_key + 2, edit_key[2] == 'b' ? 4 : 255); return; }
+        push_undo(1);
+        if (!strcmp(edit_key, "L:width")) layout_resize(l, (int)v, l->h);
+        else if (!strcmp(edit_key, "L:height")) layout_resize(l, l->w, (int)v);
+        else if (!strcmp(edit_key, "L:border_width") && v * l->bh <= 16) border_resize(l, (int)v, l->bh);
+        else if (!strcmp(edit_key, "L:border_height") && v * l->bw <= 16) border_resize(l, l->bw, (int)v);
+        else { say(C_WARN, "the border has at most 16 blocks"); return; }
+        if (cursor_x >= M->w) cursor_x = M->w - 1;
+        if (cursor_y >= M->h) cursor_y = M->h - 1;
+        render_map();
+        return;
+    }
+    if (sel_kind == K_CONN && !strcmp(edit_key, "dir") && strcmp(edit_buf, "north") && strcmp(edit_buf, "south") &&
+        strcmp(edit_buf, "west") && strcmp(edit_buf, "east") && strcmp(edit_buf, "dive") && strcmp(edit_buf, "emerge")) {
+        say(C_WARN, "dir: north, south, west, east, dive or emerge"); return;
+    }
+    if ((!strcmp(edit_key, "map")) && find_map(edit_buf) < 0) { say(C_WARN, "no map %s", edit_buf); return; }
     push_undo(0);
     t = push_props();
     lua_getfield(L, t, edit_key); ty = lua_type(L, -1); lua_pop(L, 1);
@@ -766,6 +1142,27 @@ static void commit_edit(void)
     lua_setfield(L, t, edit_key);
     lua_pop(L, 1);
     maps[cur].dirty = 1;
+    if (sel_kind == K_CONN) render_map();
+}
+
+/* a row of the panel: key, value (editable unless ro); edit_key is key */
+static int prop_row(int y, const char *key, const char *label, const char *val, int ro)
+{
+    int x0 = fbw - RIGHT_W + 10;
+    if (y + ROW > fbh - BOT_H) return y;
+    if (!ro && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, ROW, C_BTN_HOT);
+    dbg_text(&scr, x0, y + 3, 1, C_DIM, label);
+    if (editing && !strcmp(edit_key, key)) {
+        dbg_fill(&scr, x0 + 96, y, RIGHT_W - 106, ROW, RGB(20, 22, 28));
+        dbg_textf(&scr, x0 + 100, y + 3, S, C_TEXT, "%s_", edit_buf);
+    } else text_clip(x0 + 100, y + 3, RIGHT_W - 112, ro ? C_DIM : C_TEXT, val);
+    if (!ro && clicked && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) {
+        clicked = 0; editing = 1;
+        snprintf(edit_key, sizeof edit_key, "%s", key);
+        snprintf(edit_buf, sizeof edit_buf, "%s", strcmp(val, "-") ? val : "");
+        SDL_StartTextInput();
+    }
+    return y + ROW;
 }
 
 static void draw_events_panel(void)
@@ -785,6 +1182,11 @@ static void draw_events_panel(void)
         y += 26;
         if (sel_kind == K_WARP && button(x0, y, RIGHT_W - 20, 22, "go to target (Enter)", 0)) { follow_warp(); return; }
         if (sel_kind == K_WARP) y += 26;
+        if (sel_kind == K_CONN) {
+            if (button(x0, y, 128, 22, "open map", 0)) { follow_connection(); return; }
+            if (button(x0 + 136, y, RIGHT_W - 156, 22, "way back", 0)) mirror_connection();
+            y += 26;
+        }
     } else dbg_text(&scr, x0, y + 4, S, C_TEXT, "map header");
     y += 28;
     t = push_props();
@@ -795,22 +1197,41 @@ static void draw_events_panel(void)
         if (lua_isnil(L, -1) && strcmp(order[i], "script") && strcmp(order[i], "map_scripts")) { lua_pop(L, 1); continue; }
         value_text(lua_gettop(L), val, sizeof val);
         lua_pop(L, 1);
-        if (y + ROW > fbh - BOT_H) break;
-        if (!ro && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, ROW, C_BTN_HOT);
-        dbg_text(&scr, x0, y + 3, 1, C_DIM, order[i]);
-        if (editing && !strcmp(edit_key, order[i])) {
-            dbg_fill(&scr, x0 + 96, y, RIGHT_W - 106, ROW, RGB(20, 22, 28));
-            dbg_textf(&scr, x0 + 100, y + 3, S, C_TEXT, "%s_", edit_buf);
-        } else text_clip(x0 + 100, y + 3, RIGHT_W - 112, ro ? C_DIM : C_TEXT, val);
-        if (!ro && clicked && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) {
-            clicked = 0; editing = 1;
-            snprintf(edit_key, sizeof edit_key, "%s", order[i]);
-            snprintf(edit_buf, sizeof edit_buf, "%s", strcmp(val, "-") ? val : "");
-            SDL_StartTextInput();
-        }
-        y += ROW;
+        y = prop_row(y, order[i], order[i], val, ro);
     }
     lua_pop(L, 1);
+    if (sel_kind < 0) {                                        /* the layout, and the connections */
+        Layout *l = maps[cur].lay;
+        char v[120];
+        int n;
+        y += 6;
+        snprintf(v, sizeof v, "%d", l->w); y = prop_row(y, "L:width", "width", v, 0);
+        snprintf(v, sizeof v, "%d", l->h); y = prop_row(y, "L:height", "height", v, 0);
+        snprintf(v, sizeof v, "%d", l->bw); y = prop_row(y, "L:border_width", "border_width", v, 0);
+        snprintf(v, sizeof v, "%d", l->bh); y = prop_row(y, "L:border_height", "border_height", v, 0);
+        y = prop_row(y, "L:primary", "primary", l->pri, 1);
+        y = prop_row(y, "L:secondary", "secondary", l->sec, 1);
+        y += 6;
+        if (y + 24 < fbh - BOT_H) {
+            dbg_text(&scr, x0, y + 5, S, C_TEXT, "connections");
+            if (button(fbw - 84, y, 74, 22, "+Conn", 0)) { ev_add(K_CONN); return; }
+            y += 26;
+        }
+        n = list_len(K_CONN);
+        for (i = 1; i <= n && y + ROW <= fbh - BOT_H; i++) {
+            char dir[16], id[96];
+            int c = push_list(K_CONN);
+            lua_rawgeti(L, c, i);
+            t_str(c + 1, "dir", dir, sizeof dir); t_str(c + 1, "map", id, sizeof id);
+            snprintf(v, sizeof v, "%s %+d", id + (strncmp(id, "MAP_", 4) ? 0 : 4), t_int(c + 1, "offset", 0));
+            lua_pop(L, 2);
+            if (inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, ROW, C_BTN_HOT);
+            dbg_text(&scr, x0, y + 3, 1, C_DIM, dir);
+            text_clip(x0 + 60, y + 3, RIGHT_W - 72, C_TEXT, v);
+            if (clicked && inside(fbw - RIGHT_W, y, RIGHT_W, ROW)) { clicked = 0; sel_kind = K_CONN; sel_idx = i; }
+            y += ROW;
+        }
+    }
     y += 10;
     if (y + 40 < fbh - BOT_H) {
         dbg_text(&scr, x0, y, 1, C_DIM, "click a value to edit it: Enter keeps,");
@@ -824,10 +1245,11 @@ static void blit_map(void)
 {
     int x0 = LEFT_W, y0 = TOP_H, x1 = fbw - RIGHT_W, y1 = fbh - BOT_H, x, y;
     dbg_fill(&scr, x0, y0, x1 - x0, y1 - y0, C_BG);
-    for (y = y0 > vy ? y0 : vy; y < y1 && y < vy + mapimg_h * zoom; y++) {
-        const uint32_t *src = mapimg + (size_t)((y - vy) / zoom) * mapimg_w;
+    int ox = vx - MARGIN * 16 * zoom, oy = vy - MARGIN * 16 * zoom;     /* the image's top left on screen */
+    for (y = y0 > oy ? y0 : oy; y < y1 && y < oy + mapimg_h * zoom; y++) {
+        const uint32_t *src = mapimg + (size_t)((y - oy) / zoom) * mapimg_w;
         uint32_t *dst = fb + (size_t)y * fbw;
-        for (x = x0 > vx ? x0 : vx; x < x1 && x < vx + mapimg_w * zoom; x++) dst[x] = src[(x - vx) / zoom];
+        for (x = x0 > ox ? x0 : ox; x < x1 && x < ox + mapimg_w * zoom; x++) dst[x] = src[(x - ox) / zoom];
     }
 }
 
@@ -987,6 +1409,24 @@ static void draw(void)
     draw_map_list();
     draw_top();
     draw_bottom();
+    if (modal) {
+        int w = 760, h = 96, x = (fbw - w) / 2, y = fbh / 3;
+        dbg_blend(&scr, 0, 0, fbw, fbh, RGB(0, 0, 0), 120);
+        dbg_fill(&scr, x, y, w, h, C_PANEL);
+        dbg_frame(&scr, x, y, w, h, C_HOT);
+        text_clip(x + 16, y + 14, w - 32, C_TEXT, modal_title);
+        dbg_fill(&scr, x + 16, y + 40, w - 32, 24, RGB(20, 22, 28));
+        dbg_textf(&scr, x + 22, y + 45, S, C_TEXT, "%s_", modal_buf);
+        dbg_text(&scr, x + 16, y + 74, 1, C_DIM, "Enter: OK   Esc: cancel");
+    }
+}
+
+static void modal_done(void)
+{
+    int m = modal;
+    modal = 0;
+    SDL_StopTextInput();
+    if (m == MODAL_NEWMAP) create_map(modal_buf);
 }
 
 /* ---- input -------------------------------------------------------------------------------------- */
@@ -1025,6 +1465,12 @@ static void pick_stamp(int x0, int y0, int x1, int y1)
 static void key_down(SDL_Keysym k)
 {
     int ctrl = (k.mod & KMOD_CTRL) != 0;
+    if (modal) {
+        if (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) modal_done();
+        else if (k.sym == SDLK_ESCAPE) { modal = 0; SDL_StopTextInput(); }
+        else if (k.sym == SDLK_BACKSPACE && modal_buf[0]) modal_buf[strlen(modal_buf) - 1] = 0;
+        return;
+    }
     if (editing) {
         if (k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) commit_edit();
         else if (k.sym == SDLK_ESCAPE) { editing = 0; SDL_StopTextInput(); }
@@ -1060,6 +1506,7 @@ static void key_down(SDL_Keysym k)
 static void mouse_down(int button_, int shift)
 {
     int bx, by;
+    if (modal) return;
     if (button_ == SDL_BUTTON_MIDDLE || (button_ == SDL_BUTTON_LEFT && SDL_GetKeyboardState(NULL)[SDL_SCANCODE_SPACE])) {
         if (in_view(mx, my)) { panning = 1; pan_x = mx; pan_y = my; }
         return;
@@ -1176,6 +1623,21 @@ static int selftest(void)
     ok &= ev_pos(K_SIGN, nsign + 1, &x, &y) && x == 6 && y == 5;
     sel_kind = K_OBJ; sel_idx = 2; ev_delete();
     ok &= list_len(K_OBJ) == 2;
+    /* layout: 26 wide (new column = border, blocked), undone and done again; border 3x2 */
+    editing = 1; snprintf(edit_key, sizeof edit_key, "L:width"); snprintf(edit_buf, sizeof edit_buf, "26"); commit_edit();
+    ok &= M->w == 26 && maps[p].lay->w == 26 && (M->grid[25] >> 10 & 3) == 1 && (M->grid[0] & 0x3FF) == 0x00D && M->grid[26] == maps[p].lay->grid[26];
+    undo_step(undo, &nundo, redo, &nredo); ok &= M->w == 24 && (M->grid[0] & 0x3FF) == 0x00D;
+    undo_step(redo, &nredo, undo, &nundo); ok &= M->w == 26;
+    editing = 1; snprintf(edit_key, sizeof edit_key, "L:border_width"); snprintf(edit_buf, sizeof edit_buf, "3"); commit_edit();
+    ok &= maps[p].lay->bw == 3 && maps[p].lay->border[2] == maps[p].lay->border[0];
+    if (!ok) { fprintf(stderr, "selftest: layout editing failed\n"); return 1; }
+    /* a connection east to Route 1 at +5, with its way back */
+    ev_add(K_CONN);
+    editing = 1; snprintf(edit_key, sizeof edit_key, "dir"); snprintf(edit_buf, sizeof edit_buf, "east"); commit_edit();
+    editing = 1; snprintf(edit_key, sizeof edit_key, "map"); snprintf(edit_buf, sizeof edit_buf, "MAP_ROUTE1"); commit_edit();
+    editing = 1; snprintf(edit_key, sizeof edit_key, "offset"); snprintf(edit_buf, sizeof edit_buf, "5"); commit_edit();
+    mirror_connection();
+    ok &= nnb == 3 && maps[find_map("MAP_ROUTE1")].dirty;
     if (!ok) { fprintf(stderr, "selftest: editing failed\n"); return 1; }
     if (save_all()) { fprintf(stderr, "selftest: %s\n", status); return 1; }
     /* the saved files, read back from the pack */
@@ -1185,7 +1647,24 @@ static int selftest(void)
     text = (char *)pack_read(W.pack, "maps/MAP_PALLET_TOWN.lua", &len);
     ok &= text && strstr(text, "{x = 6, y = 5, elevation = 0, kind = 0, script = \"PalletTown_Script_1657CA\"}") != NULL;
     ok &= text && !strstr(text, "PalletTown_Script_165797");          /* object 2's script went with it */
+    ok &= text && strstr(text, "{dir = \"east\", offset = 5, map = \"MAP_ROUTE1\"}") != NULL;
     free(text);
+    text = (char *)pack_read(W.pack, "layouts/PalletTown_Layout.lua", &len);
+    ok &= text && strstr(text, "width = 26, height = 20") && strstr(text, "border_width = 3");
+    free(text);
+    text = (char *)pack_read(W.pack, "maps/MAP_ROUTE1.lua", &len);
+    ok &= text && strstr(text, "{dir = \"west\", offset = -5, map = \"MAP_PALLET_TOWN\"}") != NULL;
+    free(text);
+    /* a new map, 12x9, from Pallet Town */
+    if (create_map("MAP_EDITOR_TEST 12 9")) ok = 0;
+    else {
+        int k = find_map("MAP_EDITOR_TEST");
+        ok &= k >= 0 && cur == k && M->w == 12 && M->h == 9 && pack_map_id(W.pack, maps[k].group, maps[k].num) != NULL;
+        text = (char *)pack_read(W.pack, "scripts/constants.lua", &len);
+        ok &= text && strstr(text, "MAP_EDITOR_TEST = 0x") != NULL;
+        free(text);
+        printf("new map MAP_EDITOR_TEST is %d.%d\n", maps[k].group, maps[k].num);
+    }
     printf("selftest: %s\n", ok ? "OK" : "FAILED");
     return !ok;
 }
@@ -1193,7 +1672,7 @@ static int selftest(void)
 /* --roundtrip: every map file, read and written back by the serialiser, must come out identical */
 static int roundtrip(void)
 {
-    int i, same = 0, diff = 0;
+    int i, same = 0, diff = 0, ldiff = 0;
     for (i = 0; i < nmaps; i++) {
         char rel[160], *out;
         uint8_t *src;
@@ -1202,13 +1681,26 @@ static int roundtrip(void)
         if (!(src = pack_read(W.pack, rel, &len))) { diff++; continue; }
         if (lua_table_from((const char *)src, len, rel)) { free(src); diff++; continue; }
         out = serialize_top(&ol);
+        {                                                      /* its layout's .lua too */
+            char lay[96], lrel[160];
+            Layout lt;
+            uint8_t *ls;
+            size_t ll, ol2 = 0;
+            char *lo = NULL;
+            t_str(lua_gettop(L), "layout", lay, sizeof lay);
+            snprintf(lrel, sizeof lrel, "layouts/%.96s.lua", lay);
+            memset(&lt, 0, sizeof lt);
+            if ((ls = pack_read(W.pack, lrel, &ll)) && !layout_parse((const char *)ls, ll, &lt)) lo = layout_lua(&lt, &ol2);
+            if (!lo || ol2 != ll || memcmp(lo, ls, ll)) { if (!ldiff++) fprintf(stderr, "differs: %s\n", lrel); }
+            free(lo); free(ls);
+        }
         lua_pop(L, 1);
         if (out && ol == len && !memcmp(out, src, len)) same++;
         else { if (!diff) fprintf(stderr, "differs: %s\n", rel); diff++; }
         free(out); free(src);
     }
-    printf("map files: %d identical, %d differ\n", same, diff);
-    return diff != 0;
+    printf("map files: %d identical, %d differ; layout files differing: %d\n", same, diff, ldiff);
+    return diff != 0 || ldiff != 0;
 }
 
 int main(int argc, char **argv)
@@ -1294,7 +1786,8 @@ int main(int argc, char **argv)
                 break;
             case SDL_KEYDOWN: key_down(e.key.keysym); break;
             case SDL_TEXTINPUT:
-                if (editing && strlen(edit_buf) + strlen(e.text.text) < sizeof edit_buf - 1) strcat(edit_buf, e.text.text);
+                if (modal && strlen(modal_buf) + strlen(e.text.text) < sizeof modal_buf - 1) strcat(modal_buf, e.text.text);
+                else if (editing && strlen(edit_buf) + strlen(e.text.text) < sizeof edit_buf - 1) strcat(edit_buf, e.text.text);
                 else if (filter_focus && strlen(filter) + strlen(e.text.text) < sizeof filter - 1) { strcat(filter, e.text.text); list_scroll = 0; }
                 break;
             case SDL_MOUSEBUTTONDOWN: mx = e.button.x; my = e.button.y; mouse_down(e.button.button, (SDL_GetModState() & KMOD_SHIFT) != 0); break;

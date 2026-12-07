@@ -56,6 +56,34 @@ static uint8_t *read_file(const Pack *p, const char *rel, size_t *len)
 
 uint8_t *pack_read(const Pack *p, const char *rel, size_t *len) { return read_file(p, rel, len); }
 
+static int load_table(Pack *p, const char *rel);
+static int fint(lua_State *L, int t, const char *k, int def);
+static void fstr(lua_State *L, int t, const char *k, char *buf, size_t n);
+
+int pack_reload_maps(Pack *p)
+{
+    int i, n;
+    for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
+    free(p->maps); p->maps = NULL; p->nmaps = 0;
+    lua_settop(p->L, 0);
+    if (load_table(p, "maps/index.lua")) return -1;
+    n = (int)lua_rawlen(p->L, 1);
+    p->maps = calloc((size_t)n + 1, sizeof *p->maps);
+    for (i = 1; i <= n && p->maps; i++) {
+        char id[96];
+        lua_rawgeti(p->L, 1, i);
+        if (lua_istable(p->L, -1)) {
+            MapEntry *e = &p->maps[p->nmaps];
+            e->group = fint(p->L, 2, "group", -1); e->num = fint(p->L, 2, "num", -1);
+            fstr(p->L, 2, "id", id, sizeof id);
+            if ((e->id = malloc(strlen(id) + 1))) { strcpy(e->id, id); p->nmaps++; }
+        }
+        lua_pop(p->L, 1);
+    }
+    lua_settop(p->L, 0);
+    return 0;
+}
+
 static int in_list(const char *name, int n, const char *const *names)
 {
     int i;
@@ -157,21 +185,8 @@ Pack *pack_open(const char *dir, const char **err)
         p->pals_total = fint(p->L, l, "pals_total", 13);
     }
     lua_settop(p->L, 0);
-    if (load_table(p, "maps/index.lua")) { *err = "pack: cannot read maps/index.lua"; pack_close(p); return NULL; }
-    n = (int)lua_rawlen(p->L, 1);
-    p->maps = calloc((size_t)n + 1, sizeof *p->maps);
-    for (i = 1; i <= n && p->maps; i++) {
-        char id[96];
-        lua_rawgeti(p->L, 1, i);
-        if (lua_istable(p->L, -1)) {
-            MapEntry *e = &p->maps[p->nmaps];
-            e->group = fint(p->L, 2, "group", -1); e->num = fint(p->L, 2, "num", -1);
-            fstr(p->L, 2, "id", id, sizeof id);
-            if ((e->id = malloc(strlen(id) + 1))) { strcpy(e->id, id); p->nmaps++; }
-        }
-        lua_pop(p->L, 1);
-    }
-    lua_settop(p->L, 0);
+    (void)i; (void)n;
+    if (pack_reload_maps(p)) { *err = "pack: cannot read maps/index.lua"; pack_close(p); return NULL; }
     return p;
 }
 

@@ -10,6 +10,7 @@ Pack *pack_open(const char *dir, const char **err);
 void  pack_close(Pack *p);
 const char *pack_dir(const Pack *p);
 uint8_t *pack_read(const Pack *p, const char *rel, size_t *len);   /* a file of the pack, malloc'd; NULL if missing */
+int   pack_reload_maps(Pack *p);                       /* reads maps/index.lua again (after a new map was written) */
 /* replaces or adds files (paths relative to the pack); a .ember is rewritten (other entries copied as they are) */
 int   pack_write(Pack *p, int n, const char *const *names, const uint8_t *const *data, const size_t *lens, const char **err);
 
