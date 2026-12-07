@@ -456,14 +456,19 @@ static const char *mapsec_id(unsigned i) { return fam_rs() ? idn(mapsec_ids_rs, 
 static const char *heal_id(unsigned i) { return fam_rs() ? idn(heal_ids_rs, N(heal_ids_rs), i, "HEAL_LOCATION_") : idn(heal_ids, N(heal_ids), i, "HEAL_LOCATION_"); }
 static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i, "TYPE_"); }
 
+static int ostr_battle;
 static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua string literal */
 {
     static char u[8192];
     const char *c;
-    text_to_utf8(gen3_charmap(), s, (size_t)max, u, sizeof u);
+    if (ostr_battle) text_to_utf8_battle(gen3_charmap(), s, (size_t)max, u, sizeof u);
+    else text_to_utf8(gen3_charmap(), s, (size_t)max, u, sizeof u);
     oputc(f, '"');
     for (c = u; *c; c++) {
         if (*c == '\n') { oputc(f, '\\'); oputc(f, 'n'); continue; }
+        if (*c == '\f') { oputc(f, '\\'); oputc(f, 'f'); continue; }
+        if (*c == '\v') { oputc(f, '\\'); oputc(f, 'v'); continue; }
+        if ((unsigned char)*c < 0x20) { oprintf(f, "\\%03d", (unsigned char)*c); continue; }
         if (*c == '"' || *c == '\\') oputc(f, '\\');
         oputc(f, *c);
     }
@@ -490,6 +495,7 @@ static void write_texts(GameData *d)
 
     f = open_out("text/battle.lua");
     oprintf(f, "-- battle messages by STRINGID\nreturn {\n");
+    ostr_battle = 1;
     for (i = 0; i < d->ntexts; i++) {
         const TextList *l = &d->texts[i];
         if (strcmp(l->key, "battle")) continue;
@@ -500,6 +506,7 @@ static void write_texts(GameData *d)
         }
     }
     oprintf(f, "}\n");
+    ostr_battle = 0;
     close_out(f);
 
     f = open_out("text/lists.lua");

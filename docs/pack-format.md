@@ -97,13 +97,14 @@ A list's order gives the ids the engine and save files use: `data/species.lua` e
 
 ## Text
 
-For now pack texts are the game's text bytes in UTF-8: characters through the character map, `\n` for a
-line break, and every other code as `{XX}` (control codes with their arguments, e.g. `{FD}{01}` = the player's
-name, `{FC}{0A}{FB}`). The named form below replaces this with the script stage.
-
-UTF-8 with control codes in braces: `{PLAYER}`, `{RIVAL}`, `{STR_VAR_1}`, `{COLOR 2}`, `{PAUSE 30}`,
-`{PROMPT}` (wait for a button, new box), `{SCROLL}`, `{PLAY_SE 5}`, `\n`. The engine lays text out with the
-pack's font (`gfx/font/*.png` + widths).
+Texts are UTF-8 with the control codes by their pret names (charmap.txt): `\n` next line, `\f` new box
+(pret `\p`), `\v` scroll (pret `\l`), placeholders `{PLAYER}`, `{RIVAL}`, `{STR_VAR_1}` … `{STR_VAR_3}`,
+codes with arguments `{COLOR RED}`, `{SHADOW LIGHT_GRAY}`, `{COLOR_HIGHLIGHT_SHADOW DARK_GRAY WHITE LIGHT_GRAY}`,
+`{PAUSE 30}`, `{PLAY_SE 5}`, `{PLAY_BGM 300}`, `{FONT 2}`, `{PAUSE_UNTIL_PRESS}`, `{WAIT_SE}`, key icons
+`{A_BUTTON}`, `{DPAD_UP}` …, symbols `{UP_ARROW_2}`, `{PP}`, `{LV_2}` …; battle messages (`text/battle.lua`)
+use the battle placeholders `{B_BUFF1}`, `{B_ATK_NAME_WITH_PREFIX}`, `{B_TRAINER1_LOSE_TEXT}` …. A code
+without a name is written as `{XX}` (the byte in hex). Characters come from the pack's font character map;
+the engine lays text out with the pack's font (`gfx/font/*.png` + widths).
 
 ## Scripts
 
