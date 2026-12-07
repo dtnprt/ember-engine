@@ -37,7 +37,7 @@ static const uint32_t C_BG = RGB(30, 32, 38), C_PANEL = RGB(42, 45, 54), C_LINE 
     C_TEXT = RGB(220, 222, 228), C_DIM = RGB(140, 144, 156), C_HOT = RGB(80, 150, 255), C_WARN = RGB(255, 190, 80),
     C_BTN = RGB(58, 62, 74), C_BTN_HOT = RGB(72, 78, 94);
 
-enum { MODE_TILES, MODE_PERM, MODE_EVENTS, MODE_SCRIPT, MODE_FILES, MODE_TSET, NMODES };
+enum { MODE_TILES, MODE_PERM, MODE_EVENTS, MODE_SCRIPT, MODE_FILES, MODE_TSET, MODE_DATA, NMODES };
 enum { K_OBJ, K_WARP, K_SIGN, K_TRIG, NKIND };
 #define K_CONN NKIND                           /* connections: in the header's list, not on the map */
 static const char *const kind_list[NKIND + 1] = { "objects", "warps", "signs", "triggers", "connections" };
@@ -96,6 +96,7 @@ typedef struct {
     int cx, cy, top, left;                     /* cursor (byte in line, line), first shown line and column */
     int dirty;
     char *undo[64]; int nundo; Uint32 last_edit; int last_kind;
+    int gen;                                   /* counts changes (the data editor parses again) */
 } Doc;
 static Doc docs[64]; static int ndocs, curdoc = -1;
 static char find_text[128];
@@ -113,6 +114,7 @@ static void doc_free_lines(Doc *d)
 static void doc_set_text(Doc *d, const char *t, size_t len)
 {
     size_t i, start = 0;
+    d->gen++;
     doc_free_lines(d);
     for (i = 0; i <= len; i++)
         if (i == len || t[i] == '\n') {
@@ -1302,6 +1304,7 @@ static void value_text(int idx, char *buf, size_t n)
 }
 
 static int ts_edit_commit(void);
+static int d_edit_commit(void);
 
 static void commit_edit(void)
 {
@@ -1311,6 +1314,7 @@ static void commit_edit(void)
     editing = 0;
     SDL_StopTextInput();
     if (ts_edit_commit()) return;
+    if (d_edit_commit()) return;
     if (!strncmp(edit_key, "L:", 2)) {                         /* the layout: size and border size */
         Layout *l = maps[cur].lay;
         v = strtoll(edit_buf, &end, 0);
@@ -1365,6 +1369,547 @@ static int prop_row(int y, const char *key, const char *label, const char *val, 
         SDL_StartTextInput();
     }
     return y + ROW;
+}
+
+/* ---- the data editor: forms over the pack's data files (data/NAME.lua) ------------------------------ */
+static Doc *doc_open(const char *rel);
+static void doc_mark(Doc *d, int kind);
+static void doc_undo(Doc *d);
+static int check_pack(void);
+/* The file is parsed into nodes with their places in the text; an edit replaces the text of one value (or
+   adds/removes a list element), so the rest of the file, its layout and comments stay as they are. */
+typedef struct { int s, e, ks, ke, parent, first, last, next, n; char kind; } DNode;   /* kind: T table, S string, N other */
+static DNode *dn; static int ndn, dncap, droot = -1;
+static char *dtext; static size_t dlen; static int dgen = -1, ddoc = -1, drec, dscroll, drec_scroll, dedit_gen;
+static int dcomp_x, dcomp_y, dcomp_w, dcomp_h;          /* the suggestion list of the field being edited */
+static int dchanged;                                    /* the file changed while drawing: the rest of the frame is skipped */
+
+static int dn_add(char kind, int s, int parent)
+{
+    DNode *d;
+    if (ndn == dncap) { dncap = dncap ? dncap * 2 : 4096; dn = realloc(dn, (size_t)dncap * sizeof *dn); }
+    d = &dn[ndn];
+    memset(d, 0, sizeof *d);
+    d->kind = kind; d->s = s; d->e = s; d->ks = d->ke = -1; d->parent = parent; d->first = d->last = d->next = -1;
+    if (parent >= 0) {
+        DNode *p = &dn[parent];
+        if (p->last >= 0) dn[p->last].next = ndn; else p->first = ndn;
+        p->last = ndn; p->n++;
+    }
+    return ndn++;
+}
+
+static void dskip(size_t *i)
+{
+    for (;;) {
+        while (*i < dlen && isspace((unsigned char)dtext[*i])) (*i)++;
+        if (*i + 1 < dlen && dtext[*i] == '-' && dtext[*i + 1] == '-') {
+            if (*i + 3 < dlen && dtext[*i + 2] == '[' && dtext[*i + 3] == '[') {
+                const char *e = strstr(dtext + *i, "]]");
+                *i = e ? (size_t)(e - dtext) + 2 : dlen;
+            } else while (*i < dlen && dtext[*i] != '\n') (*i)++;
+        } else return;
+    }
+}
+
+static int dvalue(size_t *i, int parent, int depth)
+{
+    int nd;
+    dskip(i);
+    if (*i >= dlen || depth > 40) return -1;
+    if (dtext[*i] == '{') {
+        nd = dn_add('T', (int)*i, parent);
+        (*i)++;
+        for (;;) {
+            size_t k, ks = 0, ke = 0;
+            int c;
+            dskip(i);
+            if (*i >= dlen) return -1;
+            if (dtext[*i] == '}') { (*i)++; break; }
+            k = *i;
+            if (isalpha((unsigned char)dtext[k]) || dtext[k] == '_') {   /* name = value ? */
+                while (k < dlen && (isalnum((unsigned char)dtext[k]) || dtext[k] == '_')) k++;
+                ke = k; ks = *i;
+                dskip(&k);
+                if (k < dlen && dtext[k] == '=' && dtext[k + 1] != '=') { *i = k + 1; } else ks = ke = 0;
+            } else if (dtext[k] == '[') {                      /* [key] = value */
+                ks = k + 1;
+                while (k < dlen && dtext[k] != ']') k++;
+                ke = k; k++;
+                dskip(&k);
+                if (k < dlen && dtext[k] == '=') *i = k + 1; else return -1;
+            }
+            c = dvalue(i, nd, depth + 1);
+            if (c < 0) return -1;
+            if (ke > ks) { dn[c].ks = (int)ks; dn[c].ke = (int)ke; }
+            dskip(i);
+            if (*i < dlen && (dtext[*i] == ',' || dtext[*i] == ';')) (*i)++;
+        }
+        dn[nd].e = (int)*i;
+        return nd;
+    }
+    if (dtext[*i] == '"' || dtext[*i] == '\'') {
+        char q = dtext[*i];
+        nd = dn_add('S', (int)*i, parent);
+        for ((*i)++; *i < dlen && dtext[*i] != q; (*i)++) if (dtext[*i] == '\\') (*i)++;
+        if (*i >= dlen) return -1;
+        dn[nd].e = (int)++*i;
+        return nd;
+    }
+    nd = dn_add('N', (int)*i, parent);
+    while (*i < dlen && !isspace((unsigned char)dtext[*i]) && !strchr(",;}]", dtext[*i])) (*i)++;
+    dn[nd].e = (int)*i;
+    return dn[nd].e > dn[nd].s ? nd : -1;
+}
+
+static void dsync(void)                                 /* parse the file again after it changed */
+{
+    Doc *d;
+    size_t i = 0;
+    if (ddoc < 0) return;
+    d = &docs[ddoc];
+    if (d->gen == dgen && dtext) return;
+    free(dtext);
+    dtext = doc_text(d, &dlen);
+    dgen = d->gen; ndn = 0; droot = -1;
+    if (!dtext) return;
+    for (;;) {                                             /* "return" at the top */
+        dskip(&i);
+        if (i + 6 <= dlen && !strncmp(dtext + i, "return", 6)) { i += 6; break; }
+        while (i < dlen && dtext[i] != '\n') i++;
+        if (i >= dlen) return;
+    }
+    droot = dvalue(&i, -1, 0);
+    if (droot < 0 || dn[droot].kind != 'T') { droot = -1; ndn = 0; }
+}
+
+static int dchild(int nd, int k) { int c = dn[nd].first; while (c >= 0 && k-- > 0) c = dn[c].next; return c; }
+
+static int dfield_named(int nd, const char *key)
+{
+    int c;
+    size_t l = strlen(key);
+    if (dn[nd].kind != 'T') return -1;
+    for (c = dn[nd].first; c >= 0; c = dn[c].next)
+        if (dn[c].ks >= 0 && (size_t)(dn[c].ke - dn[c].ks) == l && !strncmp(dtext + dn[c].ks, key, l)) return c;
+    return -1;
+}
+
+static void dscalar(int nd, char *buf, size_t n)       /* a value as edited: strings without their quotes */
+{
+    int s = dn[nd].s, e = dn[nd].e;
+    if (dn[nd].kind == 'S') { s++; e--; }
+    snprintf(buf, n, "%.*s", e - s > (int)n - 1 ? (int)n - 1 : e - s, dtext + s);
+}
+
+static void drec_label(int k, int nd, char *buf, size_t n)
+{
+    static const char *const keys[] = { "id", "map", "species", "category", "name" };
+    char a[120] = "", b[120] = "";
+    int i, c;
+    if (dn[nd].ks >= 0) { snprintf(buf, n, "%.*s", dn[nd].ke - dn[nd].ks, dtext + dn[nd].ks); return; }
+    if (dn[nd].kind != 'T') { dscalar(nd, a, sizeof a); snprintf(buf, n, "%d %s", k, a); return; }
+    for (i = 0; i < 5 && !a[0]; i++) if ((c = dfield_named(nd, keys[i])) >= 0 && dn[c].kind != 'T') dscalar(c, a, sizeof a);
+    if ((c = dfield_named(nd, "name")) >= 0 && dfield_named(nd, "id") >= 0) dscalar(c, b, sizeof b);
+    snprintf(buf, n, "%d %s%s%s", k, a, b[0] ? " " : "", b);
+}
+
+/* known values of a constant family (MOVE_, SPECIES_, TRAINER_PIC_, MAP_ ...): every string in the data files */
+static char **dknown; static int ndknown;
+static int cmp_str(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+static void dknown_load(void)
+{
+    int i, n = pack_file_count(W.pack);
+    if (dknown) return;
+    for (i = 0; i < n; i++) {
+        const char *f = pack_file_name(W.pack, i);
+        uint8_t *t;
+        size_t len, k;
+        if (!f || strncmp(f, "data/", 5) || !strstr(f, ".lua") || !(t = pack_read(W.pack, f, &len))) continue;
+        for (k = 0; k + 2 < len; k++)
+            if (t[k] == '"' && isupper(t[k + 1])) {
+                size_t e = k + 1;
+                while (e < len && (isupper(t[e]) || isdigit(t[e]) || t[e] == '_')) e++;
+                if (e < len && t[e] == '"' && memchr(t + k + 1, '_', e - k - 1)) {
+                    if (!(ndknown & 1023)) dknown = realloc(dknown, ((size_t)ndknown + 1024) * sizeof *dknown);
+                    dknown[ndknown] = malloc(e - k);
+                    memcpy(dknown[ndknown], t + k + 1, e - k - 1); dknown[ndknown][e - k - 1] = 0;
+                    ndknown++;
+                }
+                k = e;
+            }
+        free(t);
+    }
+    for (i = 0; i < nmaps; i++) {
+        if (!(ndknown & 1023)) dknown = realloc(dknown, ((size_t)ndknown + 1024) * sizeof *dknown);
+        dknown[ndknown] = malloc(strlen(maps[i].id) + 1); strcpy(dknown[ndknown++], maps[i].id);
+    }
+    qsort(dknown, (size_t)ndknown, sizeof *dknown, cmp_str);
+    for (i = n = 0; i < ndknown; i++) {                    /* unique */
+        if (n && !strcmp(dknown[n - 1], dknown[i])) { free(dknown[i]); continue; }
+        dknown[n++] = dknown[i];
+    }
+    ndknown = n;
+}
+
+static int dknown_count(const char *prefix)
+{
+    int i, c = 0;
+    size_t l = strlen(prefix);
+    for (i = 0; i < ndknown; i++) if (!strncmp(dknown[i], prefix, l)) c++;
+    return c;
+}
+
+/* the family of a constant: its longest "X_Y_" prefix with 30 or more known values, else "X_" */
+static int dfamily(const char *v, char *fam, size_t n)
+{
+    size_t i, best = 0, first = 0;
+    for (i = 0; v[i]; i++) if (!isupper((unsigned char)v[i]) && !isdigit((unsigned char)v[i]) && v[i] != '_') return 0;
+    dknown_load();
+    for (i = 1; v[i]; i++)
+        if (v[i] == '_') {
+            char p[96];
+            if (i + 1 >= sizeof p) break;
+            memcpy(p, v, i + 1); p[i + 1] = 0;
+            if (!first) first = i + 1;
+            if (dknown_count(p) >= 30) best = i + 1;
+        }
+    if (!best) best = first;
+    if (!best || best >= n) return 0;
+    memcpy(fam, v, best); fam[best] = 0;
+    return dknown_count(fam) > 1;
+}
+
+static int dknown_has(const char *v)
+{
+    int lo = 0, hi = ndknown - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2, c = strcmp(dknown[m], v);
+        if (!c) return 1;
+        if (c < 0) lo = m + 1; else hi = m - 1;
+    }
+    return 0;
+}
+
+/* replaces text [s, e) of the file by t; one undo step */
+static void dreplace(int s, int e, const char *t)
+{
+    Doc *d = &docs[ddoc];
+    size_t tl = strlen(t), n = dlen - (size_t)(e - s) + tl;
+    char *o = malloc(n + 1);
+    if (!o) return;
+    memcpy(o, dtext, (size_t)s); memcpy(o + s, t, tl); memcpy(o + s + tl, dtext + e, dlen - (size_t)e); o[n] = 0;
+    doc_mark(d, 0);
+    doc_set_text(d, o, n);
+    free(o);
+    if (d->cy >= d->n) d->cy = d->n - 1;
+    if (d->cx > (int)strlen(d->ln[d->cy])) d->cx = 0;
+    d->dirty = 1;
+    dsync();
+    dchanged = 1;
+}
+
+static int d_edit_commit(void)
+{
+    char t[300], fam[96];
+    int nd;
+    if (strncmp(edit_key, "D:", 2)) return 0;
+    nd = atoi(edit_key + 2);
+    if (ddoc < 0 || dedit_gen != dgen || nd < 0 || nd >= ndn) return 1;
+    if (dn[nd].kind == 'S') {
+        char old[200];
+        const char *p;
+        dscalar(nd, old, sizeof old);
+        for (p = edit_buf; *p; p++) if (*p == '"' && (p == edit_buf || p[-1] != '\\')) { say(C_WARN, "no \" in a text (write \\\")"); return 1; }
+        if (dfamily(old, fam, sizeof fam) && strcmp(old, edit_buf) && !dknown_has(edit_buf)) { say(C_WARN, "%s is not a known %s... value", edit_buf, fam); return 1; }
+        snprintf(t, sizeof t, "\"%s\"", edit_buf);
+    } else {
+        char *end;
+        const char *v = edit_buf;
+        while (*v == ' ') v++;
+        if (!strcmp(v, "true") || !strcmp(v, "false")) snprintf(t, sizeof t, "%s", v);
+        else {
+            char old[64];
+            dscalar(nd, old, sizeof old);
+            strtoll(v, &end, 0);
+            if (!*v || *end) { say(C_WARN, "%s: a number (or true/false)", v); return 1; }
+            if ((!strcmp(old, "true") || !strcmp(old, "false"))) { say(C_WARN, "true or false"); return 1; }
+            snprintf(t, sizeof t, "%s", v);
+        }
+    }
+    if ((int)strlen(t) == dn[nd].e - dn[nd].s && !strncmp(t, dtext + dn[nd].s, strlen(t))) return 1;
+    dreplace(dn[nd].s, dn[nd].e, t);
+    return 1;
+}
+
+/* a list element: a copy of the last one after it; removing one with its separator */
+static void dadd(int list)
+{
+    int last = dn[list].last, prev = -1, c;
+    char *ins, sep[64];
+    size_t sl, cl;
+    if (last < 0) return;
+    for (c = dn[list].first; c >= 0 && dn[c].next >= 0; c = dn[c].next) prev = c;
+    if (prev >= 0 && dn[last].s - dn[prev].e < (int)sizeof sep) snprintf(sep, sizeof sep, "%.*s", dn[last].s - dn[prev].e, dtext + dn[prev].e);
+    else snprintf(sep, sizeof sep, ", ");
+    sl = strlen(sep); cl = (size_t)(dn[last].e - dn[last].s);
+    if (!(ins = malloc(sl + cl + 1))) return;
+    memcpy(ins, sep, sl); memcpy(ins + sl, dtext + dn[last].s, cl); ins[sl + cl] = 0;
+    dreplace(dn[last].e, dn[last].e, ins);
+    free(ins);
+}
+
+static void dremove(int nd)
+{
+    int p = dn[nd].parent, prev = -1, c;
+    for (c = dn[p].first; c >= 0 && c != nd; c = dn[c].next) prev = c;
+    if (dn[nd].next >= 0) dreplace(dn[nd].s, dn[dn[nd].next].s, "");
+    else if (prev >= 0) dreplace(dn[prev].e, dn[nd].e, "");
+    else { int e = dn[nd].e; if (dtext[e] == ',') e++; dreplace(dn[nd].s, e, ""); }
+}
+
+/* whether a list has different lengths in the records (learnsets, parties): only those get + and x.
+   The list's path from its record (keys; list positions match any position) is followed in every record. */
+static int dpath_len(int nd, int *path, int max)       /* key node of each step from the record, -1 = position */
+{
+    int n = 0, k = nd;
+    while (k >= 0 && dn[k].parent >= 0 && dn[k].parent != droot && n < max) k = dn[k].parent, n++;
+    if (k < 0 || dn[k].parent != droot) return -1;
+    for (k = nd, n--; n >= 0; k = dn[k].parent, n--) path[n] = dn[k].ks >= 0 ? k : -1;
+    return 0;
+}
+
+static int dcollect(int nd, const int *path, int np, int want, int *first)   /* 1 when a length differs */
+{
+    int c;
+    if (!np) {
+        if (dn[nd].kind != 'T') return 0;
+        if (*first < 0) { *first = dn[nd].n; return 0; }
+        return dn[nd].n != *first;
+    }
+    if (dn[nd].kind != 'T') return 0;
+    if (path[0] >= 0) {
+        char key[100];
+        snprintf(key, sizeof key, "%.*s", dn[path[0]].ke - dn[path[0]].ks, dtext + dn[path[0]].ks);
+        c = dfield_named(nd, key);
+        return c >= 0 && dcollect(c, path + 1, np - 1, want, first);
+    }
+    for (c = dn[nd].first; c >= 0; c = dn[c].next) if (dn[c].ks < 0 && dcollect(c, path + 1, np - 1, want, first)) return 1;
+    return 0;
+}
+
+static int dvaries(int list)
+{
+    int path[16], np, k = list, r, first = -1;
+    for (np = 0; k >= 0 && dn[k].parent >= 0 && dn[k].parent != droot; k = dn[k].parent) np++;
+    if (np > 15 || dpath_len(list, path, 16)) return 0;
+    if (!np) return 1;                                     /* the record itself: a plain list */
+    for (r = dn[droot].first; r >= 0; r = dn[r].next) if (dcollect(r, path, np, 0, &first)) return 1;
+    return 0;
+}
+
+static int dfield_w(int nd)
+{
+    char b[200];
+    int w;
+    dscalar(nd, b, sizeof b);
+    w = (dbg_text_w(b, S) + 16 + 11) / 12 * 12;
+    return w < 48 ? 48 : w > 520 ? 520 : w;
+}
+
+static int dvisible(int y) { return y >= TOP_H + 4 && y + 22 <= fbh - BOT_H; }
+
+static void dfield(int nd, int x, int y, int w)
+{
+    char key[24], b[300];
+    int ed;
+    snprintf(key, sizeof key, "D:%d", nd);
+    ed = editing && !strcmp(edit_key, key);
+    if (!dvisible(y)) return;
+    dbg_fill(&scr, x, y, w, 22, ed ? RGB(20, 22, 28) : inside(x, y, w, 22) ? C_BTN_HOT : C_BTN);
+    if (ed) {
+        snprintf(b, sizeof b, "%s_", edit_buf);
+        text_clip_tail(x + 6, y + 4, w > 300 ? w - 12 : 520, C_TEXT, b);
+        dcomp_x = x; dcomp_y = y + 24; dcomp_w = 0;
+    } else {
+        dscalar(nd, b, sizeof b);
+        text_clip(x + 6, y + 4, w - 10, dn[nd].kind == 'S' ? RGB(240, 200, 140) : C_TEXT, b);
+    }
+    if (rclicked && inside(x, y, w, 22) && dn[nd].parent >= 0 && dn[nd].ks < 0 && dn[dn[nd].parent].n > 1 && dn[nd].kind == 'S' && dvaries(dn[nd].parent)) {
+        rclicked = 0; dremove(nd); return;                   /* right click removes a text from a list */
+    }
+    if (clicked && inside(x, y, w, 22) && !ed) {
+        clicked = 0; editing = 1; dedit_gen = dgen;
+        snprintf(edit_key, sizeof edit_key, "%s", key);
+        dscalar(nd, edit_buf, sizeof edit_buf);
+        SDL_StartTextInput();
+    }
+}
+
+static int dall_scalar(int nd)
+{
+    int c;
+    for (c = dn[nd].first; c >= 0; c = dn[c].next) if (dn[c].kind == 'T') return 0;
+    return 1;
+}
+
+static int dform(int nd, int depth, int y, const char *label, int removable)
+{
+    int x0 = LEFT_W + 16 + depth * 22, fx = x0 + 130, right = fbw - RIGHT_W - 50, row = y, c, i;
+    if (label && dvisible(y)) text_clip(x0, y + 6, 124, C_DIM, label);
+    if (dn[nd].kind != 'T') {
+        dfield(nd, fx, y, dfield_w(nd));
+        y += 26;
+    } else if (dall_scalar(nd)) {
+        int x = fx, strings = dn[nd].n > 0 && dvaries(nd);
+        for (c = dn[nd].first; c >= 0; c = dn[c].next) if (dn[c].kind != 'S' || dn[c].ks >= 0) strings = 0;
+        for (c = dn[nd].first; c >= 0; c = dn[c].next) {
+            char k[100] = "";
+            int w = dfield_w(c), kw = 0;
+            if (dn[c].ks >= 0) { snprintf(k, sizeof k, "%.*s", dn[c].ke - dn[c].ks, dtext + dn[c].ks); kw = dbg_text_w(k, 1) + 6; }
+            if (x > fx && x + kw + w > right) { x = fx; y += 26; }
+            if (kw && dvisible(y)) dbg_text(&scr, x, y + 7, 1, C_DIM, k);
+            dfield(c, x + kw, y, w);
+            if (dchanged) return y;
+            x += kw + w + 6;
+        }
+        if (!dn[nd].n && dvisible(y)) dbg_text(&scr, fx, y + 6, 1, C_DIM, "(empty)");
+        if (strings && dvisible(y)) {                       /* a list of names: + adds one */
+            if (x + 30 > right) { x = fx; y += 26; }
+            if (button(x, y, 26, 22, "+", 0)) { dadd(nd); return y + 26; }
+        }
+        y += 26;
+    } else {
+        int list = 0, var = dvaries(nd);
+        y += label ? 22 : 0;
+        for (c = dn[nd].first, i = 1; c >= 0; c = dn[c].next) {
+            char k[100];
+            if (dn[c].ks >= 0) snprintf(k, sizeof k, "%.*s", dn[c].ke - dn[c].ks, dtext + dn[c].ks);
+            else { snprintf(k, sizeof k, "%d", i++); list = var; }
+            y = dform(c, depth + 1, y, k, var && dn[c].ks < 0 && dn[nd].n > 1);
+            if (dchanged) return y;
+        }
+        if (list && dvisible(y)) { if (button(x0 + 22, y, 70, 22, "+ add", 0)) { dadd(nd); return y + 26; } }
+        if (list) y += 28;
+    }
+    if (!dchanged && removable && dvisible(row) && button(right + 10, row, 26, 22, "x", 0)) dremove(nd);
+    return y;
+}
+
+static void draw_data_view(void)
+{
+    int nd, y;
+    char lab[200];
+    dbg_fill(&scr, LEFT_W, TOP_H, vw(), vh(), C_BG);
+    dsync();
+    dchanged = 0;
+    dcomp_w = 0;
+    if (ddoc < 0 || droot < 0) { dbg_text(&scr, LEFT_W + 20, TOP_H + 20, S, C_DIM, ddoc < 0 ? "choose a data file on the right" : "this file is not a table of values"); return; }
+    if (drec >= dn[droot].n) drec = 0;
+    nd = dchild(droot, drec);
+    if (nd < 0) return;
+    drec_label(drec + 1, nd, lab, sizeof lab);
+    y = TOP_H + 12 - dscroll;
+    if (dvisible(y)) { text_clip(LEFT_W + 16, y, vw() - 32, C_TEXT, lab); }
+    dedit_gen = editing && !strncmp(edit_key, "D:", 2) ? dedit_gen : dgen;
+    dform(nd, 0, y + 30, NULL, 0);
+    if (dchanged) return;
+    if (editing && !strncmp(edit_key, "D:", 2) && dcomp_y) {  /* suggestions for a constant */
+        char old[200], fam[96];
+        int en = atoi(edit_key + 2), i, shown = 0;
+        if (en < ndn && dn[en].kind == 'S') {
+            dscalar(en, old, sizeof old);
+            if (dfamily(old, fam, sizeof fam)) {
+                size_t fl = strlen(fam);
+                for (i = 0; i < ndknown && shown < 10; i++) {
+                    const char *v = dknown[i];
+                    char up[160];
+                    size_t k;
+                    if (strncmp(v, fam, fl)) continue;
+                    for (k = 0; edit_buf[k] && k < sizeof up - 1; k++) up[k] = (char)toupper((unsigned char)edit_buf[k]);
+                    up[k] = 0;
+                    if (up[0] && !strstr(v, up)) continue;
+                    if (!shown) { dcomp_w = 340; dbg_fill(&scr, dcomp_x, dcomp_y, dcomp_w, 10 * 20 + 4, RGB(24, 26, 32)); dbg_frame(&scr, dcomp_x, dcomp_y, dcomp_w, 10 * 20 + 4, C_LINE); }
+                    if (inside(dcomp_x, dcomp_y + 2 + shown * 20, dcomp_w, 20)) dbg_fill(&scr, dcomp_x + 1, dcomp_y + 2 + shown * 20, dcomp_w - 2, 20, C_BTN_HOT);
+                    text_clip(dcomp_x + 6, dcomp_y + 5 + shown * 20, dcomp_w - 12, C_TEXT, v);
+                    if (clicked && inside(dcomp_x, dcomp_y + 2 + shown * 20, dcomp_w, 20)) {
+                        clicked = 0;
+                        snprintf(edit_buf, sizeof edit_buf, "%s", v);
+                        commit_edit();
+                        break;
+                    }
+                    shown++;
+                }
+                dcomp_h = 10 * 20 + 4;
+            }
+        }
+    }
+    dcomp_y = 0;
+}
+
+static void draw_record_list(void)
+{
+    int y = TOP_H + 34, c, k, row = 0;
+    dbg_fill(&scr, 0, TOP_H, LEFT_W, fbh - TOP_H - BOT_H, C_PANEL);
+    dbg_fill(&scr, 8, TOP_H + 6, LEFT_W - 16, 22, filter_focus ? RGB(20, 22, 28) : C_BTN);
+    if (filter[0] || filter_focus) dbg_textf(&scr, 14, TOP_H + 10, S, C_TEXT, "%s%s", filter, filter_focus ? "_" : "");
+    else dbg_text(&scr, 14, TOP_H + 10, S, C_DIM, "filter");
+    if (clicked && inside(8, TOP_H + 6, LEFT_W - 16, 22)) { filter_focus = 1; clicked = 0; SDL_StartTextInput(); }
+    dsync();
+    if (droot < 0) return;
+    for (c = dn[droot].first, k = 0; c >= 0; c = dn[c].next, k++) {
+        char lab[200], up[200], f[64];
+        size_t i;
+        drec_label(k + 1, c, lab, sizeof lab);
+        if (filter[0]) {
+            for (i = 0; lab[i] && i < sizeof up - 1; i++) up[i] = (char)toupper((unsigned char)lab[i]);
+            up[i] = 0;
+            for (i = 0; filter[i] && i < sizeof f - 1; i++) f[i] = (char)toupper((unsigned char)filter[i]);
+            f[i] = 0;
+            if (!strstr(up, f)) continue;
+        }
+        if (row++ < drec_scroll) continue;
+        if (y + ROW > fbh - BOT_H) break;
+        if (k == drec) dbg_fill(&scr, 0, y, LEFT_W, ROW, C_HOT);
+        else if (inside(0, y, LEFT_W, ROW)) dbg_fill(&scr, 0, y, LEFT_W, ROW, C_BTN_HOT);
+        text_clip(8, y + 3, LEFT_W - 12, C_TEXT, lab);
+        if (clicked && inside(0, y, LEFT_W, ROW)) { clicked = 0; drec = k; dscroll = 0; editing = 0; }
+        y += ROW;
+    }
+}
+
+static void data_open(const char *rel)
+{
+    Doc *d = doc_open(rel);
+    ddoc = d ? (int)(d - docs) : -1;
+    drec = 0; dscroll = 0; drec_scroll = 0; dgen = -1; editing = 0;
+    filter[0] = 0;
+    dsync();
+}
+
+static void draw_data_panel(void)
+{
+    int x0 = fbw - RIGHT_W + 10, y = TOP_H + 8, i, n = pack_file_count(W.pack), row = 0;
+    if (button(x0, y, 86, 22, "Check", 0)) check_pack();
+    if (ddoc >= 0 && button(x0 + 92, y, 86, 22, "Undo", 0)) { doc_undo(&docs[ddoc]); docs[ddoc].gen++; }
+    y += 32;
+    dbg_text(&scr, x0, y, 1, C_DIM, "data files"); y += 14;
+    for (i = 0; i < n; i++) {
+        const char *f = pack_file_name(W.pack, i);
+        if (!f || strncmp(f, "data/", 5) || !strstr(f, ".lua")) continue;
+        if (row++ < files_scroll) continue;
+        if (y + 18 > fbh - BOT_H) break;
+        if (ddoc >= 0 && !strcmp(docs[ddoc].rel, f)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, 18, C_HOT);
+        else if (inside(fbw - RIGHT_W, y, RIGHT_W, 18)) dbg_fill(&scr, fbw - RIGHT_W, y, RIGHT_W, 18, C_BTN_HOT);
+        text_clip(x0, y + 4, RIGHT_W - 20, ddoc >= 0 && !strcmp(docs[ddoc].rel, f) && docs[ddoc].dirty ? C_WARN : C_TEXT, f + 5);
+        if (clicked && inside(fbw - RIGHT_W, y, RIGHT_W, 18)) { clicked = 0; data_open(f); }
+        y += 18;
+    }
+    y += 10;
+    dbg_text(&scr, x0, y, 1, C_DIM, "click a value to edit it (Enter);"); y += 12;
+    dbg_text(&scr, x0, y, 1, C_DIM, "x removes a list entry, + adds a copy;"); y += 12;
+    dbg_text(&scr, x0, y, 1, C_DIM, "right click removes a name from a list"); y += 12;
 }
 
 /* ---- the tileset editor: a metatile, its tiles, attributes, pixels and palette ---------------------- */
@@ -1762,6 +2307,7 @@ static Doc *doc_open(const char *rel)
 static void doc_mark(Doc *d, int kind)
 {
     Uint32 now = SDL_GetTicks();
+    d->gen++;
     if (kind != d->last_kind || now - d->last_edit > 1000 || kind == 0) {
         if (d->nundo == 64) { free(d->undo[0]); memmove(d->undo, d->undo + 1, 63 * sizeof *d->undo); d->nundo--; }
         d->undo[d->nundo++] = doc_text(d, NULL);
@@ -1982,12 +2528,12 @@ static int docs_check_syntax(void)
 }
 
 /* the pack put together like the game does it (another process): the first script error, if any */
-static void check_pack(void)
+static int check_pack(void)
 {
     char cmd[2600], line[512], first[300] = "";
     FILE *f;
     int errors = 0;
-    if (save_all()) return;
+    if (save_all()) return -1;
 #ifdef _WIN32
     snprintf(cmd, sizeof cmd, "\"\"%s\" \"%s\" --check 2>&1\"", self_path, pack_path);
     f = _popen(cmd, "r");
@@ -1995,7 +2541,7 @@ static void check_pack(void)
     snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --check 2>&1", self_path, pack_path);
     f = popen(cmd, "r");
 #endif
-    if (!f) { say(C_WARN, "cannot run the check"); return; }
+    if (!f) { say(C_WARN, "cannot run the check"); return -1; }
     while (fgets(line, sizeof line, f))
         if (!strncmp(line, "pack:", 5) && !strstr(line, "problems in the scripts") && !strstr(line, "(see the log)")) {
             const char *t = line + 6;
@@ -2010,7 +2556,7 @@ static void check_pack(void)
 #else
     pclose(f);
 #endif
-    if (!errors) { say(RGB(120, 230, 120), "check: the scripts assemble"); return; }
+    if (!errors) { say(RGB(120, 230, 120), "check: the pack boots, the scripts assemble"); return 0; }
     { char *nl = strchr(first, '\n'); if (nl) *nl = 0; }
     say(C_WARN, "%d error%s: %s", errors, errors == 1 ? "" : "s", first);
     {                                                          /* "scripts/maps/X.lua:12: ..." -> there */
@@ -2021,6 +2567,7 @@ static void check_pack(void)
             if (d && ln > 0 && ln <= d->n) { d->cy = ln - 1; d->cx = 0; doc_show_cursor(d); mode = strncmp(rel, "scripts/maps/", 13) ? MODE_FILES : MODE_SCRIPT; }
         }
     }
+    return errors;
 }
 
 static void draw_doc_view(void)
@@ -2284,13 +2831,14 @@ static void set_mode(int m)
 {
     mode = m; editing = 0;
     if (m == MODE_SCRIPT && cur >= 0) open_map_script();
+    if (m == MODE_DATA && ddoc < 0) data_open("data/species.lua");
     if (m == MODE_TSET && cur >= 0 && map_metatile(M, stamp[0] & 0x3FF)) ts_meta = stamp[0] & 0x3FFu;
     if (m == MODE_FILES && curdoc >= 0 && !strncmp(docs[curdoc].rel, "scripts/maps/", 13)) curdoc = -1;
 }
 
 static void draw_top(void)
 {
-    static const char *const names[NMODES] = { "1 Tiles", "2 Coll", "3 Events", "4 Script", "5 Files", "6 Tileset" };
+    static const char *const names[NMODES] = { "1 Tiles", "2 Coll", "3 Events", "4 Script", "5 Files", "6 Tileset", "7 Data" };
     int i, x = 8;
     char t[400];
     dbg_fill(&scr, 0, 0, fbw, TOP_H, C_PANEL);
@@ -2301,7 +2849,7 @@ static void draw_top(void)
     x += 76;
     if (button(x, 6, 70, 22, "Play", 0)) play_here();
     x += 76;
-    if (button(x, 6, 70, 22, "Undo", 0)) { if (cur_doc()) doc_undo(cur_doc()); else undo_step(undo, &nundo, redo, &nredo); }
+    if (button(x, 6, 70, 22, "Undo", 0)) { if (cur_doc()) doc_undo(cur_doc()); else if (mode == MODE_DATA && ddoc >= 0) doc_undo(&docs[ddoc]); else undo_step(undo, &nundo, redo, &nredo); }
     x += 76;
     if (button(x, 6, 70, 22, "Redo", 0)) undo_step(redo, &nredo, undo, &nundo);
     x += 76;
@@ -2334,16 +2882,18 @@ static void draw(void)
     dbg_fill(&scr, 0, 0, fbw, fbh, C_BG);
     if (text_mode()) draw_doc_view();
     else if (mode == MODE_TSET && cur >= 0) draw_tset_view();
+    else if (mode == MODE_DATA) draw_data_view();
     else if (cur >= 0) { blit_map(); draw_overlays(); }
     dbg_fill(&scr, fbw - RIGHT_W, TOP_H, RIGHT_W, fbh - TOP_H - BOT_H, C_PANEL);
     if (text_mode()) draw_text_panel();
     else if (mode == MODE_TSET && cur >= 0) draw_tset_panel();
+    else if (mode == MODE_DATA) draw_data_panel();
     else if (cur >= 0) {
         if (mode == MODE_TILES) draw_tiles_panel();
         else if (mode == MODE_PERM) draw_perm_panel();
         else draw_events_panel();
     }
-    draw_map_list();
+    if (mode == MODE_DATA) draw_record_list(); else draw_map_list();
     draw_top();
     draw_bottom();
     if (modal) {
@@ -2424,15 +2974,26 @@ static void key_down(SDL_Keysym k)
         list_scroll = 0;
         return;
     }
-    if (ctrl && k.sym >= SDLK_1 && k.sym <= SDLK_6) { set_mode((int)(k.sym - SDLK_1)); return; }
+    if (ctrl && k.sym >= SDLK_1 && k.sym <= SDLK_7) { set_mode((int)(k.sym - SDLK_1)); return; }
     if (ctrl && k.sym == SDLK_s) { save_all(); return; }
     if (k.sym == SDLK_F5) { play_here(); return; }
     if (k.sym == SDLK_F6) { check_pack(); return; }
     if (text_mode()) { doc_key(k); return; }                  /* typing goes to the file (SDL_TEXTINPUT) */
+    if (mode == MODE_DATA) {
+        if (ctrl && k.sym == SDLK_z && ddoc >= 0) doc_undo(&docs[ddoc]);
+        else if (ctrl && k.sym == SDLK_f) { filter_focus = 1; SDL_StartTextInput(); }
+        else if ((k.sym == SDLK_DOWN || k.sym == SDLK_UP) && droot >= 0) {
+            drec += k.sym == SDLK_DOWN ? 1 : -1;
+            if (drec < 0) drec = 0;
+            if (drec >= dn[droot].n) drec = dn[droot].n - 1;
+            dscroll = 0;
+        }
+        return;
+    }
     if (ctrl && k.sym == SDLK_z) undo_step(undo, &nundo, redo, &nredo);
     else if (ctrl && (k.sym == SDLK_y || k.sym == SDLK_r)) undo_step(redo, &nredo, undo, &nundo);
     else if (ctrl && k.sym == SDLK_f) { filter_focus = 1; SDL_StartTextInput(); }
-    else if (k.sym >= SDLK_1 && k.sym <= SDLK_6) set_mode((int)(k.sym - SDLK_1));
+    else if (k.sym >= SDLK_1 && k.sym <= SDLK_7) set_mode((int)(k.sym - SDLK_1));
     else if (mode == MODE_TSET && cur >= 0 && (k.sym == SDLK_h || k.sym == SDLK_v || k.sym == SDLK_LEFTBRACKET || k.sym == SDLK_RIGHTBRACKET)) {
         uint16_t *e = ts_entry_ptr();
         unsigned p = e ? *e >> 12 : 0;
@@ -2462,12 +3023,12 @@ static void mouse_down(int button_, int shift)
         if (in_view(mx, my)) { panning = 1; pan_x = mx; pan_y = my; }
         return;
     }
-    if (editing && button_ == SDL_BUTTON_LEFT && !(mx >= fbw - RIGHT_W)) commit_edit();
+    if (editing && button_ == SDL_BUTTON_LEFT && !(mx >= fbw - RIGHT_W) && !(mode == MODE_DATA && dcomp_w && inside(dcomp_x, dcomp_y, dcomp_w, dcomp_h))) commit_edit();
     if (button_ == SDL_BUTTON_LEFT) clicked = 1;
     if (button_ == SDL_BUTTON_RIGHT) rclicked = 1;
     if (filter_focus && !inside(8, TOP_H + 6, LEFT_W - 16, 22)) { filter_focus = 0; SDL_StopTextInput(); }
     if (text_mode()) { if (in_view(mx, my) && button_ == SDL_BUTTON_LEFT) { clicked = 0; doc_click(); } return; }
-    if (mode == MODE_TSET) return;                             /* the tileset view takes its clicks while drawing */
+    if (mode == MODE_TSET || mode == MODE_DATA) return;        /* these views take their clicks while drawing */
     if (cur < 0 || !in_view(mx, my)) return;
     clicked = 0;
     block_at(mx, my, &bx, &by);
@@ -2522,6 +3083,12 @@ static void mouse_up(void)
 
 static void wheel(int dy)
 {
+    if (mode == MODE_DATA) {
+        int *v = mx < LEFT_W ? &drec_scroll : mx >= fbw - RIGHT_W ? &files_scroll : &dscroll;
+        *v -= dy * (v == &dscroll ? 78 : 3);
+        if (*v < 0) *v = 0;
+        return;
+    }
     if (mx < LEFT_W) { list_scroll -= dy * 3; if (list_scroll < 0) list_scroll = 0; }
     else if (mode == MODE_TSET && mx >= fbw - RIGHT_W) { ts_scroll -= dy * 66; if (ts_scroll < 0) ts_scroll = 0; }
     else if (mode == MODE_TSET) ;
@@ -2693,6 +3260,61 @@ static int selftest(void)
         if (!ok) fprintf(stderr, "selftest: tileset save failed\n");
         set_mode(MODE_TILES);
     }
+    /* data: Bulbasaur's HP 45 -> 50, second type -> TYPE_FIRE (a made-up type is refused), a learnset entry added
+       and one removed, undo; Brock's first Pokemon gets level 14; saved; the pack still boots (check) */
+    {
+        int bulba = -1, c, k, hp, ty, ls, n0, brock = -1;
+        char v[64];
+        set_mode(MODE_DATA);
+        data_open("data/species.lua");
+        for (c = dn[droot].first, k = 0; c >= 0; c = dn[c].next, k++) {
+            int idn = dfield_named(c, "id");
+            if (idn >= 0) { dscalar(idn, v, sizeof v); if (!strcmp(v, "SPECIES_BULBASAUR")) { bulba = k; break; } }
+        }
+        ok &= bulba == 1;
+        drec = bulba;
+#define DSET(node, text) do { editing = 1; dedit_gen = dgen; snprintf(edit_key, sizeof edit_key, "D:%d", (node)); snprintf(edit_buf, sizeof edit_buf, "%s", text); commit_edit(); } while (0)
+#define DREC() dchild(droot, bulba)
+        hp = dchild(dfield_named(DREC(), "base"), 0);
+        DSET(hp, "50");
+        ty = dchild(dfield_named(DREC(), "types"), 1);
+        DSET(ty, "TYPE_FOO");                                  /* refused */
+        ty = dchild(dfield_named(DREC(), "types"), 1);
+        dscalar(ty, v, sizeof v); ok &= !strcmp(v, "TYPE_POISON");
+        DSET(ty, "TYPE_FIRE");
+        ls = dfield_named(DREC(), "learnset"); n0 = dn[ls].n;
+        dadd(ls);
+        ls = dfield_named(DREC(), "learnset"); ok &= dn[ls].n == n0 + 1;
+        DSET(dchild(dchild(ls, n0), 1), "MOVE_EMBER");
+        ls = dfield_named(DREC(), "learnset");
+        dremove(dchild(ls, 0));                                /* TACKLE at 1 gone */
+        ls = dfield_named(DREC(), "learnset"); ok &= dn[ls].n == n0;
+        dscalar(dchild(dchild(ls, 0), 1), v, sizeof v); ok &= !strcmp(v, "MOVE_GROWL");
+        dadd(ls); doc_undo(&docs[ddoc]); dsync();              /* an add undone */
+        ls = dfield_named(DREC(), "learnset"); ok &= dn[ls].n == n0;
+        dscalar(dchild(dfield_named(DREC(), "base"), 0), v, sizeof v); ok &= !strcmp(v, "50");
+        if (!ok) fprintf(stderr, "selftest: species data editing failed\n");
+        data_open("data/trainers.lua");
+        for (c = dn[droot].first, k = 0; c >= 0; c = dn[c].next, k++) {
+            int idn = dfield_named(c, "id");
+            if (idn >= 0) { dscalar(idn, v, sizeof v); if (!strcmp(v, "TRAINER_LEADER_BROCK")) { brock = k; break; } }
+        }
+        ok &= brock > 0;
+        if (brock > 0) DSET(dfield_named(dchild(dfield_named(dchild(droot, brock), "party"), 0), "level"), "14");
+#undef DSET
+#undef DREC
+        if (save_all()) ok = 0;
+        text = (char *)pack_read(W.pack, "data/species.lua", &len);
+        ok &= text && strstr(text, "base = { 50, 49, 49, 45, 65, 65 }, types = { \"TYPE_GRASS\", \"TYPE_FIRE\" }") &&
+              strstr(text, "learnset = { { 4, \"MOVE_GROWL\" }") && strstr(text, "{ 46, \"MOVE_SOLAR_BEAM\" }, { 46, \"MOVE_EMBER\" } }");
+        free(text);
+        text = (char *)pack_read(W.pack, "data/trainers.lua", &len);
+        ok &= text && strstr(text, "species = \"SPECIES_GEODUDE\", level = 14") != NULL;
+        free(text);
+        if (!ok) fprintf(stderr, "selftest: data save failed\n");
+        if (check_pack() != 0) { ok = 0; fprintf(stderr, "selftest: the edited data does not boot: %s\n", status); }
+        set_mode(MODE_TILES);
+    }
     /* a new map, 12x9, from Pallet Town */
     if (create_map("MAP_EDITOR_TEST 12 9")) ok = 0;
     else {
@@ -2811,17 +3433,21 @@ int main(int argc, char **argv)
 
     fbw = 1400; fbh = 860;
     {
-        const char *shot = NULL, *start = NULL, *open_file = NULL;
+        const char *shot = NULL, *start = NULL, *open_file = NULL, *data_file = NULL;
+        int data_rec = 0;
         for (i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
             else if (!strcmp(argv[i], "--map") && i + 1 < argc) start = argv[++i];
             else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = atoi(argv[++i]);
             else if (!strcmp(argv[i], "--file") && i + 1 < argc) open_file = argv[++i];
+            else if (!strcmp(argv[i], "--data") && i + 1 < argc) data_file = argv[++i];
+            else if (!strcmp(argv[i], "--rec") && i + 1 < argc) data_rec = atoi(argv[++i]);
         }
         fb = calloc((size_t)fbw * fbh, 4);
         open_map(start ? find_map(start) : find_map("MAP_PALLET_TOWN") >= 0 ? find_map("MAP_PALLET_TOWN") : 0);
         if (mode == MODE_SCRIPT) open_map_script();
         if (open_file) { mode = MODE_FILES; doc_open(open_file); }
+        if (data_file) { mode = MODE_DATA; data_open(data_file); drec = data_rec; }
         if (shot) {                                          /* headless: one frame to a PNG */
             hover_x = -1; mx = my = -1;
             if (mode == MODE_EVENTS && list_len(K_OBJ)) { sel_kind = K_OBJ; sel_idx = 1; }

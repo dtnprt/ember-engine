@@ -43,6 +43,9 @@ Script (4) edits the map's script file (labels list; "edit/new script" on an eve
 data, text and common script files; saving checks the Lua syntax, Check (F6) assembles all scripts and goes to the first error.
 Tileset (6) edits the metatiles of the map's tilesets: the 8 tile slots (tile, palette, flips), behaviour, layer and
 encounter type, the pixels of a tile, the palette colours; new metatiles and tiles ("own copy" before changing a shared tile).
+Data (7) shows the pack's data/*.lua files as forms (species, moves, items, trainers, encounters, ...): a click edits a
+value, constants (MOVE_, SPECIES_, ...) are checked and suggested, lists of varying length get + and x. Only the edited
+value changes in the file; Check boots the pack with the changes.
 
 ## Nintendo Switch
     make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)
