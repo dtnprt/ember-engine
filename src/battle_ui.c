@@ -611,14 +611,12 @@ void battle_render(Game *g, uint32_t *fb)
             int c = b->move_cursor;
             Mon *m = bmon(g, b->cur_b);
             if (mv[c] && !bmove(g, mv[c], &md)) {
-                uint32_t tn = bt_sym(g, "gTypeNames");
                 int mx = b->bt[b->cur_b].transformed || (b->bt[b->cur_b].mimicked & (1 << c)) ? 5 : mon_max_pp(g->world, m, c);
                 snprintf(tmp, sizeof tmp, TX(g, "AP %d/%d", "PP %d/%d"), pp[c], mx);
                 ui_text_s(g, fb, 168, 117, tmp, pp[c] ? UI_FG : 0xFF3030E0u, UI_SH);
-                if (tn) {
-                    uint8_t ty[8]; int q;
-                    for (q = 0; q < 7 && g->world->rom->data[tn + md.type * 7 + q] != 0xFF; q++) ty[q] = g->world->rom->data[tn + md.type * 7 + q];
-                    ty[q] = 0xFF;
+                {
+                    uint8_t ty[8];
+                    type_name(g->world, md.type, ty);
                     ui_text_s(g, fb, 168, 135, TX(g, "TYP/", "TYPE/"), UI_FG, UI_SH);
                     ui_text(g, fb, 198, 135, ty, UI_FG, UI_SH);
                 }

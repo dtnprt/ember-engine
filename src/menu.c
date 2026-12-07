@@ -202,13 +202,11 @@ static void draw_summary(Game *g, uint32_t *fb, int slot)
     ui_text(g, fb, 8, 108, nm, UI_FG, UI_SH);
     snprintf(t, sizeof t, "Lv%d", m->level); ui_text_s(g, fb, 8, 124, t, UI_FG, UI_SH);
     if (!species_data(g->world, m->species, &sd)) {
-        uint32_t tn = symo(g, "gTypeNames");
         int k;
-        for (k = 0; k < 2 && tn; k++) {
-            uint8_t ty[8]; int c;
+        for (k = 0; k < 2; k++) {
+            uint8_t ty[8];
             if (k == 1 && sd.types[1] == sd.types[0]) break;
-            for (c = 0; c < 7 && g->world->rom->data[tn + sd.types[k] * 7 + c] != 0xFF; c++) ty[c] = g->world->rom->data[tn + sd.types[k] * 7 + c];
-            ty[c] = 0xFF;
+            type_name(g->world, sd.types[k], ty);
             ui_rect(fb, 48 + k * 0, 124 + k * 16, 0, 0, 0);
             ui_text(g, fb, 44 + k * 42, 124, ty, 0xFF3060A0u, UI_SH);
         }

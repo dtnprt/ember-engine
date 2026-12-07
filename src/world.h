@@ -78,6 +78,7 @@ typedef struct {
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
     uint32_t      tile_bits;               /* RS/E: sTileBitAttributes, 0 if none */
     struct Pack  *pack;                    /* maps come from this game pack if set (pack.h) */
+    struct GameData *data;                 /* game data tables, loaded on first use (gamedata.h) */
 } World;
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);

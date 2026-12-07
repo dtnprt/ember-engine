@@ -27,6 +27,7 @@
 #include "frconst.h"
 #include "mod.h"
 #include "pack.h"
+#include "gamedata.h"
 #include "touch.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -755,7 +756,7 @@ int main(int argc, char **argv)
         audio_shutdown();
         SDL_Quit();
     }
-    game_free(&game); pack_close(world.pack); symmap_free(sym); rom_free(&rom);
+    game_free(&game); pack_close(world.pack); if (world.data) { gamedata_free(world.data); free(world.data); } symmap_free(sym); rom_free(&rom);
 #ifdef __SWITCH__
     romfsExit();
 #endif

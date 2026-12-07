@@ -19,7 +19,15 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
 
     <id>.ember (ZIP) or <id>/
       manifest.lua              id, name, language, format version, source ROM sha1, new-game start, base pack
-      data/                     Lua tables: species, moves, items, trainers, encounters, types, behaviours, ...
+      data/species.lua          species in id order (entry k = id k-1): name, national dex number, base stats,
+                                types, growth, egg groups, abilities, learnset, evolutions, TM/tutor moves, egg moves
+      data/moves.lua            moves in id order: name, effect (EFFECT_*), power, type, accuracy, pp, ...
+      data/items.lua            items in id order (ids; the item data follows)
+      data/abilities.lua        abilities in id order: name
+      data/types.lua            type names and the type chart ("foresight" marks where Foresight stops)
+      data/experience.lua       experience for levels 0-100 per growth rate (GROWTH_*)
+      data/teachable.lua        the moves of the TMs/HMs and the move tutors, in their order
+      data/                     to follow: trainers, encounters, ...
       maps/<MAP_ID>.lua         map header + events (warps, objects, signs, triggers), connections
       layouts/<LAYOUT_ID>.bin   u16 block grid (metatile id | collision << 10 | elevation << 12), w*h, little endian
       layouts/<LAYOUT_ID>.lua   size, border, tilesets
@@ -66,6 +74,14 @@ Indexed PNGs keep palette indices, so palette effects (fades, day/night, weather
 the GBA and modders can still edit the images in any editor. The PNG's own palette is a preview; the real
 palettes are in the Lua sidecar (`palettes = { {0x7FFF, ...}, ... }` as RGB555, or `"#rrggbb"` strings).
 Truecolor PNGs are allowed for replacements; the engine then draws them as they are.
+
+## Data ids
+
+A list's order gives the ids the engine and save files use: `data/species.lua` entry 1 is species 0
+(`SPECIES_NONE`). Other files refer to entries by their `id` name. The engine's own vocabulary (`TYPE_*`,
+`EFFECT_*`, `EVO_*`, `GROWTH_*`, `EGG_GROUP_*`) uses the Gen 3 names. An entry without a pret name is called
+`PREFIX_<number>` (e.g. `SPECIES_412`). Names in data files are UTF-8; characters the font lacks are written
+`{XX}` (the character code in hex).
 
 ## Text
 

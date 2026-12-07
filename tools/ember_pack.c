@@ -9,6 +9,8 @@
 #include "../src/png.h"
 #include "../src/text.h"
 #include "../src/zip.h"
+#include "../src/gamedata.h"
+#include "../src/gen3text.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,10 +31,19 @@ static const char *const behavior_names[512] = {
 #define map_names map_names_rs
 #define song_names song_names_rs
 #define obj_gfx_names obj_gfx_names_rs
+#define species_ids species_ids_rs
+#define move_ids move_ids_rs
+#define item_ids item_ids_rs
+#define ability_ids ability_ids_rs
 #include "pack/names_rs.inc"
 #undef map_names
 #undef song_names
 #undef obj_gfx_names
+#undef species_ids
+#undef move_ids
+#undef item_ids
+#undef ability_ids
+#include "../src/data_names.inc"
 
 /* text.c's drawing code refers to the engine's screen; the converter never draws */
 int view_w = 240, view_h = 160, fb_stride = 240;
@@ -403,6 +414,153 @@ static void write_text(void)
     free(t);
 }
 
+/* ---- data tables ---------------------------------------------------------------------- */
+
+#define N(a) (sizeof (a) / sizeof *(a))
+static const char *idn(const char *const *tab, size_t n, unsigned i, const char *prefix)
+{
+    static char buf[8][40];
+    static int k;
+    if (i < n && tab[i]) return tab[i];
+    k = (k + 1) & 7;
+    snprintf(buf[k], sizeof buf[k], "%s%u", prefix, i);
+    return buf[k];
+}
+static int fam_rs(void) { return rom_family(&rom) != FAM_FRLG; }
+static const char *species_id(unsigned i) { return fam_rs() ? idn(species_ids_rs, N(species_ids_rs), i, "SPECIES_") : idn(species_ids, N(species_ids), i, "SPECIES_"); }
+static const char *move_id(unsigned i) { return fam_rs() ? idn(move_ids_rs, N(move_ids_rs), i, "MOVE_") : idn(move_ids, N(move_ids), i, "MOVE_"); }
+static const char *item_id(unsigned i) { return fam_rs() ? idn(item_ids_rs, N(item_ids_rs), i, "ITEM_") : idn(item_ids, N(item_ids), i, "ITEM_"); }
+static const char *ability_id(unsigned i) { return fam_rs() ? idn(ability_ids_rs, N(ability_ids_rs), i, "ABILITY_") : idn(ability_ids, N(ability_ids), i, "ABILITY_"); }
+static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i, "TYPE_"); }
+
+static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua string literal */
+{
+    char u[256];
+    const char *c;
+    text_to_utf8(gen3_charmap(), s, (size_t)max, u, sizeof u);
+    oputc(f, '"');
+    for (c = u; *c; c++) { if (*c == '"' || *c == '\\') oputc(f, '\\'); oputc(f, *c); }
+    oputc(f, '"');
+}
+
+static void write_data(void)
+{
+    GameData d;
+    Out *f;
+    int i, k;
+    if (gamedata_from_rom(&world, &d)) die("cannot read the data tables");
+    f = open_out("data/types.lua");
+    oprintf(f, "-- type names and the type chart: attacker, defender, damage x10; \"foresight\" separates the entries Foresight ignores\nreturn {\n  names = {\n");
+    for (i = 0; i < 32; i++) if (d.type_names[i][0] != 0xFF && type_names[i]) { oprintf(f, "    %s = ", type_id((unsigned)i)); ostr(f, d.type_names[i], 8); oprintf(f, ",\n"); }
+    oprintf(f, "  },\n  chart = {\n");
+    for (i = 0; i < d.nchart; i++) {
+        if (d.chart[i][0] == 0xFE) { oprintf(f, "    \"foresight\",\n"); continue; }
+        oprintf(f, "    { \"%s\", \"%s\", %d },\n", type_id(d.chart[i][0]), type_id(d.chart[i][1]), d.chart[i][2]);
+    }
+    oprintf(f, "  },\n}\n");
+    close_out(f);
+
+    f = open_out("data/items.lua");
+    {
+        int nitems = fam_rs() ? (int)N(item_ids_rs) : (int)N(item_ids);
+        oprintf(f, "-- items in id order\nreturn {\n");
+        for (i = 0; i < nitems; i++) oprintf(f, "  { id = \"%s\" },\n", item_id((unsigned)i));
+        oprintf(f, "}\n");
+    }
+    close_out(f);
+
+    f = open_out("data/abilities.lua");
+    oprintf(f, "return {\n");
+    for (i = 0; i < d.nabilities; i++) { oprintf(f, "  { id = \"%s\", name = ", ability_id((unsigned)i)); ostr(f, d.ability_names[i], 14); oprintf(f, " },\n"); }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/moves.lua");
+    oprintf(f, "-- target and flags are the Gen 3 bit fields\nreturn {\n");
+    for (i = 0; i < d.nmoves; i++) {
+        const MoveData *m = &d.moves[i].d;
+        oprintf(f, "  { id = \"%s\", name = ", move_id((unsigned)i)); ostr(f, d.moves[i].name, 14);
+        oprintf(f, ", effect = \"%s\", power = %d, type = \"%s\", accuracy = %d, pp = %d, chance = %d, target = %d, priority = %d, flags = %d },\n",
+                idn(effect_names, N(effect_names), m->effect, "EFFECT_"), m->power, type_id(m->type), m->accuracy, m->pp, m->sec_chance, m->target, m->priority, (uint8_t)m->flags);
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/experience.lua");
+    oprintf(f, "-- experience needed for levels 0..100 per growth rate\nreturn {\n");
+    for (i = 0; i < 8; i++) {
+        if (!growth_names[i]) continue;
+        oprintf(f, "  %s = {", growth_names[i]);
+        for (k = 0; k <= 100; k++) oprintf(f, "%s%u", k ? ", " : " ", (unsigned)d.exp[i][k]);
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/teachable.lua");
+    oprintf(f, "-- moves taught by TM/HM (in TM order, HMs last) and by move tutors\nreturn {\n  tm = {");
+    for (i = 0; i < d.ntm; i++) oprintf(f, "%s\"%s\"", i ? ", " : " ", move_id(d.tm_moves[i]));
+    oprintf(f, " },\n  tutor = {");
+    for (i = 0; i < d.ntutor; i++) oprintf(f, "%s\"%s\"", i ? ", " : " ", move_id(d.tutor_moves[i]));
+    oprintf(f, " },\n}\n");
+    close_out(f);
+
+    f = open_out("data/species.lua");
+    oprintf(f, "-- species in id order; evolutions: method, parameter (level, item or 0), target\nreturn {\n");
+    for (i = 0; i < d.nspecies; i++) {
+        const SpeciesEntry *e = &d.species[i];
+        const SpeciesData *sd = &e->d;
+        oprintf(f, "  { id = \"%s\", name = ", species_id((unsigned)i)); ostr(f, e->name, 12);
+        if (e->national) oprintf(f, ", national = %d", e->national);
+        oprintf(f, ",\n    base = { %d, %d, %d, %d, %d, %d }", sd->base[0], sd->base[1], sd->base[2], sd->base[3], sd->base[4], sd->base[5]);
+        oprintf(f, ", types = { \"%s\", \"%s\" }", type_id(sd->types[0]), type_id(sd->types[1]));
+        oprintf(f, ", catch_rate = %d, exp_yield = %d, growth = \"%s\",\n", sd->catch_rate, sd->exp_yield, idn(growth_names, N(growth_names), sd->growth, "GROWTH_"));
+        oprintf(f, "    ev_yield = { %d, %d, %d, %d, %d, %d }", sd->ev_yield[0], sd->ev_yield[1], sd->ev_yield[2], sd->ev_yield[3], sd->ev_yield[4], sd->ev_yield[5]);
+        oprintf(f, ", items = { \"%s\", \"%s\" }, gender = %d, egg_cycles = %d, friendship = %d,\n", item_id(sd->items[0]), item_id(sd->items[1]), sd->gender, sd->egg_cycles, sd->friendship);
+        oprintf(f, "    egg_groups = { \"%s\", \"%s\" }", idn(egg_group_names, N(egg_group_names), sd->egg_groups[0], "EGG_GROUP_"), idn(egg_group_names, N(egg_group_names), sd->egg_groups[1], "EGG_GROUP_"));
+        oprintf(f, ", abilities = { \"%s\", \"%s\" }, safari_flee = %d", ability_id(sd->abilities[0]), ability_id(sd->abilities[1]), sd->safari_flee);
+        if (e->has_battle_base) oprintf(f, ",\n    battle_base = { %d, %d, %d, %d, %d, %d }", e->battle_base[0], e->battle_base[1], e->battle_base[2], e->battle_base[3], e->battle_base[4], e->battle_base[5]);
+        if (e->nlearn) {
+            oprintf(f, ",\n    learnset = {");
+            for (k = 0; k < e->nlearn; k++) oprintf(f, "%s{ %d, \"%s\" }", k ? ", " : " ", e->learnset[k] >> 9, move_id(e->learnset[k] & 0x1FF));
+            oprintf(f, " }");
+        }
+        if (i < d.nevo) {
+            int any = 0;
+            for (k = 0; k < 5; k++) {
+                const Evolution *ev = &e->evo[k];
+                const char *param;
+                char num[16];
+                if (!ev->method && !ev->param && !ev->target) continue;
+                if (ev->method == 6 || ev->method == 7) param = item_id(ev->param);   /* EVO_TRADE_ITEM, EVO_ITEM */
+                else { snprintf(num, sizeof num, "%u", ev->param); param = num; }
+                oprintf(f, "%s{ \"%s\", %s%s%s, \"%s\" }", any ? ", " : ",\n    evolutions = { ", idn(evo_names, N(evo_names), ev->method, "EVO_"),
+                        param == num ? "" : "\"", param, param == num ? "" : "\"", species_id(ev->target));
+                any = 1;
+            }
+            if (any) oprintf(f, " }");
+        }
+        {
+            int any = 0;
+            for (k = 0; k < d.ntm && k < 64; k++) if ((e->tm[k / 8] >> (k % 8)) & 1) { oprintf(f, "%s\"%s\"", any ? ", " : ",\n    tm = { ", move_id(d.tm_moves[k])); any = 1; }
+            if (any) oprintf(f, " }");
+            any = 0;
+            for (k = 0; k < d.ntutor; k++) if ((e->tutors >> k) & 1) { oprintf(f, "%s\"%s\"", any ? ", " : ",\n    tutor = { ", move_id(d.tutor_moves[k])); any = 1; }
+            if (any) oprintf(f, " }");
+        }
+        if (e->negg) {
+            oprintf(f, ",\n    egg_moves = {");
+            for (k = 0; k < e->negg; k++) oprintf(f, "%s\"%s\"", k ? ", " : " ", move_id(e->egg_moves[k]));
+            oprintf(f, " }");
+        }
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+    printf("  data: %d species, %d moves, %d abilities, %d type chart entries\n", d.nspecies, d.nmoves, d.nabilities, d.nchart);
+    gamedata_free(&d);
+}
+
 static const char *const dir_names[] = {"none", "south", "north", "west", "east", "dive", "emerge"};
 
 static void write_map(int group, int num, const Map *m, Out *index)
@@ -516,6 +674,7 @@ int main(int argc, char **argv)
     {
         int nobj = write_overworld_gfx();
         write_text();
+        write_data();
         printf("  %d object graphics, surf blob, doors\n", nobj);
     }
     if (zw && zip_finish(zw)) die("cannot write the pack file");

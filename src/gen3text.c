@@ -62,3 +62,58 @@ size_t gen3_decode(const uint8_t *src, size_t max_len, char *out, size_t out_siz
     }
     return i;
 }
+
+/* ---- plain strings <-> UTF-8 through a character map (names, labels) ------------------------------ */
+
+const char *const *gen3_charmap(void) { return charmap; }
+
+static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
+
+int text_from_utf8(const char *const map[256], const char *s, uint8_t *out, int max)
+{
+    int n = 0;
+    while (*s && n < max - 1) {
+        int best = -1, k;
+        size_t bl = 0;
+        if (s[0] == '{' && hexv(s[1]) >= 0 && hexv(s[2]) >= 0 && s[3] == '}') {   /* {XX}: a raw code */
+            out[n++] = (uint8_t)(hexv(s[1]) * 16 + hexv(s[2]));
+            s += 4;
+            continue;
+        }
+        for (k = 0; k < 256; k++) {                        /* longest match, lowest code on a tie */
+            size_t l = map[k] ? strlen(map[k]) : 0;
+            if (l > bl && !strncmp(s, map[k], l)) { best = k; bl = l; }
+        }
+        if (best < 0) { s++; continue; }                   /* not in the font: dropped */
+        out[n++] = (uint8_t)best;
+        s += bl;
+    }
+    out[n] = 0xFF;
+    return n;
+}
+
+static size_t decode_plain(const char *const map[256], const uint8_t *src, size_t n, char *out, size_t sz, int escape_all)
+{
+    size_t i, pos = 0;
+    out[0] = 0;
+    for (i = 0; i < n && src[i] != 0xFF; i++) {
+        const char *m = map[src[i]];
+        char esc[8];
+        uint8_t one[4];
+        if (!escape_all && m && *m && m[0] != '{' && text_from_utf8(map, m, one, 4) == 1 && one[0] == src[i]) put(out, sz, &pos, m);
+        else { snprintf(esc, sizeof esc, "{%02X}", src[i]); put(out, sz, &pos, esc); }
+    }
+    return pos;
+}
+
+size_t text_to_utf8(const char *const map[256], const uint8_t *src, size_t n, char *out, size_t sz)
+{
+    uint8_t back[512];
+    size_t len, k;
+    int bn;
+    len = decode_plain(map, src, n, out, sz, 0);
+    bn = text_from_utf8(map, out, back, (int)sizeof back);           /* must come back unchanged */
+    for (k = 0; k < n && src[k] != 0xFF; k++) if ((int)k >= bn || back[k] != src[k]) break;
+    if ((k < n && src[k] != 0xFF) || (size_t)bn != k) len = decode_plain(map, src, n, out, sz, 1);
+    return len;
+}

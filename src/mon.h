@@ -61,4 +61,10 @@ int  relearnable_moves(const World *w, const Mon *m, uint16_t *out, int max);
 /* Evolution target for an item (stone) or trade (item 0 = trade), 0 if none. */
 unsigned evolution_by_item(const World *w, const Mon *m, unsigned item);
 void ability_name(const World *w, unsigned ability, uint8_t *out14);
+void type_name(const World *w, unsigned type, uint8_t *out8);
+/* species_count_evo: species with evolution data (species_evolutions in gamedata.h). Egg moves and the type
+   chart (attacker, defender, x10; attacker 0xFE = Foresight). */
+int  species_count_evo(const World *w);
+int  species_egg_moves(const World *w, unsigned species, uint16_t *out, int max);
+int  type_chart(const World *w, const uint8_t (**chart)[3]);
 #endif

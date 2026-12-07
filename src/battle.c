@@ -263,11 +263,8 @@ static void buf_stat(Game *g, int i, int st)
 }
 static void buf_type(Game *g, int i, int ty)
 {
-    uint32_t t = symo(g->world, "gTypeNames");
-    uint8_t s[8]; int k;
-    if (!t) return;
-    for (k = 0; k < 7 && g->world->rom->data[t + ty * 7 + k] != 0xFF; k++) s[k] = g->world->rom->data[t + ty * 7 + k];
-    s[k] = 0xFF;
+    uint8_t s[8];
+    type_name(g->world, (unsigned)ty, s);
     buf_text(i, s);
 }
 static void buf_status_name(Game *g, int i, const char *de, const char *en) { buf_str(g, i, ui_de(g) ? de : en); }
@@ -497,13 +494,13 @@ static int base_damage(Game *g, int at, int df, unsigned move, int power, int ty
 /* type chart: returns the multiplier x10 per entry applied in order (FR typecalc); flags: 1 no effect, 2 super, 4 not very */
 static int type_mod(Game *g, int df, int type, int dmg, int *flags)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g->world, "gTypeEffectiveness"), o;
+    const uint8_t (*chart)[3];
+    int nchart = type_chart(g->world, &chart), o;
     Battler *D = &g->bt.bt[df];
     *flags = 0;
-    if (!t) return dmg;
-    for (o = t; o + 3 <= r->size && r->data[o] != 0xFF; o += 3) {
-        int a = r->data[o], d = r->data[o + 1], m = r->data[o + 2], k;
+    if (!nchart) return dmg;
+    for (o = 0; o < nchart; o++) {
+        int a = chart[o][0], d = chart[o][1], m = chart[o][2], k;
         if (a == 0xFE) { if (D->foresight) break; continue; }
         if (a != type) continue;
         for (k = 0; k < 2; k++) {

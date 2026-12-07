@@ -1,6 +1,7 @@
 /* Day cares (Route 5: one mon; Four Island: two mons, breeding), eggs and hatching, and the per-step
  * field counters (friendship from walking, poison damage in the field). Follows FR's daycare.c. */
 #include "game.h"
+#include "gamedata.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,18 +31,15 @@ void egg_make(Game *g, Mon *m)
 
 static unsigned egg_species_of(Game *g, unsigned species)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g, "gEvolutionTable");
-    int i;
+    int i, n = species_count_evo(g->world);
     unsigned j, k;
-    if (!t) return species;
     for (i = 0; i < 5; i++) {
         int found = 0;
-        for (j = 1; j < 412 && !found; j++)
-            for (k = 0; k < 5; k++) {
-                uint32_t o = t + j * 40 + k * 8 + 4;
-                if ((unsigned)(r->data[o] | r->data[o + 1] << 8) == species) { species = j; found = 1; break; }
-            }
+        for (j = 1; j < (unsigned)n && !found; j++) {
+            const Evolution *ev = species_evolutions(g->world, j);
+            for (k = 0; ev && k < 5; k++)
+                if (ev[k].target == species) { species = j; found = 1; break; }
+        }
         if (!found) break;
     }
     return species;
@@ -49,22 +47,7 @@ static unsigned egg_species_of(Game *g, unsigned species)
 
 static int egg_moves(Game *g, unsigned species, uint16_t *out)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g, "gEggMoves"), o;
-    int n = 0, i;
-    if (!t) return 0;
-    for (i = 0; i < 1500; i++) {
-        unsigned v = r->data[t + (uint32_t)i * 2] | r->data[t + (uint32_t)i * 2 + 1] << 8;
-        if (v == 0xFFFF) return 0;
-        if (v == species + 20000) break;
-    }
-    if (i >= 1500) return 0;
-    for (o = t + (uint32_t)(i + 1) * 2; n < 10; o += 2) {
-        unsigned v = r->data[o] | r->data[o + 1] << 8;
-        if (v > 20000 || v == 0xFFFF) break;
-        out[n++] = (uint16_t)v;
-    }
-    return n;
+    return species_egg_moves(g->world, species, out, 10);
 }
 
 static void give_move(Game *g, Mon *m, unsigned mv)

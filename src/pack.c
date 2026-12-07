@@ -579,3 +579,270 @@ int pack_text(Pack *p, TextRes *t)
     lua_settop(p->L, 0);
     return 0;
 }
+
+/* ---- data tables (data/ Lua files) ------------------------------------------------------- */
+
+#include "gamedata.h"
+#include "gen3text.h"
+#include "data_names.inc"
+
+/* name -> id lookup tables live in the Lua registry-free stack: one table per kind, at fixed indexes */
+enum { K_TYPE = 1, K_EFFECT, K_EVO, K_GROWTH, K_EGG, K_SPECIES, K_MOVE, K_ITEM, K_ABILITY, K_COUNT };
+
+static void vocab_table(lua_State *L, const char *const *names, int n)
+{
+    int i;
+    lua_newtable(L);
+    for (i = 0; i < n; i++) if (names[i]) { lua_pushinteger(L, i); lua_setfield(L, -2, names[i]); }
+}
+
+/* ids from the order of a data list (entry k is id k-1), or from data/ids/<file> if the list is not data */
+static void order_table(lua_State *L, int list)
+{
+    int i, n = list ? (int)lua_rawlen(L, list) : 0;
+    lua_newtable(L);
+    for (i = 1; i <= n; i++) {
+        lua_rawgeti(L, list, i);
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, "id");
+            if (lua_isstring(L, -1)) { lua_pushinteger(L, i - 1); lua_setfield(L, -4, lua_tostring(L, -2)); }
+            lua_pop(L, 1);
+        } else if (lua_isstring(L, -1)) { lua_pushinteger(L, i - 1); lua_setfield(L, -3, lua_tostring(L, -2)); }
+        lua_pop(L, 1);
+    }
+}
+
+/* the value at the stack top as an id of kind k (a name or a number); pops it */
+static int id_of(lua_State *L, int kind)
+{
+    int v = 0;
+    if (lua_type(L, -1) == LUA_TNUMBER) v = (int)lua_tointeger(L, -1);
+    else if (lua_type(L, -1) == LUA_TSTRING) {
+        lua_pushvalue(L, -1);
+        lua_rawget(L, kind);
+        if (lua_isnumber(L, -1)) v = (int)lua_tointeger(L, -1);
+        else {
+            const char *s = lua_tostring(L, -2), *u = strrchr(s, '_');
+            if (u && u[1] >= '0' && u[1] <= '9') v = atoi(u + 1);   /* PREFIX_<n>: an unnamed id */
+            else fprintf(stderr, "pack: unknown name %s\n", s);
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return v;
+}
+static int field_id(lua_State *L, int t, const char *k, int kind) { lua_getfield(L, t, k); return id_of(L, kind); }
+static int at_id(lua_State *L, int t, int i, int kind) { lua_rawgeti(L, t, i); return id_of(L, kind); }
+
+static void field_text(lua_State *L, int t, const char *k, uint8_t *out, int max)
+{
+    lua_getfield(L, t, k);
+    if (lua_isstring(L, -1)) text_from_utf8(gen3_charmap(), lua_tostring(L, -1), out, max); else out[0] = 0xFF;
+    lua_pop(L, 1);
+}
+
+static void field_bytes(lua_State *L, int t, const char *k, uint8_t *out, int n)
+{
+    int i;
+    lua_getfield(L, t, k);
+    for (i = 0; i < n; i++) out[i] = lua_istable(L, -1) ? (uint8_t)idx_int(L, lua_gettop(L), i + 1, 0) : 0;
+    lua_pop(L, 1);
+}
+
+/* an id list field into a malloc'd u16 array */
+static int field_ids(lua_State *L, int t, const char *k, int kind, uint16_t **out)
+{
+    int n = 0, i, l;
+    *out = NULL;
+    lua_getfield(L, t, k);
+    l = lua_gettop(L);
+    if (lua_istable(L, l) && (n = (int)lua_rawlen(L, l)) > 0 && (*out = malloc((size_t)n * sizeof **out)))
+        for (i = 0; i < n; i++) (*out)[i] = (uint16_t)at_id(L, l, i + 1, kind);
+    else n = 0;
+    lua_settop(L, l - 1);
+    return n;
+}
+
+static int list_len(lua_State *L, int t) { return lua_istable(L, t) ? (int)lua_rawlen(L, t) : 0; }
+
+int pack_gamedata(Pack *p, GameData *d)
+{
+    lua_State *L = p->L;
+    enum { SP = K_COUNT, MV, IT, AB, TY, EX, TE };                 /* the data files, after the name tables */
+    static const char *const files[] = { "data/species.lua", "data/moves.lua", "data/items.lua", "data/abilities.lua",
+                                         "data/types.lua", "data/experience.lua", "data/teachable.lua" };
+    int i, k, n, t;
+    memset(d, 0, sizeof *d);
+    lua_settop(L, 0);
+    vocab_table(L, type_names, 32); vocab_table(L, effect_names, 256); vocab_table(L, evo_names, 32);
+    vocab_table(L, growth_names, 8); vocab_table(L, egg_group_names, 16);
+    for (i = K_SPECIES; i < K_COUNT; i++) lua_pushnil(L);
+    for (i = 0; i < 7; i++) if (load_table(p, files[i])) lua_pushnil(L);
+    order_table(L, lua_istable(L, SP) ? SP : 0); lua_replace(L, K_SPECIES);
+    order_table(L, lua_istable(L, MV) ? MV : 0); lua_replace(L, K_MOVE);
+    order_table(L, lua_istable(L, IT) ? IT : 0); lua_replace(L, K_ITEM);
+    order_table(L, lua_istable(L, AB) ? AB : 0); lua_replace(L, K_ABILITY);
+    if (!lua_istable(L, SP) || !lua_istable(L, MV)) { lua_settop(L, 0); return -1; }
+
+    /* types */
+    if (lua_istable(L, TY)) {
+        lua_getfield(L, TY, "names");
+        t = lua_gettop(L);
+        for (i = 0; i < 32; i++) d->type_names[i][0] = 0xFF;
+        if (lua_istable(L, t))
+            for (i = 0; i < 32; i++) if (type_names[i]) field_text(L, t, type_names[i], d->type_names[i], 8);
+        lua_settop(L, t - 1);
+        lua_getfield(L, TY, "chart");
+        t = lua_gettop(L);
+        n = list_len(L, t);
+        if (n && (d->chart = malloc((size_t)n * 3))) {
+            for (i = 1; i <= n; i++) {
+                lua_rawgeti(L, t, i);
+                if (lua_istable(L, -1)) {
+                    int e = lua_gettop(L);
+                    d->chart[d->nchart][0] = (uint8_t)at_id(L, e, 1, K_TYPE);
+                    d->chart[d->nchart][1] = (uint8_t)at_id(L, e, 2, K_TYPE);
+                    d->chart[d->nchart][2] = (uint8_t)idx_int(L, e, 3, 10);
+                    d->nchart++;
+                } else if (lua_isstring(L, -1) && !strcmp(lua_tostring(L, -1), "foresight")) {
+                    d->chart[d->nchart][0] = d->chart[d->nchart][1] = 0xFE; d->chart[d->nchart][2] = 0;
+                    d->nchart++;
+                }
+                lua_settop(L, t);
+            }
+        }
+        lua_settop(L, t - 1);
+    }
+
+    /* experience */
+    if (lua_istable(L, EX))
+        for (i = 0; i < 8; i++) {
+            if (!growth_names[i]) continue;
+            lua_getfield(L, EX, growth_names[i]);
+            t = lua_gettop(L);
+            if (lua_istable(L, t)) for (k = 0; k <= 100; k++) { lua_rawgeti(L, t, k + 1); d->exp[i][k] = (uint32_t)lua_tointeger(L, -1); lua_pop(L, 1); }
+            lua_settop(L, t - 1);
+        }
+
+    /* abilities */
+    d->nabilities = list_len(L, AB);
+    if (d->nabilities && !(d->ability_names = calloc((size_t)d->nabilities, sizeof *d->ability_names))) d->nabilities = 0;
+    for (i = 0; i < d->nabilities; i++) {
+        lua_rawgeti(L, AB, i + 1);
+        if (lua_istable(L, -1)) field_text(L, lua_gettop(L), "name", d->ability_names[i], 14); else d->ability_names[i][0] = 0xFF;
+        lua_pop(L, 1);
+    }
+
+    /* moves */
+    d->nmoves = list_len(L, MV);
+    if (!(d->moves = calloc((size_t)d->nmoves + 1, sizeof *d->moves))) { lua_settop(L, 0); return -1; }
+    for (i = 0; i < d->nmoves; i++) {
+        MoveEntry *m = &d->moves[i];
+        lua_rawgeti(L, MV, i + 1);
+        t = lua_gettop(L);
+        if (lua_istable(L, t)) {
+            field_text(L, t, "name", m->name, 14);
+            m->d.effect = (uint8_t)field_id(L, t, "effect", K_EFFECT);
+            m->d.power = (uint8_t)fint(L, t, "power", 0);
+            m->d.type = (uint8_t)field_id(L, t, "type", K_TYPE);
+            m->d.accuracy = (uint8_t)fint(L, t, "accuracy", 0);
+            m->d.pp = (uint8_t)fint(L, t, "pp", 0);
+            m->d.sec_chance = (uint8_t)fint(L, t, "chance", 0);
+            m->d.target = (uint8_t)fint(L, t, "target", 0);
+            m->d.priority = (int8_t)fint(L, t, "priority", 0);
+            m->d.flags = (int8_t)fint(L, t, "flags", 0);
+        } else m->name[0] = 0xFF;
+        lua_settop(L, t - 1);
+    }
+
+    /* TM/HM and tutor moves */
+    if (lua_istable(L, TE)) {
+        lua_getfield(L, TE, "tm");
+        t = lua_gettop(L);
+        d->ntm = list_len(L, t) < 64 ? list_len(L, t) : 64;
+        for (i = 0; i < d->ntm; i++) d->tm_moves[i] = (uint16_t)at_id(L, t, i + 1, K_MOVE);
+        lua_settop(L, t - 1);
+        lua_getfield(L, TE, "tutor");
+        t = lua_gettop(L);
+        d->ntutor = list_len(L, t) < 32 ? list_len(L, t) : 32;
+        for (i = 0; i < d->ntutor; i++) d->tutor_moves[i] = (uint16_t)at_id(L, t, i + 1, K_MOVE);
+        lua_settop(L, t - 1);
+    }
+
+    /* species */
+    d->nspecies = list_len(L, SP);
+    d->nevo = d->nnational = d->nspecies;
+    if (!(d->species = calloc((size_t)d->nspecies + 1, sizeof *d->species))) { lua_settop(L, 0); return -1; }
+    for (i = 0; i < d->nspecies; i++) {
+        SpeciesEntry *e = &d->species[i];
+        SpeciesData *sd = &e->d;
+        uint16_t *ids;
+        int l;
+        lua_rawgeti(L, SP, i + 1);
+        t = lua_gettop(L);
+        if (!lua_istable(L, t)) { e->name[0] = 0xFF; lua_settop(L, t - 1); continue; }
+        field_text(L, t, "name", e->name, 12);
+        e->national = (uint16_t)fint(L, t, "national", 0);
+        field_bytes(L, t, "base", sd->base, 6);
+        field_bytes(L, t, "ev_yield", sd->ev_yield, 6);
+        lua_getfield(L, t, "types"); l = lua_gettop(L);
+        if (lua_istable(L, l)) { sd->types[0] = (uint8_t)at_id(L, l, 1, K_TYPE); sd->types[1] = (uint8_t)at_id(L, l, 2, K_TYPE); }
+        lua_settop(L, t);
+        lua_getfield(L, t, "items"); l = lua_gettop(L);
+        if (lua_istable(L, l)) { sd->items[0] = (uint16_t)at_id(L, l, 1, K_ITEM); sd->items[1] = (uint16_t)at_id(L, l, 2, K_ITEM); }
+        lua_settop(L, t);
+        lua_getfield(L, t, "egg_groups"); l = lua_gettop(L);
+        if (lua_istable(L, l)) { sd->egg_groups[0] = (uint8_t)at_id(L, l, 1, K_EGG); sd->egg_groups[1] = (uint8_t)at_id(L, l, 2, K_EGG); }
+        lua_settop(L, t);
+        lua_getfield(L, t, "abilities"); l = lua_gettop(L);
+        if (lua_istable(L, l)) { sd->abilities[0] = (uint8_t)at_id(L, l, 1, K_ABILITY); sd->abilities[1] = (uint8_t)at_id(L, l, 2, K_ABILITY); }
+        lua_settop(L, t);
+        sd->catch_rate = (uint8_t)fint(L, t, "catch_rate", 0);
+        sd->exp_yield = (uint8_t)fint(L, t, "exp_yield", 0);
+        sd->growth = (uint8_t)field_id(L, t, "growth", K_GROWTH);
+        sd->gender = (uint8_t)fint(L, t, "gender", 0);
+        sd->egg_cycles = (uint8_t)fint(L, t, "egg_cycles", 0);
+        sd->friendship = (uint8_t)fint(L, t, "friendship", 0);
+        sd->safari_flee = (uint8_t)fint(L, t, "safari_flee", 0);
+        lua_getfield(L, t, "battle_base");
+        if (lua_istable(L, -1)) { lua_pop(L, 1); field_bytes(L, t, "battle_base", e->battle_base, 6); e->has_battle_base = 1; }
+        else lua_pop(L, 1);
+        lua_getfield(L, t, "learnset"); l = lua_gettop(L);
+        if ((n = list_len(L, l)) > 0 && (e->learnset = malloc((size_t)n * sizeof *e->learnset))) {
+            for (k = 0; k < n; k++) {
+                lua_rawgeti(L, l, k + 1);
+                e->learnset[k] = (uint16_t)(idx_int(L, l + 1, 1, 0) << 9 | (at_id(L, l + 1, 2, K_MOVE) & 0x1FF));
+                lua_settop(L, l);
+            }
+            e->nlearn = n;
+        }
+        lua_settop(L, t);
+        lua_getfield(L, t, "evolutions"); l = lua_gettop(L);
+        if ((n = list_len(L, l)) > 0) {
+            for (k = 0; k < n && k < 5; k++) {
+                int e2;
+                lua_rawgeti(L, l, k + 1);
+                e2 = lua_gettop(L);
+                if (lua_istable(L, e2)) {
+                    e->evo[k].method = (uint16_t)at_id(L, e2, 1, K_EVO);
+                    e->evo[k].param = (uint16_t)at_id(L, e2, 2, K_ITEM);     /* a number (level) passes through */
+                    e->evo[k].target = (uint16_t)at_id(L, e2, 3, K_SPECIES);
+                }
+                lua_settop(L, l);
+            }
+        }
+        lua_settop(L, t);
+        if ((n = field_ids(L, t, "tm", K_MOVE, &ids)) > 0) {
+            for (k = 0; k < n; k++) for (l = 0; l < d->ntm; l++) if (d->tm_moves[l] == ids[k]) { e->tm[l / 8] |= (uint8_t)(1 << (l % 8)); break; }
+            free(ids);
+        }
+        if ((n = field_ids(L, t, "tutor", K_MOVE, &ids)) > 0) {
+            for (k = 0; k < n; k++) for (l = 0; l < d->ntutor; l++) if (d->tutor_moves[l] == ids[k]) { e->tutors |= 1u << l; break; }
+            free(ids);
+        }
+        e->negg = field_ids(L, t, "egg_moves", K_MOVE, &e->egg_moves);
+        lua_settop(L, t - 1);
+    }
+    lua_settop(L, 0);
+    return 0;
+}

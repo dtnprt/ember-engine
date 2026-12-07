@@ -24,6 +24,8 @@ int   pack_doors(Pack *p, DoorGfx **doors);
 
 /* font, dialogue frame and text colours (gfx/font, gfx/ui) */
 int   pack_text(Pack *p, TextRes *t);
+struct GameData;
+int   pack_gamedata(Pack *p, struct GameData *d);   /* the data/ Lua files */
 
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
