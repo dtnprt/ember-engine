@@ -141,7 +141,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] ember-pack: tilesets (indexed PNG + palettes + meta/attr), layouts, maps -> engine loads maps from a pack
       (`--pack DIR`; all 819 FireRed + Ruby maps pixel-identical, FireRed story 15/15 from the pack, same frames)
 - [x] packs are one file: <id>.ember (ZIP, own deflate/inflate in src/deflate.c + src/zip.c); a folder still works
-- [ ] sprites, fonts/text, data tables (species, moves, items, trainers, encounters)
+- [x] overworld sprites (object graphics as frame strips + palette, surf blob, door animations); the object
+      graphics count comes from the game (Ruby: 218 instead of FireRed's 152)
+- [ ] fonts/text, data tables (species, moves, items, trainers, encounters)
 - [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine

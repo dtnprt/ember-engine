@@ -27,7 +27,12 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       tilesets/<TILESET>.lua    palettes, animations, behaviour names used by the attribute table
       tilesets/<TILESET>.meta   metatiles: u16[8] each (2 layers x 4 tiles: tile | hflip<<10 | vflip<<11 | pal<<12)
       tilesets/<TILESET>.attr   u16 per metatile: behaviour index (into tilesets/<TILESET>.lua) | layer type << 12
-      gfx/                      sprites, fonts, UI, battle graphics: indexed PNG + Lua sidecar (palettes, frames)
+      gfx/objects/index.lua     object graphics ids (used by map objects) -> names
+      gfx/objects/<NAME>.png    an object's frames side by side (indexed); <NAME>.lua: width, height, frames, palette
+      gfx/field/surf_blob.*     the surf blob (drawn with the player's palette)
+      gfx/doors/index.lua       door animations: metatile, sound, large, image, tile palette slots;
+                                gfx/doors/door_NN.png: 3 frames of 16x16 (16x32 large) side by side
+      gfx/                      other sprites, fonts, UI, battle graphics: indexed PNG + Lua sidecar
       text/                     strings that are not inside scripts (UTF-8 with {CODES}, see Text)
       scripts/*.lua             event scripts as Lua functions (see Scripts)
       audio/songs/<SONG>.bin    song event streams (MP2K semantics, own container, offsets relative to the file)

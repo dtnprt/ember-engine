@@ -27,9 +27,11 @@ static const char *const behavior_names[512] = {
 #include "pack/names_frlg.inc"
 #define map_names map_names_rs
 #define song_names song_names_rs
+#define obj_gfx_names obj_gfx_names_rs
 #include "pack/names_rs.inc"
 #undef map_names
 #undef song_names
+#undef obj_gfx_names
 
 static Rom rom;
 static SymMap *sym;
@@ -247,6 +249,117 @@ static const char *write_layout(uint32_t lay, const Map *m)
     return keep;
 }
 
+/* ---- overworld graphics ---------------------------------------------------------------------- */
+
+static void put_png(const char *rel, const uint8_t *img, int w, int h, const uint32_t *pal)
+{
+    size_t n = 0;
+    uint8_t *png = png_encode_indexed(img, (uint32_t)w, (uint32_t)h, pal, 16, 1, &n);
+    if (!png) die("cannot encode png");
+    put_file(rel, png, n);
+    free(png);
+}
+
+static void palette_lua(Out *f, const char *key, const uint32_t *pal)
+{
+    int i;
+    oprintf(f, "  %s = {", key);
+    for (i = 0; i < 16; i++) { hexcol(f, pal[i]); oprintf(f, "%s", i < 15 ? "," : ""); }
+    oprintf(f, "},\n");
+}
+
+/* frames side by side in one indexed PNG + a Lua sidecar */
+static void write_strip(const char *base, const Sprite *s, int with_pal)
+{
+    char rel[300];
+    uint8_t *img = calloc((size_t)s->w * s->nframes * s->h + 1, 1);
+    Out *f;
+    int fr, y;
+    static const uint32_t grey[16] = {0xFF000000,0xFF111111,0xFF222222,0xFF333333,0xFF444444,0xFF555555,0xFF666666,0xFF777777,
+                                      0xFF888888,0xFF999999,0xFFAAAAAA,0xFFBBBBBB,0xFFCCCCCC,0xFFDDDDDD,0xFFEEEEEE,0xFFFFFFFF};
+    if (!img) die("out of memory");
+    for (fr = 0; fr < s->nframes; fr++)
+        for (y = 0; y < s->h; y++) memcpy(img + (size_t)y * s->w * s->nframes + (size_t)fr * s->w, s->frame[fr] + y * s->w, (size_t)s->w);
+    snprintf(rel, sizeof rel, "%s.png", base);
+    put_png(rel, img, s->w * s->nframes, s->h, with_pal ? s->pal : grey);
+    free(img);
+    snprintf(rel, sizeof rel, "%s.lua", base);
+    f = open_out(rel);
+    oprintf(f, "return {\n  width = %d, height = %d, frames = %d,\n", s->w, s->h, s->nframes);
+    if (with_pal) palette_lua(f, "palette", s->pal);
+    oprintf(f, "}\n");
+    close_out(f);
+}
+
+static const char *obj_name(unsigned id)
+{
+    static char buf[32];
+    size_t i;
+    if (rom_family(&rom) == FAM_RS) {
+        for (i = 0; i < sizeof obj_gfx_names_rs / sizeof *obj_gfx_names_rs; i++) if (obj_gfx_names_rs[i].id == (int)id) return obj_gfx_names_rs[i].name;
+    } else {
+        for (i = 0; i < sizeof obj_gfx_names / sizeof *obj_gfx_names; i++) if (obj_gfx_names[i].id == (int)id) return obj_gfx_names[i].name;
+    }
+    snprintf(buf, sizeof buf, "OBJ_EVENT_GFX_%u", id);
+    return buf;
+}
+
+static int write_overworld_gfx(void)
+{
+    int n = world_object_gfx_count(&world), i, k, cnt = 0;
+    DoorGfx *doors;
+    Sprite s;
+    Out *f;
+    mkdirs("gfx"); mkdirs("gfx/objects"); mkdirs("gfx/field"); mkdirs("gfx/doors");
+    f = open_out("gfx/objects/index.lua");
+    oprintf(f, "-- object event graphics: the id is the number map objects use\nreturn {\n  count = %d,\n", n);
+    for (i = 0; i < n; i++) {
+        char base[160];
+        if (world_object_gfx(&world, (unsigned)i, &s)) { sprite_free(&s); continue; }
+        snprintf(base, sizeof base, "gfx/objects/%s", obj_name((unsigned)i));
+        write_strip(base, &s, 1);
+        oprintf(f, "  {id = %d, name = \"%s\"},\n", i, obj_name((unsigned)i));
+        sprite_free(&s);
+        cnt++;
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+    if (!world_surf_blob(&world, &s)) write_strip("gfx/field/surf_blob", &s, 0);
+    sprite_free(&s);
+
+    n = world_doors(&world, &doors);
+    f = open_out("gfx/doors/index.lua");
+    oprintf(f, "-- door animations: 3 frames, 16x16 or 16x32 (large); tile palettes are slots of the map's tilesets\nreturn {\n");
+    for (i = 0; i < n; i++) {
+        const DoorGfx *d = &doors[i];
+        int fh = d->large ? 32 : 16, fr, part, t, y, x;
+        uint8_t *img = calloc(48 * (size_t)fh, 1);
+        char rel[64];
+        static const uint32_t grey[16] = {0xFF000000,0xFF111111,0xFF222222,0xFF333333,0xFF444444,0xFF555555,0xFF666666,0xFF777777,
+                                          0xFF888888,0xFF999999,0xFFAAAAAA,0xFFBBBBBB,0xFFCCCCCC,0xFFDDDDDD,0xFFEEEEEE,0xFFFFFFFF};
+        if (!img) die("out of memory");
+        for (fr = 0; fr < 3; fr++)
+            for (part = 0; part < (d->large ? 2 : 1); part++)
+                for (k = 0; k < 4; k++) {
+                    t = fr * (d->large ? 8 : 4) + part * 4 + k;
+                    for (y = 0; y < 8; y++) for (x = 0; x < 8; x++)
+                        img[(part * 16 + (k >> 1) * 8 + y) * 48 + fr * 16 + (k & 1) * 8 + x] = d->tiles[t * 64 + y * 8 + x];
+                }
+        snprintf(rel, sizeof rel, "gfx/doors/door_%02d.png", i);
+        put_png(rel, img, 48, fh, grey);
+        free(img);
+        oprintf(f, "  {metatile = 0x%03X, sound = %d, large = %s, image = \"door_%02d\", palettes = {", d->metatile, d->sound,
+                d->large ? "true" : "false", i);
+        for (k = 0; k < (d->large ? 8 : 4); k++) oprintf(f, "%s%d", k ? ", " : "", d->pal[k]);
+        oprintf(f, "}},\n");
+        free(d->tiles);
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+    free(doors);
+    return cnt;
+}
+
 static const char *const dir_names[] = {"none", "south", "north", "west", "east", "dive", "emerge"};
 
 static void write_map(int group, int num, const Map *m, Out *index)
@@ -357,6 +470,10 @@ int main(int argc, char **argv)
         oprintf(f, "}\n");
     }
     close_out(f);
+    {
+        int nobj = write_overworld_gfx();
+        printf("  %d object graphics, surf blob, doors\n", nobj);
+    }
     if (zw && zip_finish(zw)) die("cannot write the pack file");
     printf("%s: %d maps, %d layouts, %d tilesets, %d files -> %s\n", rom.profile->name, nmaps, ndone_lay, ndone_ts, nfiles, out);
     symmap_free(sym); rom_free(&rom);

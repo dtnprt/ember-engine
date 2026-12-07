@@ -10,12 +10,6 @@
 
 enum { BTN_UP = 1, BTN_DOWN = 2, BTN_LEFT = 4, BTN_RIGHT = 8, BTN_B = 16, BTN_A = 32, BTN_START = 64, BTN_SELECT = 128 };
 
-typedef struct {
-    int      w, h, nframes;
-    uint8_t *frame[9];             /* w*h 8bpp indices, 0 = transparent */
-    uint32_t pal[16];
-    int      loaded, ok;
-} Sprite;
 
 typedef struct { uint16_t id, qty; } ItemSlot;
 #define BAG_SLOTS 96
@@ -241,7 +235,8 @@ typedef struct Game {
     int          steps_since_battle, last_behavior, encounter_buff, repel_steps;
     int          sight_obj, sight_state, sight_t; /* trainer that spotted the player */
     int          want_save;        /* frontend should write the save file */
-    struct { int active, x, y, step, timer, closing, done, large; uint32_t gfx; } door;
+    struct { int active, x, y, step, timer, closing, done, large, gfx; } door;   /* gfx: index into doors */
+    DoorGfx     *doors; int ndoors, doors_loaded;
     int          door_seq;
     int          elev;             /* player elevation (Gen-3 collision layers) */
     int          spin_dir, waterfall, hop;      /* forced movement */

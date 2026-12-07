@@ -274,3 +274,113 @@ const uint16_t *map_metatile(const Map *m, unsigned id)
     id -= pm;
     return id < m->sec.nmeta ? m->sec.meta + id * 8 : NULL;
 }
+
+/* ---- overworld graphics ----------------------------------------------------------------- */
+
+int world_object_gfx_count(const World *w)
+{
+    if (w->pack) return pack_object_gfx_count(w->pack);
+    switch (rom_family(w->rom)) { case FAM_RS: return 218; case FAM_E: return 239; default: return 152; }
+}
+
+void sprite_free(Sprite *s)
+{
+    int k;
+    for (k = 0; k < 9; k++) { free(s->frame[k]); s->frame[k] = NULL; }
+    s->nframes = 0; s->ok = 0;
+}
+
+/* 4bpp GBA tiles (tw tiles per row) -> 8bpp image of w*h */
+static void untile(const uint8_t *src, uint8_t *dst, int w, int h)
+{
+    int tw = w / 8, t, k;
+    for (t = 0; t < tw * h / 8; t++)
+        for (k = 0; k < 64; k++) {
+            uint8_t b = src[t * 32 + k / 2];
+            dst[((t / tw) * 8 + k / 8) * w + (t % tw) * 8 + k % 8] = (uint8_t)((k & 1) ? b >> 4 : b & 15);
+        }
+}
+
+int world_object_gfx(const World *w, unsigned gfx, Sprite *s)
+{
+    const Rom *r = w->rom;
+    uint32_t info, images, pal_ptr = 0xFFFFFFFFu, e;
+    unsigned tag, i;
+    memset(s, 0, sizeof *s);
+    s->loaded = 1;
+    if (w->pack) return pack_object_gfx(w->pack, gfx, s);
+    if ((int)gfx >= world_object_gfx_count(w)) return -1;
+    info = ptr_at(r, w->gfx_info_ptrs + gfx * 4);
+    if (info == 0xFFFFFFFFu || info + 0x24 > r->size) return -1;
+    tag = rd16(r, info + 2);
+    s->w = (int16_t)rd16(r, info + 8);
+    s->h = (int16_t)rd16(r, info + 10);
+    images = ptr_at(r, info + 0x1C);
+    if (images == 0xFFFFFFFFu || s->w < 8 || s->h < 8 || s->w > 64 || s->h > 64) return -1;
+    for (e = w->sprite_pals; e + 8 <= r->size; e += 8) {
+        uint32_t d = rom_u32(r, e);
+        if (!d) break;
+        if (rd16(r, e + 4) == tag) { pal_ptr = ptr_at(r, e); break; }
+    }
+    if (pal_ptr == 0xFFFFFFFFu) return -1;
+    for (i = 0; i < 16; i++) s->pal[i] = rgb(rd16(r, pal_ptr + i * 2));
+    for (i = 0; i < 9; i++) {
+        uint32_t d = ptr_at(r, images + i * 8);
+        unsigned size = rd16(r, images + i * 8 + 4);
+        if (d == 0xFFFFFFFFu || size != (unsigned)(s->w * s->h / 2) || d + size > r->size) break;
+        if (!(s->frame[i] = malloc((size_t)s->w * s->h))) break;
+        untile(r->data + d, s->frame[i], s->w, s->h);
+        s->nframes = (int)i + 1;
+    }
+    s->ok = s->nframes > 0;
+    return s->ok ? 0 : -1;
+}
+
+int world_surf_blob(const World *w, Sprite *s)
+{
+    const Rom *r = w->rom;
+    uint32_t tbl = 0;
+    unsigned i;
+    memset(s, 0, sizeof *s);
+    s->loaded = 1;
+    if (w->pack) return pack_surf_blob(w->pack, s);
+    s->w = 32; s->h = 32;
+    if (symmap_lookup(w->sym, "sPicTable_SurfBlob", &tbl)) return -1;
+    for (i = 0; i < 6; i++) {
+        uint32_t d = ptr_at(r, tbl + i * 8);
+        if (d == 0xFFFFFFFFu || d + 512 > r->size) break;
+        if (!(s->frame[i] = malloc(32 * 32))) break;
+        untile(r->data + d, s->frame[i], 32, 32);
+        s->nframes = (int)i + 1;
+    }
+    s->ok = s->nframes == 6;
+    return s->ok ? 0 : -1;
+}
+
+int world_doors(const World *w, DoorGfx **doors)
+{
+    const Rom *r = w->rom;
+    uint32_t t = 0;
+    DoorGfx *list;
+    int k, n = 0;
+    *doors = NULL;
+    if (w->pack) return pack_doors(w->pack, doors);
+    if (symmap_lookup(w->sym, "sDoorGraphics", &t) && symmap_lookup(w->sym, "gDoorAnimGraphicsTable", &t)) return 0;
+    if (!(list = calloc(64, sizeof *list))) return 0;
+    for (k = 0; k < 64 && t + (uint32_t)k * 12 + 12 <= r->size; k++) {
+        uint32_t e = t + (uint32_t)k * 12, tiles = ptr_at(r, e + 4), pals = ptr_at(r, e + 8);
+        DoorGfx *d = &list[n];
+        int i;
+        if (!rd16(r, e) && !rom_u32(r, e + 4)) break;
+        if (tiles == 0xFFFFFFFFu || pals == 0xFFFFFFFFu) continue;
+        d->metatile = rd16(r, e); d->sound = r->data[e + 2];
+        d->large = rom_family(r) == FAM_FRLG && r->data[e + 3] == 1;      /* RS: one size, the byte is padding */
+        d->ntiles = d->large ? 24 : 12;
+        if (tiles + (uint32_t)d->ntiles * 32 > r->size || !(d->tiles = malloc((size_t)d->ntiles * 64))) continue;
+        for (i = 0; i < d->ntiles; i++) untile(r->data + tiles + i * 32, d->tiles + i * 64, 8, 8);
+        for (i = 0; i < (d->large ? 8 : 4); i++) d->pal[i] = r->data[pals + i];
+        n++;
+    }
+    *doors = list;
+    return n;
+}

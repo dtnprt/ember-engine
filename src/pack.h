@@ -15,6 +15,12 @@ int   pack_map_find(const Pack *p, const char *id, int *group, int *num);
 const char *pack_map_id(const Pack *p, int group, int num);
 int   pack_map_count(const Pack *p);
 
+/* overworld graphics (see world.h) */
+int   pack_object_gfx(Pack *p, unsigned gfx, Sprite *s);
+int   pack_object_gfx_count(Pack *p);
+int   pack_surf_blob(Pack *p, Sprite *s);
+int   pack_doors(Pack *p, DoorGfx **doors);
+
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
 const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n);

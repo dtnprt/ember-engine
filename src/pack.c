@@ -22,6 +22,7 @@ struct Pack {
     lua_State *L;
     MapEntry  *maps; int nmaps;
     int        tiles_primary, meta_primary, meta_total, pals_primary, pals_total;
+    char      *obj_name[256]; int obj_count, obj_loaded;          /* gfx/objects/index.lua */
 };
 
 const char *pack_dir(const Pack *p) { return p->dir; }
@@ -133,6 +134,7 @@ void pack_close(Pack *p)
     if (p->L) lua_close(p->L);
     zip_close(p->zip);
     for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
+    for (i = 0; i < 256; i++) free(p->obj_name[i]);
     free(p->maps); free(p);
 }
 
@@ -401,4 +403,134 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
     }
     if (!(m->grid = layout_load(p, layout, &m->w, &m->h, m))) { map_free(m); return -1; }
     return 0;
+}
+
+/* ---- overworld graphics ------------------------------------------------------------------ */
+
+static void obj_index(Pack *p)
+{
+    int i, n;
+    if (p->obj_loaded) return;
+    p->obj_loaded = 1;
+    if (load_table(p, "gfx/objects/index.lua")) return;
+    p->obj_count = fint(p->L, 1, "count", 0);
+    n = (int)lua_rawlen(p->L, 1);
+    for (i = 1; i <= n; i++) {
+        char name[96];
+        int id;
+        lua_rawgeti(p->L, 1, i);
+        if (lua_istable(p->L, -1)) {
+            id = fint(p->L, 2, "id", -1);
+            fstr(p->L, 2, "name", name, sizeof name);
+            if (id >= 0 && id < 256 && name[0] && !p->obj_name[id] && (p->obj_name[id] = malloc(strlen(name) + 1))) strcpy(p->obj_name[id], name);
+        }
+        lua_pop(p->L, 1);
+    }
+    lua_settop(p->L, 0);
+}
+
+int pack_object_gfx_count(Pack *p) { obj_index(p); return p->obj_count; }
+
+/* palette list (16 "#rrggbb") at field k of table t */
+static void read_palette(lua_State *L, int t, const char *k, uint32_t *pal)
+{
+    int i;
+    lua_getfield(L, t, k);
+    for (i = 0; i < 16 && lua_istable(L, -1); i++) {
+        lua_rawgeti(L, -1, i + 1);
+        pal[i] = parse_colour(lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+/* a frame strip: base.png (frames side by side) + base.lua (width, height, frames, palette) */
+static int strip_load(Pack *p, const char *base, Sprite *s, int want_pal)
+{
+    char rel[300];
+    uint8_t *raw, *img;
+    size_t len;
+    uint32_t w, h;
+    int top, f, y, n;
+    snprintf(rel, sizeof rel, "%s.lua", base);
+    if (load_table(p, rel)) return -1;
+    top = lua_gettop(p->L);
+    s->w = fint(p->L, top, "width", 0); s->h = fint(p->L, top, "height", 0); n = fint(p->L, top, "frames", 0);
+    if (want_pal) read_palette(p->L, top, "palette", s->pal);
+    lua_settop(p->L, top - 1);
+    if (s->w < 1 || s->h < 1 || s->w > 64 || s->h > 64 || n < 1) return -1;
+    if (n > 9) n = 9;
+    snprintf(rel, sizeof rel, "%s.png", base);
+    if (!(raw = read_file(p, rel, &len))) return -1;
+    img = png_read_indexed_mem(raw, len, &w, &h, NULL);
+    free(raw);
+    if (!img || (int)h < s->h || (int)w < s->w * n) { free(img); return -1; }
+    for (f = 0; f < n; f++) {
+        if (!(s->frame[f] = malloc((size_t)s->w * s->h))) break;
+        for (y = 0; y < s->h; y++) {
+            int x;
+            for (x = 0; x < s->w; x++) s->frame[f][y * s->w + x] = img[(size_t)y * w + (size_t)(f * s->w + x)] & 15;
+        }
+        s->nframes = f + 1;
+    }
+    free(img);
+    s->ok = s->nframes > 0;
+    return s->ok ? 0 : -1;
+}
+
+int pack_object_gfx(Pack *p, unsigned gfx, Sprite *s)
+{
+    char base[160];
+    obj_index(p);
+    if (gfx >= 256 || !p->obj_name[gfx]) return -1;
+    snprintf(base, sizeof base, "gfx/objects/%s", p->obj_name[gfx]);
+    return strip_load(p, base, s, 1);
+}
+
+int pack_surf_blob(Pack *p, Sprite *s) { return strip_load(p, "gfx/field/surf_blob", s, 0); }
+
+int pack_doors(Pack *p, DoorGfx **doors)
+{
+    DoorGfx *list;
+    int i, n, cnt = 0;
+    *doors = NULL;
+    if (load_table(p, "gfx/doors/index.lua")) return 0;
+    n = (int)lua_rawlen(p->L, 1);
+    if (!(list = calloc((size_t)n + 1, sizeof *list))) { lua_settop(p->L, 0); return 0; }
+    for (i = 1; i <= n; i++) {
+        DoorGfx *d = &list[cnt];
+        char img_name[96], rel[160];
+        uint8_t *raw, *img;
+        size_t len;
+        uint32_t w, h;
+        int k, fh, f, part, t;
+        lua_rawgeti(p->L, 1, i);
+        if (!lua_istable(p->L, -1)) { lua_pop(p->L, 1); continue; }
+        d->metatile = (uint16_t)fint(p->L, 2, "metatile", 0); d->sound = (uint8_t)fint(p->L, 2, "sound", 0);
+        d->large = (uint8_t)fint(p->L, 2, "large", 0);
+        fstr(p->L, 2, "image", img_name, sizeof img_name);
+        lua_getfield(p->L, 2, "palettes");
+        for (k = 0; k < 8; k++) d->pal[k] = (uint8_t)(lua_istable(p->L, -1) ? idx_int(p->L, 3, k + 1, 0) : 0);
+        lua_settop(p->L, 1);
+        d->ntiles = d->large ? 24 : 12; fh = d->large ? 32 : 16;
+        snprintf(rel, sizeof rel, "gfx/doors/%s.png", img_name);
+        if (!(raw = read_file(p, rel, &len))) continue;
+        img = png_read_indexed_mem(raw, len, &w, &h, NULL);
+        free(raw);
+        if (!img || w < 48 || (int)h < fh || !(d->tiles = malloc((size_t)d->ntiles * 64))) { free(img); continue; }
+        for (f = 0; f < 3; f++)                                    /* frames 16 wide -> tiles in the GBA's order */
+            for (part = 0; part < (d->large ? 2 : 1); part++)
+                for (k = 0; k < 4; k++) {
+                    int y, x;
+                    t = f * (d->large ? 8 : 4) + part * 4 + k;
+                    for (y = 0; y < 8; y++)
+                        for (x = 0; x < 8; x++)
+                            d->tiles[t * 64 + y * 8 + x] = img[(size_t)(part * 16 + (k >> 1) * 8 + y) * w + (size_t)(f * 16 + (k & 1) * 8 + x)] & 15;
+                }
+        free(img);
+        cnt++;
+    }
+    lua_settop(p->L, 0);
+    *doors = list;
+    return cnt;
 }

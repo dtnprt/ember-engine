@@ -19,55 +19,12 @@ static uint32_t sym(const Game *g, const char *name)
 
 /* ---- sprites --------------------------------------------------------------- */
 
-static void sprite_load(const World *w, Sprite *s, unsigned gfx)
-{
-    const Rom *r = w->rom;
-    uint32_t info, images, pal_ptr = 0xFFFFFFFFu, e;
-    unsigned tag, i, t, k;
-    s->loaded = 1; s->ok = 0;
-    if (gfx >= 152) return;
-    info = ptr_off(r, rom_u32(r, w->gfx_info_ptrs + gfx * 4));
-    if (info == 0xFFFFFFFFu || info + 0x24 > r->size) return;
-    tag = r->data[info + 2] | r->data[info + 3] << 8;
-    s->w = (int16_t)(r->data[info + 8] | r->data[info + 9] << 8);
-    s->h = (int16_t)(r->data[info + 10] | r->data[info + 11] << 8);
-    images = ptr_off(r, rom_u32(r, info + 0x1C));
-    if (images == 0xFFFFFFFFu || s->w < 8 || s->h < 8 || s->w > 64 || s->h > 64) return;
-    for (e = w->sprite_pals; e + 8 <= r->size; e += 8) {
-        uint32_t d = rom_u32(r, e);
-        if (!d) break;
-        if ((unsigned)(r->data[e + 4] | r->data[e + 5] << 8) == tag) { pal_ptr = ptr_off(r, d); break; }
-    }
-    if (pal_ptr == 0xFFFFFFFFu) return;
-    for (i = 0; i < 16; i++) {
-        unsigned c = r->data[pal_ptr + i * 2] | r->data[pal_ptr + i * 2 + 1] << 8;
-        s->pal[i] = 0xFF000000u | ((c >> 10) & 31) * 255 / 31 << 16 | ((c >> 5) & 31) * 255 / 31 << 8 | (c & 31) * 255 / 31;
-    }
-    for (i = 0; i < 9; i++) {
-        uint32_t d = ptr_off(r, rom_u32(r, images + i * 8));
-        unsigned size = r->data[images + i * 8 + 4] | r->data[images + i * 8 + 5] << 8;
-        int tw = s->w / 8;
-        if (d == 0xFFFFFFFFu || size != (unsigned)(s->w * s->h / 2) || d + size > r->size) break;
-        s->frame[i] = malloc((size_t)s->w * s->h);
-        if (!s->frame[i]) break;
-        for (t = 0; t < (unsigned)(tw * s->h / 8); t++)
-            for (k = 0; k < 64; k++) {
-                uint8_t b = r->data[d + t * 32 + k / 2];
-                unsigned idx = (k & 1) ? b >> 4 : b & 15;
-                int px = (int)(t % tw) * 8 + (int)(k % 8), py = (int)(t / tw) * 8 + (int)(k / 8);
-                s->frame[i][py * s->w + px] = (uint8_t)idx;
-            }
-        s->nframes = (int)i + 1;
-    }
-    s->ok = s->nframes > 0;
-}
-
 static const Sprite *get_sprite(Game *g, unsigned gfx)
 {
     Sprite *s;
     if (gfx >= 256) return NULL;
     s = &g->sprites[gfx];
-    if (!s->loaded) sprite_load(g->world, s, gfx);
+    if (!s->loaded) world_object_gfx(g->world, gfx, s);
     return s->ok ? s : NULL;
 }
 
@@ -76,25 +33,7 @@ static const Sprite *surf_blob(Game *g)
 {
     Sprite *s = &g->sprites[255];
     const Sprite *pl = get_sprite(g, (unsigned)field_player_gfx(g));
-    const Rom *r = g->world->rom;
-    if (!s->loaded) {
-        uint32_t tbl = sym(g, "sPicTable_SurfBlob");
-        unsigned i, t, k;
-        s->loaded = 1; s->ok = 0; s->w = 32; s->h = 32;
-        for (i = 0; tbl && i < 6; i++) {
-            uint32_t d = ptr_off(r, rom_u32(r, tbl + i * 8));
-            if (d == 0xFFFFFFFFu || d + 512 > r->size) break;
-            s->frame[i] = malloc(32 * 32);
-            if (!s->frame[i]) break;
-            for (t = 0; t < 16; t++)
-                for (k = 0; k < 64; k++) {
-                    uint8_t b = r->data[d + t * 32 + k / 2];
-                    s->frame[i][((t / 4) * 8 + k / 8) * 32 + (t % 4) * 8 + k % 8] = (uint8_t)((k & 1) ? b >> 4 : b & 15);
-                }
-            s->nframes = (int)i + 1;
-        }
-        s->ok = s->nframes == 6;
-    }
+    if (!s->loaded) world_surf_blob(g->world, s);
     if (!s->ok || !pl) return NULL;
     memcpy(s->pal, pl->pal, sizeof s->pal);
     return s;
@@ -167,27 +106,20 @@ static void draw_bg(const Map *m, uint32_t *fb, int pass, int camx, int camy)
 
 /* ---- doors ---------------------------------------------------------------------- */
 
-static uint32_t door_gfx_at(Game *g, int x, int y, int *large, int *sound)
+static int door_gfx_at(Game *g, int x, int y)
 {
-    uint32_t t = sym(g, "sDoorGraphics");
-    const Rom *r = g->world->rom;
     unsigned mt = map_block(&g->map, x, y) & 0x3FF;
     int k;
-    if (!t) return 0;
-    for (k = 0; k < 64 && t + k * 12 + 12 <= r->size; k++) {
-        uint32_t e = t + (uint32_t)k * 12;
-        unsigned id = r->data[e] | r->data[e + 1] << 8;
-        if (!id && !rom_u32(r, e + 4)) break;
-        if (id == mt) { *large = r->data[e + 3] == 1; *sound = r->data[e + 2]; return e; }
-    }
-    return 0;
+    if (!g->doors_loaded) { g->ndoors = world_doors(g->world, &g->doors); g->doors_loaded = 1; }
+    for (k = 0; k < g->ndoors; k++) if (g->doors[k].metatile == mt) return k;
+    return -1;
 }
 
 int game_door_start(Game *g, int x, int y, int closing)
 {
-    int large = 0, sound = 0;
-    uint32_t e = door_gfx_at(g, x, y, &large, &sound);
-    if (!e) { g->door.active = 0; g->door.done = 1; return -1; }
+    int e = door_gfx_at(g, x, y), large, sound;
+    if (e < 0) { g->door.active = 0; g->door.done = 1; return -1; }
+    large = g->doors[e].large; sound = g->doors[e].sound;
     g->door.active = 1; g->door.x = x; g->door.y = y; g->door.gfx = e; g->door.large = large;
     g->door.step = 0; g->door.timer = 0; g->door.closing = closing; g->door.done = 0;
     if (!closing) game_play_se(g, sound ? 18 : 241);
@@ -209,27 +141,26 @@ static void door_update(Game *g)
 static void door_draw(Game *g, uint32_t *fb, int camx, int camy)
 {
     static const int open_small[4] = { -1, 0, 4, 8 }, open_large[4] = { -1, 0, 8, 16 };
-    const Rom *r = g->world->rom;
+    const DoorGfx *d;
     int step, off, part, k, px, py;
-    uint32_t tiles, pals;
-    if (!g->door.active) return;
+    if (!g->door.active || g->door.gfx < 0 || g->door.gfx >= g->ndoors) return;
+    d = &g->doors[g->door.gfx];
     step = g->door.closing ? 3 - g->door.step : g->door.step;
     off = (g->door.large ? open_large : open_small)[step];
     if (off < 0) return;
-    tiles = rom_u32(r, g->door.gfx + 4); pals = rom_u32(r, g->door.gfx + 8);
-    if ((tiles >> 24) != 8 || (pals >> 24) != 8) return;
-    tiles &= 0xFFFFFF; pals &= 0xFFFFFF;
     for (part = 0; part < (g->door.large ? 2 : 1); part++) {
         int bx = g->door.x * 16 - camx, by = (g->door.y - (g->door.large ? 1 - part : 0)) * 16 - camy;
         for (k = 0; k < 4; k++) {
-            unsigned pal = r->data[pals + part * 4 + k];
+            unsigned pal = d->pal[part * 4 + k];
             const uint32_t *pl = (pal < (unsigned)g->map.prim_pals ? g->map.pri.pal : g->map.sec.pal)[pal % (unsigned)g->map.total_pals];
-            uint32_t src = tiles + (uint32_t)(off + part * 4 + k) * 32;
-            if (src + 32 > r->size) return;
+            int tile = off + part * 4 + k;
+            const uint8_t *src;
+            if (tile >= d->ntiles) return;
+            src = d->tiles + tile * 64;
             for (py = 0; py < 8; py++)
                 for (px = 0; px < 8; px++) {
                     int dx = bx + (k & 1) * 8 + px, dy = by + (k >> 1) * 8 + py;
-                    uint8_t b = r->data[src + py * 4 + px / 2], c = px & 1 ? b >> 4 : b & 15;
+                    uint8_t c = src[py * 8 + px];
                     if (dx < 0 || dy < 0 || dx >= view_w || dy >= view_h) continue;
                     fb[dy * fb_stride + dx] = c ? pl[c] : pl[0];
                 }
@@ -449,9 +380,11 @@ void game_new(Game *g)
 
 void game_free(Game *g)
 {
-    int i, k;
+    int i;
     map_free(&g->map);
-    for (i = 0; i < 256; i++) for (k = 0; k < 9; k++) { free(g->sprites[i].frame[k]); g->sprites[i].frame[k] = NULL; }
+    for (i = 0; i < 256; i++) sprite_free(&g->sprites[i]);
+    for (i = 0; i < g->ndoors; i++) free(g->doors[i].tiles);
+    free(g->doors); g->doors = NULL; g->ndoors = 0; g->doors_loaded = 0;
 }
 
 void game_reload_map(Game *g)

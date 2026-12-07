@@ -56,6 +56,23 @@ typedef struct {
 } Map;
 
 typedef struct {
+    int      w, h, nframes;
+    uint8_t *frame[9];             /* w*h 8bpp indices, 0 = transparent */
+    uint32_t pal[16];
+    int      loaded, ok;
+} Sprite;
+
+/* a door animation: 3 frames of 16x16 (small) or 16x32 (large) as 8x8 tiles in the GBA's order (frame f,
+   part p, tile k at f*4*(large+1) + p*4 + k), each tile drawn with a palette slot of the map's tilesets */
+typedef struct {
+    uint16_t metatile;
+    uint8_t  sound, large;
+    uint8_t *tiles;                /* 64 bytes (8bpp indices) per tile */
+    int      ntiles;
+    uint8_t  pal[8];
+} DoorGfx;
+
+typedef struct {
     const Rom    *rom;
     const SymMap *sym;
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
@@ -65,6 +82,13 @@ typedef struct {
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);
 int      map_load(const World *w, int group, int num, Map *m);
+/* overworld graphics: object sprites (0 if loaded), the surf blob (no palette: drawn with the player's),
+   the door animations (malloc'd list, returns the count) */
+int      world_object_gfx(const World *w, unsigned gfx, Sprite *s);
+int      world_object_gfx_count(const World *w);
+int      world_surf_blob(const World *w, Sprite *s);
+int      world_doors(const World *w, DoorGfx **doors);
+void     sprite_free(Sprite *s);
 void     map_free(Map *m);
 
 /* Raw map block (metatile | collision<<10 | elevation<<12) at map coordinates; follows
