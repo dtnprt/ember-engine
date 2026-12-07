@@ -1,5 +1,5 @@
 /* ember-pack: builds a game pack (docs/pack-format.md) from the user's own ROM.
- *   ember-pack ROM OUTDIR [SYMBOL_MAP_DIR]
+ *   ember-pack ROM OUT.ember [SYMBOL_MAP_DIR]      (or a folder name instead of OUT.ember, for development)
  * All knowledge about ROM layouts belongs here; the engine only reads packs. Packs contain the ROM's content:
  * local use only, never commit or distribute them.
  * Stage 1: manifest, tilesets, layouts, maps (event scripts are still ROM addresses). */
@@ -7,6 +7,8 @@
 #include "../src/symmap.h"
 #include "../src/world.h"
 #include "../src/png.h"
+#include "../src/zip.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,18 +38,64 @@ static char out[1024];
 
 static void die(const char *m) { fprintf(stderr, "ember-pack: %s\n", m); exit(1); }
 
-static FILE *open_out(const char *rel)
+/* outputs: built in memory, then written into the pack (a .ember ZIP file or, for development, a folder) */
+typedef struct { char rel[256]; char *b; size_t n, cap; } Out;
+static ZipWriter *zw;
+static int nfiles;
+
+static Out *open_out(const char *rel)
 {
-    char p[1400];
-    FILE *f;
-    snprintf(p, sizeof p, "%s/%s", out, rel);
-    if (!(f = fopen(p, "wb"))) { fprintf(stderr, "ember-pack: cannot write %s\n", p); exit(1); }
-    return f;
+    Out *o = calloc(1, sizeof *o);
+    if (!o) die("out of memory");
+    snprintf(o->rel, sizeof o->rel, "%s", rel);
+    return o;
+}
+
+static void obytes(Out *o, const void *d, size_t n)
+{
+    if (o->n + n + 1 > o->cap) {
+        size_t nc = o->cap ? o->cap * 2 : 4096;
+        while (nc < o->n + n + 1) nc *= 2;
+        if (!(o->b = realloc(o->b, nc))) die("out of memory");
+        o->cap = nc;
+    }
+    memcpy(o->b + o->n, d, n); o->n += n;
+}
+
+static void oprintf(Out *o, const char *fmt, ...)
+{
+    char tmp[2048];
+    va_list ap;
+    int n;
+    va_start(ap, fmt); n = vsnprintf(tmp, sizeof tmp, fmt, ap); va_end(ap);
+    if (n < 0 || n >= (int)sizeof tmp) die("output line too long");
+    obytes(o, tmp, (size_t)n);
+}
+
+static void oputc(Out *o, int c) { char ch = (char)c; obytes(o, &ch, 1); }
+
+static void put_file(const char *rel, const void *data, size_t n)
+{
+    if (zw) { if (zip_add(zw, rel, data, n)) die("cannot write the pack file"); }
+    else {
+        char p[1400];
+        FILE *f;
+        snprintf(p, sizeof p, "%s/%s", out, rel);
+        if (!(f = fopen(p, "wb")) || (n && fwrite(data, 1, n, f) != n) || fclose(f)) { fprintf(stderr, "ember-pack: cannot write %s\n", p); exit(1); }
+    }
+    nfiles++;
+}
+
+static void close_out(Out *o)
+{
+    put_file(o->rel, o->b ? o->b : "", o->n);
+    free(o->b); free(o);
 }
 
 static void mkdirs(const char *rel)
 {
     char p[1400];
+    if (zw) return;
     snprintf(p, sizeof p, "%s/%s", out, rel);
     MKDIR(p);
 }
@@ -102,7 +150,7 @@ static const char *data_name(uint32_t off, const char *prefix)
     return buf[k];
 }
 
-static void hexcol(FILE *f, uint32_t c) { fprintf(f, "\"#%02x%02x%02x\"", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF); }
+static void hexcol(Out *f, uint32_t c) { oprintf(f, "\"#%02x%02x%02x\"", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF); }
 
 /* ---- tilesets ------------------------------------------------------------------- */
 
@@ -116,7 +164,7 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
     uint8_t *img;
     const char *used[512];
     int nused = 0, idx_of[512];
-    FILE *f;
+    Out *f;
     for (i = 0; i < (unsigned)ndone_ts; i++) if (done_ts[i] == off) return;
     if (ndone_ts < 512) done_ts[ndone_ts++] = off;
 
@@ -127,15 +175,21 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
         for (y = 0; y < 8; y++)
             for (x = 0; x < 8; x++)
                 img[((i / 16) * 8 + y) * 128 + (i % 16) * 8 + x] = t->pix[i * 64 + y * 8 + x];
-    snprintf(rel, sizeof rel, "%s/tilesets/%s.png", out, name);
-    if (rows && png_write_indexed(rel, img, 128, rows * 8, t->pal[secondary ? 7 : 0], 16, 1)) die("cannot write tileset png");
+    if (rows) {
+        size_t n = 0;
+        uint8_t *png = png_encode_indexed(img, 128, rows * 8, t->pal[secondary ? 7 : 0], 16, 1, &n);
+        if (!png) die("cannot encode tileset png");
+        snprintf(rel, sizeof rel, "tilesets/%s.png", name);
+        put_file(rel, png, n);
+        free(png);
+    }
     free(img);
 
     /* metatiles */
     snprintf(rel, sizeof rel, "tilesets/%s.meta", name);
     f = open_out(rel);
-    for (i = 0; i < t->nmeta * 8; i++) { fputc(t->meta[i] & 0xFF, f); fputc(t->meta[i] >> 8, f); }
-    fclose(f);
+    for (i = 0; i < t->nmeta * 8; i++) { oputc(f, t->meta[i] & 0xFF); oputc(f, t->meta[i] >> 8); }
+    close_out(f);
 
     /* attributes: behaviour index into the name list | encounter << 24 | layer << 29 */
     for (i = 0; i < 512; i++) idx_of[i] = -1;
@@ -145,22 +199,22 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
         uint32_t a = t->attr[i], beh = a & 0x1FF, v;
         if (idx_of[beh] < 0) { idx_of[beh] = nused; used[nused++] = behavior_names[beh] ? behavior_names[beh] : "MB_NORMAL"; }
         v = (uint32_t)idx_of[beh] | (a & 0x07000000u) | (a & 0x60000000u);
-        fputc(v & 0xFF, f); fputc((v >> 8) & 0xFF, f); fputc((v >> 16) & 0xFF, f); fputc(v >> 24, f);
+        oputc(f, v & 0xFF); oputc(f, (v >> 8) & 0xFF); oputc(f, (v >> 16) & 0xFF); oputc(f, v >> 24);
     }
-    fclose(f);
+    close_out(f);
 
     snprintf(rel, sizeof rel, "tilesets/%s.lua", name);
     f = open_out(rel);
-    fprintf(f, "return {\n  secondary = %s, tiles = %u, metatiles = %u,\n  palettes = {\n", secondary ? "true" : "false", t->ntiles, t->nmeta);
+    oprintf(f, "return {\n  secondary = %s, tiles = %u, metatiles = %u,\n  palettes = {\n", secondary ? "true" : "false", t->ntiles, t->nmeta);
     for (i = 0; i < 16; i++) {
-        fprintf(f, "    {");
-        for (x = 0; x < 16; x++) { hexcol(f, t->pal[i][x]); fputs(x < 15 ? "," : "", f); }
-        fprintf(f, "},\n");
+        oprintf(f, "    {");
+        for (x = 0; x < 16; x++) { hexcol(f, t->pal[i][x]); oprintf(f, "%s", x < 15 ? "," : ""); }
+        oprintf(f, "},\n");
     }
-    fprintf(f, "  },\n  behaviours = {");
-    for (i = 0; i < (unsigned)nused; i++) fprintf(f, "%s\"%s\"", i ? ", " : "", used[i]);
-    fprintf(f, "},\n}\n");
-    fclose(f);
+    oprintf(f, "  },\n  behaviours = {");
+    for (i = 0; i < (unsigned)nused; i++) oprintf(f, "%s\"%s\"", i ? ", " : "", used[i]);
+    oprintf(f, "},\n}\n");
+    close_out(f);
 }
 
 /* ---- layouts and maps ------------------------------------------------------------- */
@@ -173,21 +227,21 @@ static const char *write_layout(uint32_t lay, const Map *m)
     static char keep[96];
     char rel[256];
     int i;
-    FILE *f;
+    Out *f;
     snprintf(keep, sizeof keep, "%s", name);
     for (i = 0; i < ndone_lay; i++) if (done_lay[i] == lay) return keep;
     if (ndone_lay < 1024) done_lay[ndone_lay++] = lay;
     snprintf(rel, sizeof rel, "layouts/%s.bin", keep);
     f = open_out(rel);
-    for (i = 0; i < m->w * m->h; i++) { fputc(m->grid[i] & 0xFF, f); fputc(m->grid[i] >> 8, f); }
-    fclose(f);
+    for (i = 0; i < m->w * m->h; i++) { oputc(f, m->grid[i] & 0xFF); oputc(f, m->grid[i] >> 8); }
+    close_out(f);
     snprintf(rel, sizeof rel, "layouts/%s.lua", keep);
     f = open_out(rel);
-    fprintf(f, "return {\n  width = %d, height = %d,\n  border_width = %d, border_height = %d, border = {", m->w, m->h, m->bw, m->bh);
-    for (i = 0; i < m->bw * m->bh; i++) fprintf(f, "%s0x%04X", i ? ", " : "", m->border[i]);
-    fprintf(f, "},\n  primary = \"%s\",", data_name(ptr_at(lay + 0x10), "Tileset"));
-    fprintf(f, " secondary = \"%s\",\n}\n", data_name(ptr_at(lay + 0x14), "Tileset"));
-    fclose(f);
+    oprintf(f, "return {\n  width = %d, height = %d,\n  border_width = %d, border_height = %d, border = {", m->w, m->h, m->bw, m->bh);
+    for (i = 0; i < m->bw * m->bh; i++) oprintf(f, "%s0x%04X", i ? ", " : "", m->border[i]);
+    oprintf(f, "},\n  primary = \"%s\",", data_name(ptr_at(lay + 0x10), "Tileset"));
+    oprintf(f, " secondary = \"%s\",\n}\n", data_name(ptr_at(lay + 0x14), "Tileset"));
+    close_out(f);
     write_tileset(ptr_at(lay + 0x10), &m->pri, 0);
     write_tileset(ptr_at(lay + 0x14), &m->sec, 1);
     return keep;
@@ -195,73 +249,77 @@ static const char *write_layout(uint32_t lay, const Map *m)
 
 static const char *const dir_names[] = {"none", "south", "north", "west", "east", "dive", "emerge"};
 
-static void write_map(int group, int num, const Map *m, FILE *index)
+static void write_map(int group, int num, const Map *m, Out *index)
 {
     uint32_t hdr = m->header_off, lay = ptr_at(hdr), cn = ptr_at(hdr + 0x0C);
     const char *id = map_name(group, num), *layout = write_layout(lay, m);
     char rel[256];
     int i;
-    FILE *f;
+    Out *f;
     snprintf(rel, sizeof rel, "maps/%s.lua", id);
     f = open_out(rel);
-    fprintf(f, "return {\n  id = \"%s\", group = %d, num = %d, layout = \"%s\",\n", id, group, num, layout);
-    fprintf(f, "  music = \"%s\", music_id = %d, mapsec = %d, cave = %d, weather = %d, map_type = %d, floor = %d, battle_scene = %d,\n",
+    oprintf(f, "return {\n  id = \"%s\", group = %d, num = %d, layout = \"%s\",\n", id, group, num, layout);
+    oprintf(f, "  music = \"%s\", music_id = %d, mapsec = %d, cave = %d, weather = %d, map_type = %d, floor = %d, battle_scene = %d,\n",
             song_name(m->music), m->music, m->mapsec, m->cave, m->weather, m->map_type, m->floor, m->battle_scene);
-    fprintf(f, "  allow_bike = %s, allow_escape = %s, allow_run = %s, show_name = %d,\n",
+    oprintf(f, "  allow_bike = %s, allow_escape = %s, allow_run = %s, show_name = %d,\n",
             m->allow_bike ? "true" : "false", m->allow_escape ? "true" : "false", m->allow_run ? "true" : "false", m->show_name);
-    fprintf(f, "  map_scripts = 0x%08X,\n", (unsigned)m->map_scripts);
-    fprintf(f, "  connections = {\n");
+    oprintf(f, "  map_scripts = 0x%08X,\n", (unsigned)m->map_scripts);
+    oprintf(f, "  connections = {\n");
     if (cn != 0xFFFFFFFFu) {                                   /* all of them, dive/emerge included */
         int n = (int)rom_u32(&rom, cn);
         uint32_t list = ptr_at(cn + 4);
         for (i = 0; i < n && i < 16 && list != 0xFFFFFFFFu; i++) {
             uint32_t c = list + (uint32_t)i * 12;
             unsigned d = rom.data[c];
-            fprintf(f, "    {dir = \"%s\", offset = %d, map = \"%s\"},\n", d < 7 ? dir_names[d] : "none",
+            oprintf(f, "    {dir = \"%s\", offset = %d, map = \"%s\"},\n", d < 7 ? dir_names[d] : "none",
                     (int)(int32_t)rom_u32(&rom, c + 4), map_name(rom.data[c + 8], rom.data[c + 9]));
         }
     }
-    fprintf(f, "  },\n  objects = {\n");
+    oprintf(f, "  },\n  objects = {\n");
     for (i = 0; i < m->nobj; i++) {
         const ObjectEvent *o = &m->obj[i];
-        fprintf(f, "    {id = %d, gfx = %d, x = %d, y = %d, elevation = %d, movement = %d, range_x = %d, range_y = %d, "
+        oprintf(f, "    {id = %d, gfx = %d, x = %d, y = %d, elevation = %d, movement = %d, range_x = %d, range_y = %d, "
                    "trainer_type = %d, trainer_range = %d, reveal_flag = %d, script = 0x%08X, flag = %d},\n",
                 o->local_id, o->gfx, o->x, o->y, o->elevation, o->movement, o->range_x, o->range_y,
                 o->trainer_type, o->trainer_range, o->reveal_flag, (unsigned)o->script, o->flag);
     }
-    fprintf(f, "  },\n  warps = {\n");
+    oprintf(f, "  },\n  warps = {\n");
     for (i = 0; i < m->nwarp; i++) {
         const WarpEvent *w = &m->warp[i];
-        fprintf(f, "    {x = %d, y = %d, elevation = %d, map = \"%s\", warp = %d},\n", w->x, w->y, w->elevation,
+        oprintf(f, "    {x = %d, y = %d, elevation = %d, map = \"%s\", warp = %d},\n", w->x, w->y, w->elevation,
                 w->group == 0x7F ? "MAP_DYNAMIC" : map_name(w->group, w->num), w->warp_id);
     }
-    fprintf(f, "  },\n  triggers = {\n");
+    oprintf(f, "  },\n  triggers = {\n");
     for (i = 0; i < m->ncoord; i++)
-        fprintf(f, "    {x = %d, y = %d, var = %d, value = %d, script = 0x%08X},\n", m->coord[i].x, m->coord[i].y,
+        oprintf(f, "    {x = %d, y = %d, var = %d, value = %d, script = 0x%08X},\n", m->coord[i].x, m->coord[i].y,
                 m->coord[i].var, m->coord[i].value, (unsigned)m->coord[i].script);
-    fprintf(f, "  },\n  signs = {\n");
+    oprintf(f, "  },\n  signs = {\n");
     for (i = 0; i < m->nbg; i++)
-        fprintf(f, "    {x = %d, y = %d, elevation = %d, kind = %d, data = 0x%08X},\n", m->bg[i].x, m->bg[i].y,
+        oprintf(f, "    {x = %d, y = %d, elevation = %d, kind = %d, data = 0x%08X},\n", m->bg[i].x, m->bg[i].y,
                 m->bg[i].elevation, m->bg[i].kind, (unsigned)m->bg[i].script);
-    fprintf(f, "  },\n}\n");
-    fclose(f);
-    fprintf(index, "  {group = %d, num = %d, id = \"%s\"},\n", group, num, id);
+    oprintf(f, "  },\n}\n");
+    close_out(f);
+    oprintf(index, "  {group = %d, num = %d, id = \"%s\"},\n", group, num, id);
 }
 
 int main(int argc, char **argv)
 {
     const char *err = NULL, *mapdir = argc > 3 ? argv[3] : "data/";
     int g, n, nmaps = 0;
-    FILE *f;
+    Out *f;
     if (argc < 3) { fprintf(stderr, "usage: ember-pack ROM OUTDIR [SYMBOL_MAP_DIR]\n"); return 2; }
     if (rom_load(&rom, argv[1], &err) || !rom.profile) die(err ? err : "unknown ROM");
     if (!(sym = symmap_open(mapdir, &rom))) die("no symbol map for this ROM");
     if (world_init(&world, &rom, sym, &err)) die(err);
     snprintf(out, sizeof out, "%s", argv[2]);
-    MKDIR(out); mkdirs("maps"); mkdirs("layouts"); mkdirs("tilesets");
+    {
+        size_t l = strlen(out);
+        if (l > 6 && !strcmp(out + l - 6, ".ember")) { if (!(zw = zip_create(out))) die("cannot create the pack file"); }
+        else { MKDIR(out); mkdirs("maps"); mkdirs("layouts"); mkdirs("tilesets"); }
+    }
 
     f = open_out("maps/index.lua");
-    fprintf(f, "-- all maps of the pack: group/num are the save game's map ids\nreturn {\n");
+    oprintf(f, "-- all maps of the pack: group/num are the save game's map ids\nreturn {\n");
     {
         uint32_t starts[64];
         int ngroups, i;
@@ -282,24 +340,25 @@ int main(int argc, char **argv)
             }
         }
     }
-    fprintf(f, "}\n");
-    fclose(f);
+    oprintf(f, "}\n");
+    close_out(f);
 
     f = open_out("manifest.lua");
     {
         const Map *dummy = NULL; (void)dummy;
         int frlg = rom_family(&rom) == FAM_FRLG, de = rom.profile->lang == LANG_DE;
-        fprintf(f, "-- built by ember-pack from %s; contains the ROM's content: local use only, do not distribute\n", rom.profile->name);
-        fprintf(f, "return {\n  format = 1,\n  name = \"%s\", lang = \"%s\",\n", rom.profile->name, de ? "de" : "en");
-        fprintf(f, "  source = { code = \"%s\", revision = %d, sha1 = \"%s\" },\n", rom.code, rom.revision, rom.sha1);
-        fprintf(f, "  limits = { tiles_primary = %d, metatiles_primary = %d, metatiles_total = 1024, pals_primary = %d, pals_total = %d },\n",
+        oprintf(f, "-- built by ember-pack from %s; contains the ROM's content: local use only, do not distribute\n", rom.profile->name);
+        oprintf(f, "return {\n  format = 1,\n  name = \"%s\", lang = \"%s\",\n", rom.profile->name, de ? "de" : "en");
+        oprintf(f, "  source = { code = \"%s\", revision = %d, sha1 = \"%s\" },\n", rom.code, rom.revision, rom.sha1);
+        oprintf(f, "  limits = { tiles_primary = %d, metatiles_primary = %d, metatiles_total = 1024, pals_primary = %d, pals_total = %d },\n",
                 frlg ? 640 : 512, frlg ? 640 : 512, frlg ? 7 : 6, frlg ? 13 : rom_family(&rom) == FAM_E ? 13 : 12);
-        if (frlg) fprintf(f, "  start = { map = \"MAP_PALLET_TOWN_PLAYERS_HOUSE_2F\", x = 6, y = 6, facing = \"north\" },\n");
-        else fprintf(f, "  start = { map = \"MAP_INSIDE_OF_TRUCK\", facing = \"south\" },\n");
-        fprintf(f, "}\n");
+        if (frlg) oprintf(f, "  start = { map = \"MAP_PALLET_TOWN_PLAYERS_HOUSE_2F\", x = 6, y = 6, facing = \"north\" },\n");
+        else oprintf(f, "  start = { map = \"MAP_INSIDE_OF_TRUCK\", facing = \"south\" },\n");
+        oprintf(f, "}\n");
     }
-    fclose(f);
-    printf("%s: %d maps, %d layouts, %d tilesets -> %s\n", rom.profile->name, nmaps, ndone_lay, ndone_ts, out);
+    close_out(f);
+    if (zw && zip_finish(zw)) die("cannot write the pack file");
+    printf("%s: %d maps, %d layouts, %d tilesets, %d files -> %s\n", rom.profile->name, nmaps, ndone_lay, ndone_ts, nfiles, out);
     symmap_free(sym); rom_free(&rom);
     return 0;
 }

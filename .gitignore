@@ -21,3 +21,4 @@ build-win/
 build-android/
 build-linux/
 packs/
+*.ember

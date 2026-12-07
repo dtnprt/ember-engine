@@ -3,6 +3,7 @@
  * table is used. */
 #include "pack.h"
 #include "png.h"
+#include "zip.h"
 #include "../third_party/lua/lua.h"
 #include "../third_party/lua/lauxlib.h"
 #include <stdio.h>
@@ -17,6 +18,7 @@ typedef struct { int group, num; char *id; } MapEntry;
 
 struct Pack {
     char       dir[1024];
+    Zip       *zip;                                            /* a .ember file; NULL for a pack folder */
     lua_State *L;
     MapEntry  *maps; int nmaps;
     int        tiles_primary, meta_primary, meta_total, pals_primary, pals_total;
@@ -32,6 +34,7 @@ static uint8_t *read_file(const Pack *p, const char *rel, size_t *len)
     FILE *f;
     uint8_t *d;
     long n;
+    if (p->zip) return zip_read(p->zip, rel, len);
     snprintf(path, sizeof path, "%s/%s", p->dir, rel);
     if (!(f = fopen(path, "rb"))) return NULL;
     fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
@@ -90,6 +93,7 @@ Pack *pack_open(const char *dir, const char **err)
     int i, n, t;
     if (!p) { *err = "out of memory"; return NULL; }
     snprintf(p->dir, sizeof p->dir, "%s", dir);
+    p->zip = zip_open(dir);                                    /* a .ember file, else a folder */
     if (!(p->L = luaL_newstate())) { free(p); *err = "out of memory"; return NULL; }
     if (load_table(p, "manifest.lua")) { *err = "pack: cannot read manifest.lua"; pack_close(p); return NULL; }
     t = lua_gettop(p->L);
@@ -127,6 +131,7 @@ void pack_close(Pack *p)
     int i;
     if (!p) return;
     if (p->L) lua_close(p->L);
+    zip_close(p->zip);
     for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
     free(p->maps); free(p);
 }
@@ -219,8 +224,10 @@ static int tileset_load(Pack *p, const char *name, Tileset *t)
         }
     lua_settop(p->L, top - 1);
 
-    snprintf(rel, sizeof rel, "%s/tilesets/%s.png", p->dir, name);
-    img = png_read_indexed(rel, &w, &h, NULL);
+    snprintf(rel, sizeof rel, "tilesets/%s.png", name);
+    if (!(raw = read_file(p, rel, &len))) return -1;
+    img = png_read_indexed_mem(raw, len, &w, &h, NULL);
+    free(raw);
     if (!img || w % 8 || (w / 8) * (h / 8) < ntiles) { free(img); return -1; }
     t->ntiles = ntiles;
     t->pix = malloc((size_t)ntiles * 64 + 1);

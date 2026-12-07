@@ -1,9 +1,13 @@
 # ember game packs (format 1, draft)
 
-The engine runs **packs**, not ROMs. A pack is a folder with everything a game needs: Lua scripts and data,
-graphics, text, maps, music. `ember-pack` builds a pack from the user's own ROM on the user's machine:
+The engine runs **packs**, not ROMs. A pack is one file, `<name>.ember`: a ZIP archive (stored or deflated
+entries) with everything a game needs: Lua scripts and data, graphics, text, maps, music. Any ZIP tool can open
+it. `ember-pack` builds a pack from the user's own ROM on the user's machine:
 
-    ember-pack "Pokemon Feuerrote (G).gba" packs/firered_de
+    ember-pack "Pokemon Feuerrote (G).gba" firered_de.ember
+
+For development a pack can also be a plain folder with the same contents (give a folder name instead of a
+`.ember` file). Packs are reproducible: the same ROM gives a byte-identical file.
 
 All knowledge about ROM layouts (FireRed/LeafGreen, Ruby/Sapphire, Emerald, hacks) lives in the converter.
 The engine has no per-game branches: whatever differs between games is data in the pack.
@@ -13,7 +17,7 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
 
 ## Layout
 
-    packs/<id>/
+    <id>.ember (ZIP) or <id>/
       manifest.lua              id, name, language, format version, source ROM sha1, new-game start, base pack
       data/                     Lua tables: species, moves, items, trainers, encounters, types, behaviours, ...
       maps/<MAP_ID>.lua         map header + events (warps, objects, signs, triggers), connections
