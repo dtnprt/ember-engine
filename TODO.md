@@ -193,6 +193,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] debug tools in the game (src/debug.c): F3 info + collision/event view, F4 menu (warp, noclip, no wild,
       heal, give/take Pokémon and items, level, species, moves, money, flags, vars), Tab fast forward;
       tools/debugtest drives the menu and checks the results
-- [ ] pack selection menu in game style at start (all packs next to the binary / in the data folder)
+- [x] game selection at start in game style (src/launcher.c): when several games are found next to the program,
+      in packs/ or in the current folder (packs, pack folders, ROMs without a pack), with the game's names and
+      whether a save exists; tools/launchertest draws it
+  - [ ] touch input and the on-screen controls in the selection (Android); a "building the pack" screen
 - [ ] hack profiles: a file per ROM hack that describes new script commands and table sizes, so ember-pack can
       convert hacks that change the engine (more species, own commands)

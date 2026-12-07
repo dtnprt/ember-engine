@@ -27,6 +27,7 @@ Title screen: CONTINUE / NEW GAME. The save file is written next to the pack (`<
 A pack made by an older ember-pack is built again when its ROM is next to it.
 Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
 M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads are supported (SDL GameController).
+Several games next to the program (or in `packs/`): a menu in the game's style lets you choose one at start.
 Debug tools: F3 info panel and collision/event view, F4 debug menu (warp, walk through walls, no wild
 battles, heal, give/take Pokémon and items, level, species, moves, money, flags, variables), hold Tab to fast forward.
 

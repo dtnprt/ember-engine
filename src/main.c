@@ -36,6 +36,7 @@
 #include "gamedata.h"
 #include "touch.h"
 #include "debug.h"
+#include "launcher.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -428,6 +429,69 @@ static void android_copy_data(const char *dst)
 #endif
 
 static int headless;                                        /* --script/--shot runs: no windows, no popups */
+static SDL_Window *launch_win; static SDL_Renderer *launch_ren;   /* the game selection's window, kept for the game */
+
+static unsigned keyboard_buttons(void);
+static unsigned pad_buttons(int *quit);
+static void open_pads(void);
+
+/* the game selection: its own loop before anything is loaded; -1 when the window is closed */
+static int choose_game(const LaunchEntry *e, int n)
+{
+    static uint32_t px[LAUNCH_W * LAUNCH_H];
+    static TextRes font;
+    SDL_Texture *t;
+    unsigned prev = ~0u;
+    int cur = 0, quit = 0, de = 0, i, scale = 3;
+    for (i = 0; i < n; i++) if (!e[i].is_rom) { de = e[i].german; break; }
+    launcher_font(e, n, &font);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) return 0;
+#ifdef __SWITCH__
+    launch_win = SDL_CreateWindow("ember-engine", 0, 0, 1280, 720, SDL_WINDOW_FULLSCREEN);
+#else
+    launch_win = SDL_CreateWindow("ember-engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, view_w * scale, view_h * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+#endif
+    if (!launch_win) return 0;
+    launch_ren = SDL_CreateRenderer(launch_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!launch_ren) launch_ren = SDL_CreateRenderer(launch_win, -1, SDL_RENDERER_SOFTWARE);
+    t = SDL_CreateTexture(launch_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, LAUNCH_W, LAUNCH_H);
+    open_pads();
+    for (;;) {
+        SDL_Event ev;
+        unsigned b, press;
+        int ow, oh;
+        SDL_Rect dst;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_QUIT) quit = 1;
+            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) quit = 1;
+            if (ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_JOYDEVICEADDED) open_pads();
+            if (ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION || ev.type == SDL_FINGERUP)
+                touch_finger((long)ev.tfinger.fingerId, ev.type != SDL_FINGERUP, ev.tfinger.x, ev.tfinger.y);
+        }
+        SDL_GetRendererOutputSize(launch_ren, &ow, &oh);
+        b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(ow, oh);
+        if (quit) { SDL_DestroyTexture(t); return -1; }
+        press = prev == ~0u ? 0 : b & ~prev;                    /* keys still held from before do not count */
+        prev = b;
+        if (press & BTN_UP) cur = (cur + n - 1) % n;
+        if (press & BTN_DOWN) cur = (cur + 1) % n;
+        if (press & (BTN_A | BTN_START)) break;
+        launcher_render(px, e, n, cur, &font, de);
+        SDL_UpdateTexture(t, NULL, px, LAUNCH_W * 4);
+        {                                                       /* whole multiples of 240x160, centred */
+            int s = ow / LAUNCH_W < oh / LAUNCH_H ? ow / LAUNCH_W : oh / LAUNCH_H;
+            if (s < 1) s = 1;
+            dst.w = LAUNCH_W * s; dst.h = LAUNCH_H * s; dst.x = (ow - dst.w) / 2; dst.y = (oh - dst.h) / 2;
+        }
+        SDL_SetRenderDrawColor(launch_ren, 0, 0, 0, 255);
+        SDL_RenderClear(launch_ren);
+        SDL_RenderCopy(launch_ren, t, NULL, &dst);
+        SDL_RenderPresent(launch_ren);
+        SDL_Delay(16);
+    }
+    SDL_DestroyTexture(t);
+    return cur;
+}
 
 static void fatal_screen(const char *msg)
 {
@@ -520,6 +584,24 @@ int main(int argc, char **argv)
         SDL_free(base);
     }
 #endif
+    if (!pack_arg && !rom_arg && !headless) {                 /* several games: let the player choose */
+        static LaunchEntry ents[32];
+        static char chosen[1000];
+        char packs_dir[1100];
+        const char *dirs[3];
+        int n, nd = 0, k;
+        snprintf(packs_dir, sizeof packs_dir, "%spacks/", dir);
+        dirs[nd++] = dir; dirs[nd++] = packs_dir;
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+        dirs[nd++] = "";
+#endif
+        n = launcher_scan(ents, 32, dirs, nd);
+        if (n > 1) {
+            if ((k = choose_game(ents, n)) < 0) return 0;
+            snprintf(chosen, sizeof chosen, "%s", ents[k].is_rom ? ents[k].path : ents[k].rom[0] ? ents[k].rom : ents[k].path);
+            if (ents[k].is_rom || ents[k].rom[0]) rom_arg = chosen; else pack_arg = chosen;
+        }
+    }
     if (pack_arg) snprintf(pack_path, sizeof pack_path, "%s", pack_arg);
     else {
         if (rom_arg) snprintf(rom_path, sizeof rom_path, "%s", rom_arg);
@@ -679,13 +761,16 @@ int main(int argc, char **argv)
         Uint64 last, freq; double acc = 0;
         int fast = 0, fps = 0, fps_n = 0; Uint32 fps_t = 0;
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) { fatal_screen(SDL_GetError()); return 1; }
+        if (launch_win) { win = launch_win; ren = launch_ren; SDL_SetWindowSize(win, view_w * scale, view_h * scale); }   /* the game selection's */
+        else {
 #ifdef __SWITCH__
-        win = SDL_CreateWindow("ember-engine", 0, 0, 1280, 720, SDL_WINDOW_FULLSCREEN);
+            win = SDL_CreateWindow("ember-engine", 0, 0, 1280, 720, SDL_WINDOW_FULLSCREEN);
 #else
-        win = SDL_CreateWindow("ember-engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, view_w * scale, view_h * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+            win = SDL_CreateWindow("ember-engine", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, view_w * scale, view_h * scale, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 #endif
-        ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-        if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+            ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+            if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+        }
         tex = NULL;                                         /* made at window size: gfx_present scales in C */
         open_pads();
         audio_init(&world, 48000);
