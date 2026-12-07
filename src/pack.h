@@ -11,6 +11,11 @@ void  pack_close(Pack *p);
 const char *pack_dir(const Pack *p);
 uint8_t *pack_read(const Pack *p, const char *rel, size_t *len);   /* a file of the pack, malloc'd; NULL if missing */
 int   pack_reload_maps(Pack *p);
+int   pack_tileset(Pack *p, const char *name, Tileset *t);   /* tilesets/<name>.*, loaded as the game does */
+void  tileset_free(Tileset *t);
+int   tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[4]);   /* .png .meta .attr .lua */
+const char *pack_behavior_name(unsigned id);           /* MB_* name of an engine behaviour id, or NULL */
+int   pack_behavior_id(const char *name);              /* -1 if unknown */
 int   pack_file_count(const Pack *p);                  /* the files of a .ember, in name order (0 for a folder) */
 const char *pack_file_name(const Pack *p, int i);                       /* reads maps/index.lua again (after a new map was written) */
 /* replaces or adds files (paths relative to the pack); a .ember is rewritten (other entries copied as they are) */

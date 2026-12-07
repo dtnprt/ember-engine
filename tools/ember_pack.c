@@ -220,6 +220,7 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
     unsigned rows = (t->ntiles + 15) / 16, i, x, y;
     uint8_t *img;
     const char *used[512];
+    static char unnamed[512][8];
     int nused = 0, idx_of[512];
     Out *f;
     for (i = 0; i < (unsigned)ndone_ts; i++) if (done_ts[i] == off) return;
@@ -254,7 +255,12 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
     f = open_out(rel);
     for (i = 0; i < t->nmeta; i++) {
         uint32_t a = t->attr[i], beh = a & 0x1FF, v;
-        if (idx_of[beh] < 0) { idx_of[beh] = nused; used[nused++] = behavior_names[beh] ? behavior_names[beh] : "MB_NORMAL"; }
+        if (idx_of[beh] < 0) {                                 /* unnamed values as numbers: "0x8A" */
+            idx_of[beh] = nused;
+            if (behavior_names[beh]) used[nused] = behavior_names[beh];
+            else { snprintf(unnamed[nused], sizeof unnamed[nused], "0x%02X", (unsigned)beh); used[nused] = unnamed[nused]; }
+            nused++;
+        }
         v = (uint32_t)idx_of[beh] | (a & 0x07000000u) | (a & 0x60000000u);
         oputc(f, v & 0xFF); oputc(f, (v >> 8) & 0xFF); oputc(f, (v >> 16) & 0xFF); oputc(f, v >> 24);
     }

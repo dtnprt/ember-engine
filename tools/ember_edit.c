@@ -37,7 +37,7 @@ static const uint32_t C_BG = RGB(30, 32, 38), C_PANEL = RGB(42, 45, 54), C_LINE 
     C_TEXT = RGB(220, 222, 228), C_DIM = RGB(140, 144, 156), C_HOT = RGB(80, 150, 255), C_WARN = RGB(255, 190, 80),
     C_BTN = RGB(58, 62, 74), C_BTN_HOT = RGB(72, 78, 94);
 
-enum { MODE_TILES, MODE_PERM, MODE_EVENTS, MODE_SCRIPT, MODE_FILES };
+enum { MODE_TILES, MODE_PERM, MODE_EVENTS, MODE_SCRIPT, MODE_FILES, MODE_TSET, NMODES };
 enum { K_OBJ, K_WARP, K_SIGN, K_TRIG, NKIND };
 #define K_CONN NKIND                           /* connections: in the header's list, not on the map */
 static const char *const kind_list[NKIND + 1] = { "objects", "warps", "signs", "triggers", "connections" };
@@ -368,6 +368,8 @@ static void border_resize(Layout *l, int bw, int bh)
 
 /* ---- loading maps ------------------------------------------------------------------------------ */
 
+static void ts_after_load(int map);
+
 static int load_map(int i)
 {
     EdMap *e = &maps[i];
@@ -384,6 +386,7 @@ static int load_map(int i)
     e->ref = luaL_ref(L, LUA_REGISTRYINDEX);
     if (!(e->lay = layout_of(lay, &e->m))) return -1;
     e->loaded = 1;
+    ts_after_load(i);
     return 0;
 }
 
@@ -532,11 +535,112 @@ static int find_map(const char *id)
     return -1;
 }
 
+/* ---- tilesets ------------------------------------------------------------------------------------ */
+/* Every loaded map holds its own copy of its two tilesets; an edit goes into the current map's copy and is
+   copied to the other loaded maps (and to maps loaded later) until it is saved. */
+typedef struct { char name[96]; int dirty; } EdTs;
+static EdTs tsets[256]; static int ntsets;
+static unsigned ts_meta = 1; static int ts_slot, ts_color = 1, ts_tab, ts_scroll, ts_stroke;
+
+static EdTs *ts_entry(const char *name)
+{
+    int i;
+    for (i = 0; i < ntsets; i++) if (!strcmp(tsets[i].name, name)) return &tsets[i];
+    if (ntsets == 256) return &tsets[255];
+    snprintf(tsets[ntsets].name, sizeof tsets[ntsets].name, "%s", name);
+    tsets[ntsets].dirty = 0;
+    return &tsets[ntsets++];
+}
+
+static Tileset *ts_of(int map, const char *name, int *secondary)
+{
+    Layout *l = maps[map].lay;
+    if (!maps[map].loaded || !l) return NULL;
+    if (!strcmp(l->pri, name)) { if (secondary) *secondary = 0; return &maps[map].m.pri; }
+    if (!strcmp(l->sec, name)) { if (secondary) *secondary = 1; return &maps[map].m.sec; }
+    return NULL;
+}
+
+static int ts_copy(Tileset *d, const Tileset *s)
+{
+    uint8_t *px = realloc(d->pix, (size_t)s->ntiles * 64 + 1);
+    uint16_t *me = px ? realloc(d->meta, (size_t)s->nmeta * 16 + 1) : NULL;
+    uint32_t *at = me ? realloc(d->attr, ((size_t)s->nmeta + 1) * 4) : NULL;
+    if (px) d->pix = px;
+    if (me) d->meta = me;
+    if (!at) return -1;
+    d->attr = at;
+    memcpy(d->pix, s->pix, (size_t)s->ntiles * 64); d->ntiles = s->ntiles;
+    memcpy(d->meta, s->meta, (size_t)s->nmeta * 16); memcpy(d->attr, s->attr, (size_t)s->nmeta * 4); d->nmeta = s->nmeta;
+    memcpy(d->pal, s->pal, sizeof d->pal);
+    return 0;
+}
+
+static void ts_sync(int from, const char *name)
+{
+    Tileset *src = ts_of(from, name, NULL), *d;
+    int i;
+    for (i = 0; src && i < nmaps; i++) if (i != from && (d = ts_of(i, name, NULL))) ts_copy(d, src);
+}
+
+static void ts_after_load(int map)                     /* a map loaded from the pack gets the unsaved edits */
+{
+    int k, i;
+    for (k = 0; k < ntsets; k++)
+        if (tsets[k].dirty && ts_of(map, tsets[k].name, NULL))
+            for (i = 0; i < nmaps; i++) if (i != map && ts_of(i, tsets[k].name, NULL)) { ts_copy(ts_of(map, tsets[k].name, NULL), ts_of(i, tsets[k].name, NULL)); break; }
+}
+
+static void render_map(void);
+static void ts_changed(const char *name) { ts_entry(name)->dirty = 1; ts_sync(cur, name); render_map(); }
+
+/* who owns a metatile, a tile, a palette of the current map: the tileset, its name, the index in it */
+static Tileset *meta_owner(unsigned id, const char **name, unsigned *idx)
+{
+    unsigned pm = (unsigned)M->prim_meta;
+    *name = id < pm ? maps[cur].lay->pri : maps[cur].lay->sec;
+    *idx = id < pm ? id : id - pm;
+    return id < pm ? &M->pri : &M->sec;
+}
+static Tileset *tile_owner(unsigned tile, const char **name, unsigned *idx)
+{
+    unsigned pt = (unsigned)M->prim_tiles;
+    *name = tile < pt ? maps[cur].lay->pri : maps[cur].lay->sec;
+    *idx = tile < pt ? tile : tile - pt;
+    return tile < pt ? &M->pri : &M->sec;
+}
+static Tileset *pal_owner(unsigned p, const char **name)
+{
+    *name = p < (unsigned)M->prim_pals ? maps[cur].lay->pri : maps[cur].lay->sec;
+    return p < (unsigned)M->prim_pals ? &M->pri : &M->sec;
+}
+
 /* ---- undo ---------------------------------------------------------------------------------------- */
-typedef struct { int map; Layout *lay; uint16_t *grid; int w, h, bw, bh; uint16_t border[16]; char *events; } Snap;
+typedef struct { int map; Layout *lay; uint16_t *grid; int w, h, bw, bh; uint16_t border[16]; char *events; int ts; char tsname[96]; Tileset tsc; } Snap;
 static Snap undo[200], redo[200]; static int nundo, nredo;
 
-static void snap_free(Snap *s) { free(s->grid); free(s->events); memset(s, 0, sizeof *s); }
+static void snap_free(Snap *s) { free(s->grid); free(s->events); if (s->ts) tileset_free(&s->tsc); memset(s, 0, sizeof *s); }
+
+static Snap snap_take_ts(int map, const char *name)
+{
+    Snap s;
+    Tileset *t = ts_of(map, name, NULL);
+    memset(&s, 0, sizeof s);
+    s.map = map; s.ts = 1;
+    snprintf(s.tsname, sizeof s.tsname, "%s", name);
+    if (t) ts_copy(&s.tsc, t);
+    return s;
+}
+
+static void push_ts_undo(const char *name)
+{
+    int i;
+    if (cur < 0) return;
+    if (nundo == 200) { snap_free(&undo[0]); memmove(undo, undo + 1, sizeof undo - sizeof *undo); nundo--; }
+    undo[nundo++] = snap_take_ts(cur, name);
+    for (i = 0; i < nredo; i++) snap_free(&redo[i]);
+    nredo = 0;
+}
 
 static Snap snap_take(int map, int grid)
 {
@@ -565,7 +669,11 @@ static void push_undo(int grid)
 static void snap_restore(Snap *s)
 {
     if (s->map != cur) open_map(s->map);
-    if (s->grid) {
+    if (s->ts) {
+        Tileset *t = ts_of(s->map, s->tsname, NULL);
+        if (t && s->tsc.meta) { ts_copy(t, &s->tsc); ts_changed(s->tsname); }
+        if (ts_meta >= (unsigned)M->total_meta || !map_metatile(M, ts_meta)) ts_meta = 0;
+    } else if (s->grid) {
         int resized = s->w != s->lay->w || s->h != s->lay->h || s->bw != s->lay->bw || s->bh != s->lay->bh ||
                       memcmp(s->border, s->lay->border, sizeof s->border);
         s->lay->bw = s->bw; s->lay->bh = s->bh; memcpy(s->lay->border, s->border, sizeof s->border);
@@ -588,7 +696,7 @@ static void undo_step(Snap *from, int *nfrom, Snap *to, int *nto)
     if (!*nfrom) return;
     s = from[--*nfrom];
     if (*nto == 200) { snap_free(&to[0]); memmove(to, to + 1, sizeof undo - sizeof *undo); (*nto)--; }
-    to[(*nto)++] = snap_take(s.map, s.lay != NULL);
+    to[(*nto)++] = s.ts ? snap_take_ts(s.map, s.tsname) : snap_take(s.map, s.lay != NULL);
     snap_restore(&s);
     snap_free(&s);
 }
@@ -624,6 +732,20 @@ static int save_all(void)
             paths[n] = malloc(200); snprintf(paths[n], 200, "maps/%.96s.lua", maps[i].id);
             names[n] = paths[n]; data[n] = (uint8_t *)t; n++;
         }
+    for (i = 0; i < ntsets && n < 1196; i++)
+        if (tsets[i].dirty) {
+            static const char *const ext[4] = { "png", "meta", "attr", "lua" };
+            uint8_t *out[4]; size_t ol[4];
+            int sec = 0, m;
+            Tileset *t = NULL;
+            for (m = 0; m < nmaps && !t; m++) t = ts_of(m, tsets[i].name, &sec);
+            if (!t || tileset_encode(t, sec, out, ol)) { say(C_WARN, "cannot write tileset %s", tsets[i].name); continue; }
+            for (k = 0; k < 4; k++) {
+                if (!out[k]) continue;
+                paths[n] = malloc(200); snprintf(paths[n], 200, "tilesets/%.96s.%s", tsets[i].name, ext[k]);
+                names[n] = paths[n]; data[n] = out[k]; lens[n] = ol[k]; n++;
+            }
+        }
     if (docs_check_syntax()) { for (i = 0; i < n; i++) { free(paths[i]); free((void *)data[i]); } return -1; }
     for (i = 0; i < ndocs && n < 1200; i++)
         if (docs[i].dirty) {
@@ -639,6 +761,7 @@ static int save_all(void)
     for (i = 0; i < nlayouts; i++) layouts[i].dirty = layouts[i].lua_dirty = 0;
     for (i = 0; i < nmaps; i++) maps[i].dirty = 0;
     for (i = 0; i < ndocs; i++) docs[i].dirty = 0;
+    for (i = 0; i < ntsets; i++) tsets[i].dirty = 0;
     say(RGB(120, 230, 120), "saved %d file%s", n, n == 1 ? "" : "s");
     return 0;
 }
@@ -649,6 +772,7 @@ static int any_dirty(void)
     for (i = 0; i < nlayouts; i++) if (layouts[i].dirty || layouts[i].lua_dirty) return 1;
     for (i = 0; i < nmaps; i++) if (maps[i].dirty) return 1;
     for (i = 0; i < ndocs; i++) if (docs[i].dirty) return 1;
+    for (i = 0; i < ntsets; i++) if (tsets[i].dirty) return 1;
     return 0;
 }
 
@@ -1177,6 +1301,8 @@ static void value_text(int idx, char *buf, size_t n)
     }
 }
 
+static int ts_edit_commit(void);
+
 static void commit_edit(void)
 {
     int t, ty;
@@ -1184,6 +1310,7 @@ static void commit_edit(void)
     long long v;
     editing = 0;
     SDL_StopTextInput();
+    if (ts_edit_commit()) return;
     if (!strncmp(edit_key, "L:", 2)) {                         /* the layout: size and border size */
         Layout *l = maps[cur].lay;
         v = strtoll(edit_buf, &end, 0);
@@ -1238,6 +1365,295 @@ static int prop_row(int y, const char *key, const char *label, const char *val, 
         SDL_StartTextInput();
     }
     return y + ROW;
+}
+
+/* ---- the tileset editor: a metatile, its tiles, attributes, pixels and palette ---------------------- */
+static const char *const layer_names[3] = { "normal", "covered", "split" };
+static const char *const enc_names[3] = { "none", "land", "water" };
+
+static uint16_t *ts_entry_ptr(void)                    /* the selected slot of the selected metatile */
+{
+    const char *n;
+    unsigned idx;
+    Tileset *t = meta_owner(ts_meta, &n, &idx);
+    return idx < t->nmeta ? &t->meta[idx * 8 + ts_slot] : NULL;
+}
+
+static void ts_set_entry(uint16_t v)
+{
+    const char *n;
+    unsigned idx;
+    Tileset *t = meta_owner(ts_meta, &n, &idx);
+    if (idx >= t->nmeta || t->meta[idx * 8 + ts_slot] == v) return;
+    push_ts_undo(n);
+    t->meta[idx * 8 + ts_slot] = v;
+    ts_changed(n);
+}
+
+static void ts_set_attr(uint32_t mask, uint32_t v)
+{
+    const char *n;
+    unsigned idx;
+    Tileset *t = meta_owner(ts_meta, &n, &idx);
+    if (idx >= t->nmeta || (t->attr[idx] & mask) == v) return;
+    push_ts_undo(n);
+    t->attr[idx] = (t->attr[idx] & ~mask) | v;
+    ts_changed(n);
+}
+
+/* a new tile at the end of the tileset owning the metatile: blank, or a copy of the slot's tile; into the slot */
+static void ts_new_tile(int copy)
+{
+    const char *n, *tn;
+    unsigned idx, tidx, max;
+    uint16_t *e = ts_entry_ptr();
+    Tileset *t = meta_owner(ts_meta, &n, &idx), *src;
+    int sec = t == &M->sec;
+    uint8_t *px;
+    if (!e) return;
+    src = tile_owner(*e & 0x3FF, &tn, &tidx);
+    max = sec ? NUM_TILES_TOTAL - (unsigned)M->prim_tiles : (unsigned)M->prim_tiles;
+    if (t->ntiles >= max) { say(C_WARN, "%s is full (%u tiles)", n, max); return; }
+    push_ts_undo(n);
+    if (!(px = realloc(t->pix, ((size_t)t->ntiles + 1) * 64 + 1))) return;
+    t->pix = px;
+    if (copy && tidx < src->ntiles) memcpy(t->pix + (size_t)t->ntiles * 64, src->pix + (size_t)tidx * 64, 64);
+    else memset(t->pix + (size_t)t->ntiles * 64, 0, 64);
+    t->ntiles++;
+    t->meta[idx * 8 + ts_slot] = (uint16_t)((*e & 0xFC00) | ((sec ? (unsigned)M->prim_tiles : 0) + t->ntiles - 1));
+    ts_changed(n);
+    say(C_DIM, "tile 0x%03X added to %s", (sec ? (unsigned)M->prim_tiles : 0) + t->ntiles - 1, n);
+}
+
+/* a new metatile at the end of the tileset owning the selected one: a copy of it, or empty */
+static void ts_new_meta(int copy)
+{
+    const char *n;
+    unsigned idx, max;
+    Tileset *t = meta_owner(ts_meta, &n, &idx);
+    int sec = t == &M->sec;
+    uint16_t *me;
+    uint32_t *at;
+    max = sec ? (unsigned)(M->total_meta - M->prim_meta) : (unsigned)M->prim_meta;
+    if (t->nmeta >= max) { say(C_WARN, "%s is full (%u metatiles)", n, max); return; }
+    push_ts_undo(n);
+    if (!(me = realloc(t->meta, ((size_t)t->nmeta + 1) * 16 + 1))) return;
+    t->meta = me;
+    if (!(at = realloc(t->attr, ((size_t)t->nmeta + 2) * 4))) return;
+    t->attr = at;
+    if (copy && idx < t->nmeta) { memcpy(t->meta + t->nmeta * 8, t->meta + idx * 8, 16); t->attr[t->nmeta] = t->attr[idx]; }
+    else { memset(t->meta + t->nmeta * 8, 0, 16); t->attr[t->nmeta] = 0; }
+    t->nmeta++;
+    ts_meta = (sec ? (unsigned)M->prim_meta : 0) + t->nmeta - 1;
+    stamp[0] = (uint16_t)ts_meta; stamp_w = stamp_h = 1; stamp_full = 0;
+    ts_changed(n);
+    say(C_DIM, "metatile 0x%03X added to %s", ts_meta, n);
+}
+
+static uint32_t gba_colour(uint32_t c)                 /* to 5 bits per channel and back, as the GBA has it */
+{
+    uint32_t r = (c & 0xFF) >> 3, g = (c >> 8 & 0xFF) >> 3, b = (c >> 16 & 0xFF) >> 3;
+    return 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
+}
+
+static int ts_edit_commit(void)                         /* the tileset's text fields; 1 when handled */
+{
+    if (!strcmp(edit_key, "T:beh")) {
+        char *end;
+        long v = pack_behavior_id(edit_buf);
+        if (v < 0) { v = strtol(edit_buf, &end, 0); if (*end || !edit_buf[0] || v < 0 || v > 511) v = -1; }
+        if (v < 0) { say(C_WARN, "unknown behaviour %s (MB_... name or 0-511)", edit_buf); return 1; }
+        ts_set_attr(0x1FF, (uint32_t)v);
+        return 1;
+    }
+    if (!strcmp(edit_key, "P:col")) {
+        const char *h = edit_buf[0] == '#' ? edit_buf + 1 : edit_buf, *n;
+        char *end;
+        unsigned long v = strtoul(h, &end, 16);
+        uint16_t *e = ts_entry_ptr();
+        unsigned p = e ? *e >> 12 : 0;
+        Tileset *t = pal_owner(p, &n);
+        uint32_t c;
+        if (*end || strlen(h) != 6) { say(C_WARN, "colour: #rrggbb"); return 1; }
+        c = gba_colour(0xFF000000u | (uint32_t)(v & 0xFF) << 16 | (uint32_t)(v & 0xFF00) | (uint32_t)(v >> 16 & 0xFF));
+        if (t->pal[p][ts_color] == c) return 1;
+        push_ts_undo(n);
+        t->pal[p][ts_color] = c;
+        ts_changed(n);
+        return 1;
+    }
+    return 0;
+}
+
+static void ts_field(int x, int y, int w, const char *key, const char *val)
+{
+    int hot = inside(x, y, w, 22);
+    dbg_fill(&scr, x, y, w, 22, editing && !strcmp(edit_key, key) ? RGB(20, 22, 28) : hot ? C_BTN_HOT : C_BTN);
+    if (editing && !strcmp(edit_key, key)) dbg_textf(&scr, x + 6, y + 4, S, C_TEXT, "%s_", edit_buf);
+    else text_clip(x + 6, y + 4, w - 12, C_TEXT, val);
+    if (hot && clicked) {
+        clicked = 0; editing = 1;
+        snprintf(edit_key, sizeof edit_key, "%s", key);
+        snprintf(edit_buf, sizeof edit_buf, "%s", val);
+        SDL_StartTextInput();
+    }
+}
+
+static void draw_tset_view(void)
+{
+    int x0 = LEFT_W + 20, y = TOP_H + 12, layer, k, i, x;
+    const uint16_t *mt = map_metatile(M, ts_meta);
+    const char *mname, *tname, *pname;
+    unsigned midx, tidx, entry, tile, pal;
+    Tileset *mts, *tts, *pts;
+    uint32_t a;
+    char buf[160];
+    dbg_fill(&scr, LEFT_W, TOP_H, vw(), vh(), C_BG);
+    if (!mt) { ts_meta = 0; mt = map_metatile(M, 0); if (!mt) return; }
+    mts = meta_owner(ts_meta, &mname, &midx);
+    dbg_textf(&scr, x0, y, S, C_TEXT, "metatile 0x%03X", ts_meta);
+    dbg_textf(&scr, x0 + 200, y + 3, 1, C_DIM, "%s %u of %u", mname, midx, mts->nmeta);
+    if (button(x0 + 470, y - 3, 110, 22, "+ copy", 0)) { ts_new_meta(1); return; }
+    if (button(x0 + 586, y - 3, 110, 22, "+ empty", 0)) { ts_new_meta(0); return; }
+    y += 30;
+    for (layer = 0; layer < 2; layer++) {                      /* the two layers, 2x2 tiles each */
+        int bx = x0 + layer * 130;
+        dbg_text(&scr, bx, y, 1, C_DIM, layer ? "top layer" : "bottom layer");
+        dbg_fill(&scr, bx, y + 12, 96, 96, layer ? RGB(60, 60, 66) : M->pri.pal[0][0] | 0xFF000000u);
+        for (k = 0; k < 4; k++) {
+            int tx = bx + (k & 1) * 48, ty = y + 12 + (k >> 1) * 48;
+            draw_tile8(&scr, M, mt[layer * 4 + k], tx, ty, 6);
+            if (layer * 4 + k == ts_slot) { dbg_frame(&scr, tx, ty, 48, 48, C_HOT); dbg_frame(&scr, tx + 1, ty + 1, 46, 46, C_HOT); }
+            else if (inside(tx, ty, 48, 48)) dbg_frame(&scr, tx, ty, 48, 48, C_BTN_HOT);
+            if (clicked && inside(tx, ty, 48, 48)) { clicked = 0; ts_slot = layer * 4 + k; }
+        }
+    }
+    dbg_text(&scr, x0 + 260, y, 1, C_DIM, "both");
+    draw_metatile(&scr, M, ts_meta, x0 + 260, y + 12, 6);
+    dbg_text(&scr, x0 + 380, y, 1, C_DIM, "on the map");
+    draw_metatile(&scr, M, ts_meta, x0 + 380, y + 12, 2);
+    y += 120;
+
+    entry = mt[ts_slot]; tile = entry & 0x3FF; pal = entry >> 12;
+    dbg_textf(&scr, x0, y + 4, S, C_TEXT, "slot %d: tile 0x%03X, palette %u", ts_slot, tile, pal);
+    y += 28;
+    x = x0;
+#define TS_BTN(label, on) (x += 0, button(x, y, dbg_text_w(label, S) + 16, 22, label, on) ? (x += dbg_text_w(label, S) + 22, 1) : (x += dbg_text_w(label, S) + 22, 0))
+    if (TS_BTN("H flip", entry >> 10 & 1)) ts_set_entry((uint16_t)(entry ^ 0x400));
+    if (TS_BTN("V flip", entry >> 11 & 1)) ts_set_entry((uint16_t)(entry ^ 0x800));
+    if (TS_BTN("pal -", 0) && pal > 0) ts_set_entry((uint16_t)((entry & 0x0FFF) | (pal - 1) << 12));
+    if (TS_BTN("pal +", 0) && pal + 1 < (unsigned)M->total_pals) ts_set_entry((uint16_t)((entry & 0x0FFF) | (pal + 1) << 12));
+    x += 12;
+    if (TS_BTN("own copy", 0)) ts_new_tile(1);
+    if (TS_BTN("new tile", 0)) ts_new_tile(0);
+#undef TS_BTN
+    dbg_text(&scr, x0, y + 28, 1, C_DIM, "keys: H, V flip; [ ] palette");
+    y += 52;
+
+    a = mt ? mts->attr[midx] : 0;                              /* the metatile's attributes */
+    dbg_text(&scr, x0, y + 6, 1, C_DIM, "behaviour");
+    {
+        const char *bn = pack_behavior_name(a & 0x1FF);
+        snprintf(buf, sizeof buf, "%s", bn ? bn : "");
+        if (!bn) snprintf(buf, sizeof buf, "%u", (unsigned)(a & 0x1FF));
+        ts_field(x0 + 90, y, 340, "T:beh", buf);
+    }
+    y += 28;
+    dbg_text(&scr, x0, y + 6, 1, C_DIM, "layer");
+    for (i = 0; i < 3; i++) if (button(x0 + 90 + i * 112, y, 106, 22, layer_names[i], (a >> 29 & 3) == (unsigned)i)) ts_set_attr(0x60000000u, (uint32_t)i << 29);
+    y += 28;
+    dbg_text(&scr, x0, y + 6, 1, C_DIM, "encounter");
+    for (i = 0; i < 3; i++) if (button(x0 + 90 + i * 112, y, 106, 22, enc_names[i], (a >> 24 & 7) == (unsigned)i)) ts_set_attr(0x07000000u, (uint32_t)i << 24);
+    y += 40;
+
+    /* the slot's tile, pixel by pixel (unflipped), in the slot's palette */
+    tts = tile_owner(tile, &tname, &tidx);
+    pts = pal_owner(pal, &pname);
+    {
+        char tl[160];
+        snprintf(tl, sizeof tl, "tile 0x%03X of %s", tile, tname);
+        if (dbg_text_w(tl, 1) > 200) snprintf(tl, sizeof tl, "tile 0x%03X", tile);
+        dbg_text(&scr, x0, y, 1, C_DIM, tl);
+    }
+    y += 14;
+    if (tidx < tts->ntiles) {
+        uint8_t *px = tts->pix + (size_t)tidx * 64;
+        int held = (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0, uses = 0;
+        for (i = 0; i < 64; i++) {
+            int cx = x0 + (i & 7) * 22, cy = y + (i >> 3) * 22;
+            uint32_t c = px[i] ? pts->pal[pal][px[i]] | 0xFF000000u : (((i & 7) + (i >> 3)) & 1 ? RGB(60, 60, 66) : RGB(80, 80, 88));
+            dbg_fill(&scr, cx, cy, 21, 21, c);
+            if (inside(cx, cy, 22, 22)) {
+                dbg_frame(&scr, cx - 1, cy - 1, 23, 23, C_HOT);
+                if (clicked) { clicked = 0; push_ts_undo(tname); ts_stroke = 1; }
+                if (ts_stroke && held && px[i] != ts_color) { px[i] = (uint8_t)ts_color; ts_changed(tname); }
+                if (rclicked) { rclicked = 0; ts_color = px[i]; }
+            }
+        }
+        if (!held) ts_stroke = 0;
+        for (k = 0; k < (int)M->pri.nmeta * 8; k++) if ((M->pri.meta[k] & 0x3FF) == tile) uses++;
+        for (k = 0; k < (int)M->sec.nmeta * 8; k++) if ((M->sec.meta[k] & 0x3FF) == tile) uses++;
+        dbg_text(&scr, x0, y + 182, 1, C_DIM, "left: paint with the colour, right: pick it");
+        dbg_textf(&scr, x0, y + 196, 1, uses > 1 ? C_WARN : C_DIM, "used %d time%s in these tilesets%s", uses, uses == 1 ? "" : "s",
+                  uses > 1 ? " - 'own copy' first to change only this one" : "");
+    }
+    /* the palette: 16 colours; the selected one is painted and can be edited */
+    x = x0 + 210;
+    dbg_textf(&scr, x, y - 14, 1, C_DIM, "palette %u of %s", pal, pname);
+    for (i = 0; i < 16; i++) {
+        int cx = x + (i & 7) * 34, cy = y + (i >> 3) * 34;
+        dbg_fill(&scr, cx, cy, 30, 30, i ? pts->pal[pal][i] | 0xFF000000u : RGB(70, 70, 78));
+        if (!i) dbg_text(&scr, cx + 3, cy + 11, 1, C_DIM, "none");
+        if (i == ts_color) { dbg_frame(&scr, cx - 2, cy - 2, 34, 34, RGB(255, 255, 255)); dbg_frame(&scr, cx - 3, cy - 3, 36, 36, RGB(0, 0, 0)); }
+        if (clicked && inside(cx, cy, 30, 30)) { clicked = 0; ts_color = i; }
+    }
+    {
+        uint32_t c = pts->pal[pal][ts_color];
+        snprintf(buf, sizeof buf, "#%02x%02x%02x", (unsigned)(c & 0xFF), (unsigned)(c >> 8 & 0xFF), (unsigned)(c >> 16 & 0xFF));
+        dbg_textf(&scr, x, y + 76, 1, C_DIM, "colour %d", ts_color);
+        if (ts_color) ts_field(x + 60, y + 72, 120, "P:col", buf);
+    }
+}
+
+static void draw_tset_panel(void)
+{
+    int top = TOP_H + 36, bottom = fbh - BOT_H, i, n, x, y;
+    unsigned hover = 0xFFFF;
+    if (button(fbw - RIGHT_W + 10, TOP_H + 6, 130, 22, "Metatiles", ts_tab == 0)) { ts_tab = 0; ts_scroll = 0; }
+    if (button(fbw - RIGHT_W + 146, TOP_H + 6, 130, 22, "Tiles", ts_tab == 1)) { ts_tab = 1; ts_scroll = 0; }
+    if (ts_tab == 0) {                                         /* metatiles: primary, then secondary */
+        n = (int)(M->pri.nmeta + M->sec.nmeta);
+        for (i = 0; i < n; i++) {
+            unsigned id = i < (int)M->pri.nmeta ? (unsigned)i : (unsigned)M->prim_meta + (unsigned)i - M->pri.nmeta;
+            x = PAL_X + (i % 8) * 33; y = top + (i / 8) * 33 - ts_scroll;
+            if (y < top || y + 32 > bottom - 16) continue;
+            draw_metatile(&scr, M, id, x, y, 2);
+            if (id == ts_meta) dbg_frame(&scr, x - 1, y - 1, 34, 34, C_HOT);
+            if (inside(x, y, 32, 32)) {
+                hover = id;
+                if (clicked) { clicked = 0; ts_meta = id; stamp[0] = (uint16_t)id; stamp_w = stamp_h = 1; stamp_full = 0; }
+            }
+        }
+    } else {                                                   /* tiles in the slot's palette; a click puts one into the slot */
+        uint16_t *e = ts_entry_ptr();
+        unsigned pal = e ? *e >> 12 : 0;
+        n = (int)(M->pri.ntiles + M->sec.ntiles);
+        for (i = 0; i < n; i++) {
+            unsigned t = i < (int)M->pri.ntiles ? (unsigned)i : (unsigned)M->prim_tiles + (unsigned)i - M->pri.ntiles;
+            x = PAL_X + (i % 16) * 16; y = top + (i / 16) * 16 - ts_scroll;
+            if (y < top || y + 16 > bottom - 16) continue;
+            dbg_fill(&scr, x, y, 16, 16, RGB(60, 60, 66));
+            draw_tile8(&scr, M, t | pal << 12, x, y, 2);
+            if (e && t == (*e & 0x3FFu)) dbg_frame(&scr, x, y, 16, 16, C_HOT);
+            if (inside(x, y, 16, 16)) {
+                hover = t;
+                if (clicked && e) { clicked = 0; ts_set_entry((uint16_t)((*e & 0xFC00) | t)); }
+            }
+        }
+    }
+    dbg_fill(&scr, fbw - RIGHT_W, bottom - 16, RIGHT_W, 16, C_PANEL);
+    if (hover != 0xFFFF) dbg_textf(&scr, fbw - RIGHT_W + 14, bottom - 14, 1, C_TEXT, "%s 0x%03X", ts_tab ? "tile" : "metatile", hover);
+    else dbg_text(&scr, fbw - RIGHT_W + 14, bottom - 14, 1, C_DIM, "wheel scrolls");
 }
 
 static int open_label(const char *label);
@@ -1450,7 +1866,7 @@ static int doc_find(Doc *d, const char *what, int from_next)
     return -1;
 }
 
-static int text_mode(void) { return mode >= MODE_SCRIPT; }
+static int text_mode(void) { return mode == MODE_SCRIPT || mode == MODE_FILES; }
 static Doc *cur_doc(void) { return text_mode() && curdoc >= 0 ? &docs[curdoc] : NULL; }
 
 /* the script file of the current map */
@@ -1868,17 +2284,18 @@ static void set_mode(int m)
 {
     mode = m; editing = 0;
     if (m == MODE_SCRIPT && cur >= 0) open_map_script();
+    if (m == MODE_TSET && cur >= 0 && map_metatile(M, stamp[0] & 0x3FF)) ts_meta = stamp[0] & 0x3FFu;
     if (m == MODE_FILES && curdoc >= 0 && !strncmp(docs[curdoc].rel, "scripts/maps/", 13)) curdoc = -1;
 }
 
 static void draw_top(void)
 {
-    static const char *const names[5] = { "1 Tiles", "2 Coll", "3 Events", "4 Script", "5 Files" };
+    static const char *const names[NMODES] = { "1 Tiles", "2 Coll", "3 Events", "4 Script", "5 Files", "6 Tileset" };
     int i, x = 8;
     char t[400];
     dbg_fill(&scr, 0, 0, fbw, TOP_H, C_PANEL);
     dbg_fill(&scr, 0, TOP_H - 1, fbw, 1, C_LINE);
-    for (i = 0; i < 5; i++) { if (button(x, 6, 104, 22, names[i], mode == i)) set_mode(i); x += 108; }
+    for (i = 0; i < NMODES; i++) { int w = dbg_text_w(names[i], S) + 14; if (button(x, 6, w, 22, names[i], mode == i)) set_mode(i); x += w + 4; }
     x += 10;
     if (button(x, 6, 70, 22, "Save", 0)) save_all();
     x += 76;
@@ -1916,9 +2333,11 @@ static void draw(void)
     scr.px = fb; scr.w = fbw; scr.h = fbh; scr.stride = fbw;
     dbg_fill(&scr, 0, 0, fbw, fbh, C_BG);
     if (text_mode()) draw_doc_view();
+    else if (mode == MODE_TSET && cur >= 0) draw_tset_view();
     else if (cur >= 0) { blit_map(); draw_overlays(); }
     dbg_fill(&scr, fbw - RIGHT_W, TOP_H, RIGHT_W, fbh - TOP_H - BOT_H, C_PANEL);
     if (text_mode()) draw_text_panel();
+    else if (mode == MODE_TSET && cur >= 0) draw_tset_panel();
     else if (cur >= 0) {
         if (mode == MODE_TILES) draw_tiles_panel();
         else if (mode == MODE_PERM) draw_perm_panel();
@@ -2005,7 +2424,7 @@ static void key_down(SDL_Keysym k)
         list_scroll = 0;
         return;
     }
-    if (ctrl && k.sym >= SDLK_1 && k.sym <= SDLK_5) { set_mode((int)(k.sym - SDLK_1)); return; }
+    if (ctrl && k.sym >= SDLK_1 && k.sym <= SDLK_6) { set_mode((int)(k.sym - SDLK_1)); return; }
     if (ctrl && k.sym == SDLK_s) { save_all(); return; }
     if (k.sym == SDLK_F5) { play_here(); return; }
     if (k.sym == SDLK_F6) { check_pack(); return; }
@@ -2013,7 +2432,16 @@ static void key_down(SDL_Keysym k)
     if (ctrl && k.sym == SDLK_z) undo_step(undo, &nundo, redo, &nredo);
     else if (ctrl && (k.sym == SDLK_y || k.sym == SDLK_r)) undo_step(redo, &nredo, undo, &nundo);
     else if (ctrl && k.sym == SDLK_f) { filter_focus = 1; SDL_StartTextInput(); }
-    else if (k.sym >= SDLK_1 && k.sym <= SDLK_5) set_mode((int)(k.sym - SDLK_1));
+    else if (k.sym >= SDLK_1 && k.sym <= SDLK_6) set_mode((int)(k.sym - SDLK_1));
+    else if (mode == MODE_TSET && cur >= 0 && (k.sym == SDLK_h || k.sym == SDLK_v || k.sym == SDLK_LEFTBRACKET || k.sym == SDLK_RIGHTBRACKET)) {
+        uint16_t *e = ts_entry_ptr();
+        unsigned p = e ? *e >> 12 : 0;
+        if (!e) return;
+        if (k.sym == SDLK_h) ts_set_entry((uint16_t)(*e ^ 0x400));
+        else if (k.sym == SDLK_v) ts_set_entry((uint16_t)(*e ^ 0x800));
+        else if (k.sym == SDLK_LEFTBRACKET && p > 0) ts_set_entry((uint16_t)((*e & 0x0FFF) | (p - 1) << 12));
+        else if (k.sym == SDLK_RIGHTBRACKET && p + 1 < (unsigned)M->total_pals) ts_set_entry((uint16_t)((*e & 0x0FFF) | (p + 1) << 12));
+    }
     else if (k.sym == SDLK_g) show_grid = !show_grid;
     else if (k.sym == SDLK_DELETE && mode == MODE_EVENTS) ev_delete();
     else if ((k.sym == SDLK_RETURN || k.sym == SDLK_KP_ENTER) && sel_kind == K_WARP) follow_warp();
@@ -2039,6 +2467,7 @@ static void mouse_down(int button_, int shift)
     if (button_ == SDL_BUTTON_RIGHT) rclicked = 1;
     if (filter_focus && !inside(8, TOP_H + 6, LEFT_W - 16, 22)) { filter_focus = 0; SDL_StopTextInput(); }
     if (text_mode()) { if (in_view(mx, my) && button_ == SDL_BUTTON_LEFT) { clicked = 0; doc_click(); } return; }
+    if (mode == MODE_TSET) return;                             /* the tileset view takes its clicks while drawing */
     if (cur < 0 || !in_view(mx, my)) return;
     clicked = 0;
     block_at(mx, my, &bx, &by);
@@ -2094,6 +2523,8 @@ static void mouse_up(void)
 static void wheel(int dy)
 {
     if (mx < LEFT_W) { list_scroll -= dy * 3; if (list_scroll < 0) list_scroll = 0; }
+    else if (mode == MODE_TSET && mx >= fbw - RIGHT_W) { ts_scroll -= dy * 66; if (ts_scroll < 0) ts_scroll = 0; }
+    else if (mode == MODE_TSET) ;
     else if (text_mode() && mx >= fbw - RIGHT_W) { files_scroll -= dy * 3; if (files_scroll < 0) files_scroll = 0; }
     else if (text_mode()) {
         Doc *d = cur_doc();
@@ -2217,6 +2648,51 @@ static int selftest(void)
         free(text);
         mode = MODE_TILES;
     }
+    /* tileset: Pallet Town's metatile 0x001 (primary, shared with Route 1, loaded) gets a behaviour, a flipped
+       slot, a painted pixel and a colour, undone and redone; a secondary metatile gets an own copy of its tile;
+       saved and read back */
+    {
+        int pt = find_map("MAP_PALLET_TOWN"), r1 = find_map("MAP_ROUTE1");
+        Tileset *t, *t1, *ts2, back;
+        uint16_t e0;
+        unsigned nt2, tidx, pal;
+        const char *tn;
+        open_map(pt); load_map(r1);
+        set_mode(MODE_TSET);
+        ts_meta = 1; ts_slot = 0;
+        t = &M->pri; t1 = &maps[r1].m.pri; ts2 = &M->sec;
+        ok &= !strcmp(maps[pt].lay->pri, maps[r1].lay->pri);
+        e0 = t->meta[8];
+        editing = 1; snprintf(edit_key, sizeof edit_key, "T:beh"); snprintf(edit_buf, sizeof edit_buf, "MB_TALL_GRASS"); commit_edit();
+        ok &= (t->attr[1] & 0x1FF) == (unsigned)pack_behavior_id("MB_TALL_GRASS") && t1->attr[1] == t->attr[1];
+        ts_set_entry((uint16_t)(e0 ^ 0x400));
+        ok &= t->meta[8] == (e0 ^ 0x400) && t1->meta[8] == t->meta[8];
+        tile_owner(t->meta[8] & 0x3FF, &tn, &tidx);
+        pal = t->meta[8] >> 12;
+        push_ts_undo(tn); t->pix[tidx * 64 + 9] = 5; ts_changed(tn);
+        ok &= t1->pix[tidx * 64 + 9] == 5;
+        ts_color = 3;
+        editing = 1; snprintf(edit_key, sizeof edit_key, "P:col"); snprintf(edit_buf, sizeof edit_buf, "#ff0000"); commit_edit();
+        ok &= t->pal[pal][3] == 0xFF0000FFu;
+        undo_step(undo, &nundo, redo, &nredo);                 /* the colour back, and again */
+        ok &= t->pal[pal][3] != 0xFF0000FFu;
+        undo_step(redo, &nredo, undo, &nundo);
+        ok &= t->pal[pal][3] == 0xFF0000FFu && t1->pal[pal][3] == 0xFF0000FFu;
+        if (!ok) fprintf(stderr, "selftest: primary tileset editing failed\n");
+        ts_meta = (unsigned)M->prim_meta + 1; ts_slot = 0; nt2 = ts2->ntiles;
+        ts_new_tile(1);
+        ok &= ts2->ntiles == nt2 + 1 && (ts2->meta[8] & 0x3FF) == (unsigned)M->prim_tiles + nt2;
+        if (!ok) fprintf(stderr, "selftest: new tile failed\n");
+        if (save_all()) ok = 0;
+        memset(&back, 0, sizeof back);
+        ok &= !pack_tileset(W.pack, maps[pt].lay->pri, &back) && back.meta[8] == t->meta[8] && back.attr[1] == t->attr[1] &&
+              back.pix[tidx * 64 + 9] == 5 && back.pal[pal][3] == 0xFF0000FFu;
+        tileset_free(&back);
+        ok &= !pack_tileset(W.pack, maps[pt].lay->sec, &back) && back.ntiles == nt2 + 1 && back.meta[8] == ts2->meta[8];
+        tileset_free(&back);
+        if (!ok) fprintf(stderr, "selftest: tileset save failed\n");
+        set_mode(MODE_TILES);
+    }
     /* a new map, 12x9, from Pallet Town */
     if (create_map("MAP_EDITOR_TEST 12 9")) ok = 0;
     else {
@@ -2234,7 +2710,7 @@ static int selftest(void)
 /* --roundtrip: every map file, read and written back by the serialiser, must come out identical */
 static int roundtrip(void)
 {
-    int i, same = 0, diff = 0, ldiff = 0;
+    int i, k, same = 0, diff = 0, ldiff = 0, tdiff = 0, ntset = 0, extdiff[4] = { 0, 0, 0, 0 };
     for (i = 0; i < nmaps; i++) {
         char rel[160], *out;
         uint8_t *src;
@@ -2255,14 +2731,36 @@ static int roundtrip(void)
             if ((ls = pack_read(W.pack, lrel, &ll)) && !layout_parse((const char *)ls, ll, &lt)) lo = layout_lua(&lt, &ol2);
             if (!lo || ol2 != ll || memcmp(lo, ls, ll)) { if (!ldiff++) fprintf(stderr, "differs: %s\n", lrel); }
             free(lo); free(ls);
+            for (k = 0; k < 2 && lo; k++) {                    /* its tilesets: the four files each */
+                static const char *const ext[4] = { "png", "meta", "attr", "lua" };
+                const char *tn = k ? lt.sec : lt.pri;
+                uint8_t *out[4], *f;
+                size_t ol3[4], fl;
+                Tileset ts;
+                int e, bad = 0;
+                if (ts_entry(tn)->dirty) continue;             /* seen: dirty marks "done" here */
+                ts_entry(tn)->dirty = 1; ntset++;
+                if (pack_tileset(W.pack, tn, &ts) || tileset_encode(&ts, k, out, ol3)) { tdiff++; fprintf(stderr, "cannot load/encode tileset %s\n", tn); continue; }
+                for (e = 0; e < 4; e++) {
+                    char tr[200];
+                    snprintf(tr, sizeof tr, "tilesets/%.96s.%s", tn, ext[e]);
+                    f = pack_read(W.pack, tr, &fl);
+                    if ((f || out[e]) && (!f || !out[e] || fl != ol3[e] || memcmp(f, out[e], fl))) { bad++; extdiff[e]++; }
+                    free(f); free(out[e]);
+                }
+                if (bad) tdiff++;
+                tileset_free(&ts);
+            }
         }
         lua_pop(L, 1);
         if (out && ol == len && !memcmp(out, src, len)) same++;
         else { if (!diff) fprintf(stderr, "differs: %s\n", rel); diff++; }
         free(out); free(src);
     }
-    printf("map files: %d identical, %d differ; layout files differing: %d\n", same, diff, ldiff);
-    return diff != 0 || ldiff != 0;
+    printf("map files: %d identical, %d differ; layout files differing: %d; tilesets: %d, %d differ\n", same, diff, ldiff, ntset, tdiff);
+    printf("tileset files differing: png %d, meta %d, attr %d, lua %d\n", extdiff[0], extdiff[1], extdiff[2], extdiff[3]);
+    for (i = 0; i < ntsets; i++) tsets[i].dirty = 0;
+    return diff != 0 || ldiff != 0 || tdiff != 0;
 }
 
 int main(int argc, char **argv)

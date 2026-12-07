@@ -41,6 +41,8 @@ The header edits the map size and the border (painted in the tile panel); around
 connections are added and edited there ("way back" fixes the other map's side). "+New" makes a map like the current one.
 Script (4) edits the map's script file (labels list; "edit/new script" on an event jumps there), Files (5) the pack's
 data, text and common script files; saving checks the Lua syntax, Check (F6) assembles all scripts and goes to the first error.
+Tileset (6) edits the metatiles of the map's tilesets: the 8 tile slots (tile, palette, flips), behaviour, layer and
+encounter type, the pixels of a tile, the palette colours; new metatiles and tiles ("own copy" before changing a shared tile).
 
 ## Nintendo Switch
     make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)

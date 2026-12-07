@@ -268,6 +268,7 @@ int pack_rom_stub(Pack *p, Rom *r, const char **err)
 static unsigned behavior_id(const char *name)
 {
     unsigned i;
+    if (name[0] == '0' && name[1] == 'x') return (unsigned)strtoul(name, NULL, 16) & 0x1FF;   /* an unnamed value */
     for (i = 0; i < 512; i++) if (behavior_names[i] && !strcmp(behavior_names[i], name)) return i;
     return 0;                                                      /* unknown: normal ground */
 }
@@ -344,6 +345,71 @@ static int tileset_load(Pack *p, const char *name, Tileset *t)
     }
     free(raw);
     return t->meta && t->attr ? 0 : -1;
+}
+
+int pack_tileset(Pack *p, const char *name, Tileset *t) { return tileset_load(p, name, t); }
+
+void tileset_free(Tileset *t) { free(t->pix); free(t->meta); free(t->attr); memset(t, 0, sizeof *t); }
+
+const char *pack_behavior_name(unsigned id) { return id < 512 ? behavior_names[id] : NULL; }
+
+int pack_behavior_id(const char *name)
+{
+    unsigned i;
+    for (i = 0; i < 512; i++) if (behavior_names[i] && !strcmp(behavior_names[i], name)) return (int)i;
+    return -1;
+}
+
+/* the four files of a tileset, as ember-pack writes them: .png, .meta, .attr, .lua (malloc'd) */
+int tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[4])
+{
+    unsigned rows = (t->ntiles + 15) / 16, i, x, y, nused = 0;
+    int idx_of[512];
+    const char *used[512];
+    static char unnamed[512][8];
+    uint8_t *img;
+    char *l;
+    size_t n = 0, cap;
+    memset(out, 0, 4 * sizeof *out); memset(len, 0, 4 * sizeof *len);
+    if (!(img = calloc((size_t)128 * rows * 8 + 1, 1))) return -1;
+    for (i = 0; i < t->ntiles; i++)
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) img[((i / 16) * 8 + y) * 128 + (i % 16) * 8 + x] = t->pix[i * 64 + y * 8 + x];
+    out[0] = rows ? png_encode_indexed(img, 128, rows * 8, t->pal[secondary ? 7 : 0], 16, 1, &len[0]) : NULL;
+    free(img);
+    out[1] = malloc((size_t)t->nmeta * 16 + 1); len[1] = (size_t)t->nmeta * 16;
+    for (i = 0; out[1] && i < t->nmeta * 8; i++) { out[1][i * 2] = (uint8_t)t->meta[i]; out[1][i * 2 + 1] = (uint8_t)(t->meta[i] >> 8); }
+    for (i = 0; i < 512; i++) idx_of[i] = -1;
+    out[2] = malloc((size_t)t->nmeta * 4 + 1); len[2] = (size_t)t->nmeta * 4;
+    for (i = 0; out[2] && i < t->nmeta; i++) {
+        uint32_t a = t->attr[i], beh = a & 0x1FF, v;
+        if (idx_of[beh] < 0) {
+            idx_of[beh] = (int)nused;
+            if (behavior_names[beh]) used[nused] = behavior_names[beh];
+            else { snprintf(unnamed[nused], sizeof unnamed[nused], "0x%02X", (unsigned)beh); used[nused] = unnamed[nused]; }
+            nused++;
+        }
+        v = (uint32_t)idx_of[beh] | (a & 0x07000000u) | (a & 0x60000000u);
+        out[2][i * 4] = (uint8_t)v; out[2][i * 4 + 1] = (uint8_t)(v >> 8); out[2][i * 4 + 2] = (uint8_t)(v >> 16); out[2][i * 4 + 3] = (uint8_t)(v >> 24);
+    }
+    cap = 4096 + (size_t)nused * 48;
+    if ((l = malloc(cap))) {
+        n += (size_t)snprintf(l + n, cap - n, "return {\n  secondary = %s, tiles = %u, metatiles = %u,\n  palettes = {\n", secondary ? "true" : "false", t->ntiles, t->nmeta);
+        for (i = 0; i < 16; i++) {
+            n += (size_t)snprintf(l + n, cap - n, "    {");
+            for (x = 0; x < 16; x++) {
+                uint32_t c = t->pal[i][x];
+                n += (size_t)snprintf(l + n, cap - n, "\"#%02x%02x%02x\"%s", (unsigned)(c & 0xFF), (unsigned)((c >> 8) & 0xFF), (unsigned)((c >> 16) & 0xFF), x < 15 ? "," : "");
+            }
+            n += (size_t)snprintf(l + n, cap - n, "},\n");
+        }
+        n += (size_t)snprintf(l + n, cap - n, "  },\n  behaviours = {");
+        for (i = 0; i < nused; i++) n += (size_t)snprintf(l + n, cap - n, "%s\"%s\"", i ? ", " : "", used[i]);
+        n += (size_t)snprintf(l + n, cap - n, "},\n}\n");
+    }
+    out[3] = (uint8_t *)l; len[3] = n;
+    if ((rows && !out[0]) || !out[1] || !out[2] || !out[3]) { for (i = 0; i < 4; i++) free(out[i]); return -1; }
+    return 0;
 }
 
 /* ---- layouts and maps ----------------------------------------------------------------------- */

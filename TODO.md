@@ -192,7 +192,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
   - [x] map resize, border, connections (with the way back), new maps; neighbour maps shown around the map
   - [x] script editor (map script files, labels, new script per event, syntax check on save, full check via
         ember-edit --check) and text editor for data/, text/ and the common script files
-  - [ ] tileset editing (metatiles, tile graphics, palettes); a form-based data editor (species, trainers, items)
+  - [x] tileset editing: metatile slots, attributes, tile pixels, palettes, new metatiles/tiles; --roundtrip writes
+        all tilesets back byte-identical (unnamed behaviour values are kept as numbers since packer 2)
+  - [ ] a form-based data editor (species, trainers, items); tile animations; importing tile graphics from a PNG
 - [x] debug tools in the game (src/debug.c): F3 info + collision/event view, F4 menu (warp, noclip, no wild,
       heal, give/take Pokémon and items, level, species, moves, money, flags, vars), Tab fast forward;
       tools/debugtest drives the menu and checks the results

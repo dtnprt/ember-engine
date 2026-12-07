@@ -40,9 +40,11 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       layouts/<LAYOUT_ID>.bin   u16 block grid (metatile id | collision << 10 | elevation << 12), w*h, little endian
       layouts/<LAYOUT_ID>.lua   size, border, tilesets
       tilesets/<TILESET>.png    tiles, indexed PNG (palette index 0-15 per pixel), 16 tiles per row
-      tilesets/<TILESET>.lua    palettes, animations, behaviour names used by the attribute table
+      tilesets/<TILESET>.lua    palettes, behaviour names used by the attribute table (MB_* names; values without
+                                a name as numbers, e.g. "0x70")
       tilesets/<TILESET>.meta   metatiles: u16[8] each (2 layers x 4 tiles: tile | hflip<<10 | vflip<<11 | pal<<12)
-      tilesets/<TILESET>.attr   u16 per metatile: behaviour index (into tilesets/<TILESET>.lua) | layer type << 12
+      tilesets/<TILESET>.attr   u32 per metatile: behaviour index (into the .lua's list) | encounter type << 24 |
+                                layer type << 29
       gfx/objects/index.lua     object graphics ids (used by map objects) -> names
       gfx/objects/<NAME>.png    an object's frames side by side (indexed); <NAME>.lua: width, height, frames, palette
       gfx/field/surf_blob.*     the surf blob (drawn with the player's palette)
