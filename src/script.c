@@ -1,5 +1,6 @@
 /* Event script interpreter: runs the scripts stored in the ROM (the same bytecode the GBA game uses). */
 #include "game.h"
+#include "gamedata.h"
 #include "mod.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -581,9 +582,9 @@ void script_run(Game *g)
             else if (m == 0 || m == 2) { g->fade_dir = g->fade ? -2 : 0; }
             if (g->fade_dir) s->wait = W_FADE;
             break; }
-        case C_SETRESPAWN: { unsigned id = var_or_val(g, rh(s)); uint32_t t = symo(g, "sWhiteoutRespawnHealCenterMapIdxs");
-            if (t && id >= 1 && id < 30) {
-                int grp = R->data[t + (id - 1) * 4], num = R->data[t + (id - 1) * 4 + 2];
+        case C_SETRESPAWN: { unsigned id = var_or_val(g, rh(s)); const HealEntry *h = heal_location(g->world, (int)id);
+            if (h && h->respawn_group >= 0) {
+                int grp = h->respawn_group, num = h->respawn_num;
                 g->save.respawn_group = grp; g->save.respawn_num = num;
                 if (grp == 4 && num == 0) { g->save.respawn_x = 8; g->save.respawn_y = 5; }
                 else { g->save.respawn_x = 7; g->save.respawn_y = 4; }

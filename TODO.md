@@ -149,7 +149,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
       tutor moves, egg moves (src/gamedata.c; ROM and pack data compare equal for FireRed, Feuerrot, Rubin)
 - [x] data tables II: items (with descriptions), trainer classes (money, rival, music), trainers + parties,
       wild encounters; Hoenn bag pockets are mapped onto the engine's pockets
-- [ ] data tables III: in-game trades, rematches, Pokédex entries, heal locations, map names, texts outside scripts
+- [x] data tables III: Pokédex entries, heal locations + respawns, region map section names, in-game trades,
+      VS Seeker rematches
+- [ ] texts outside scripts (menus, PC, Hall of Fame, credits, elevator floors, battle strings) into text/
 - [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine

@@ -22,7 +22,6 @@ static uint32_t symo(const World *w, const char *n)
     return symmap_lookup(w->sym, n, &o) ? 0 : o;
 }
 uint32_t bt_sym(const Game *g, const char *n) { return symo(g->world, n); }
-static unsigned rom_u16(const Rom *r, uint32_t o) { return o + 1 < r->size ? (unsigned)(r->data[o] | r->data[o + 1] << 8) : 0; }
 
 int rnd(Battle *b, int n)
 {
@@ -875,10 +874,9 @@ static int crit_roll(Game *g, MoveCtx *m, int t)
 
 static unsigned dex_weight(Game *g, unsigned species)
 {
-    uint32_t t = symo(g->world, "gPokedexEntries");
     unsigned nat = species_to_national(g->world, species);
-    if (!t || !nat) return 500;
-    return rom_u16(g->world->rom, t + nat * 36 + 14);
+    const DexEntry *e = nat ? dex_entry(g->world, nat) : NULL;
+    return e ? e->weight : 500;
 }
 
 /* power of the move after its own modifiers */

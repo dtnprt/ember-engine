@@ -263,16 +263,10 @@ static void close_ui(Game *g) { memset(&g->ui, 0, sizeof g->ui); }
 
 static void warp_heal(Game *g, int idx, int to_center)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g, to_center ? "sWhiteoutRespawnHealCenterMapIdxs" : "sHealLocations");
-    if (!t || idx < 1) return;
-    if (to_center) game_respawn(g);
-    else {
-        uint32_t e = t + (uint32_t)(idx - 1) * 8;
-        int grp = (int8_t)r->data[e], num = (int8_t)r->data[e + 1];
-        int x = (int16_t)(r->data[e + 2] | r->data[e + 3] << 8), y = (int16_t)(r->data[e + 4] | r->data[e + 5] << 8);
-        game_warp(g, grp, num, -1, x, y);
-    }
+    const HealEntry *h = heal_location(g->world, idx);
+    if (!h) return;
+    if (to_center) { if (h->respawn_group >= 0) game_respawn(g); }
+    else game_warp(g, h->group, h->num, -1, h->x, h->y);
 }
 
 static int can_escape(Game *g) { return g->map.allow_escape && g->save.escape_group >= 0 && !outdoors(map_type(g)); }
@@ -403,20 +397,14 @@ static int fly_list(Game *g, int *out)
 
 static void heal_name(Game *g, int heal, uint8_t *out)
 {
-    const Rom *r = g->world->rom;
-    uint32_t t = symo(g, "sHealLocations"), names = symo(g, "sMapNames");
+    const HealEntry *h = heal_location(g->world, heal);
+    Map m;
     out[0] = 0xFF;
-    if (t && names) {
-        uint32_t e = t + (uint32_t)(heal - 1) * 8;
-        Map m;
-        if (!map_load(g->world, (int8_t)r->data[e], (int8_t)r->data[e + 1], &m)) {
-            unsigned sec = m.mapsec;
-            map_free(&m);
-            if (sec >= 0x58) {
-                uint32_t p = rom_u32(r, names + (sec - 0x58) * 4);
-                if ((p >> 24) == 8) { int k; p &= 0xFFFFFF; for (k = 0; k < 20 && r->data[p + (uint32_t)k] != 0xFF; k++) out[k] = r->data[p + (uint32_t)k]; out[k] = 0xFF; }
-            }
-        }
+    if (h && !map_load(g->world, h->group, h->num, &m)) {
+        unsigned sec = m.mapsec;
+        map_free(&m);
+        mapsec_name(g->world, sec, out);
+        out[20] = 0xFF;                                    /* the fly list's width */
     }
 }
 

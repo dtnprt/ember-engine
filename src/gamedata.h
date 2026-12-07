@@ -54,6 +54,23 @@ typedef struct { uint8_t rate, n; WildSlot slot[12]; } WildArea;    /* n = 0: no
 enum { WILD_LAND, WILD_WATER, WILD_ROCK, WILD_FISH, WILD_KINDS };
 typedef struct { int8_t group, num; WildArea area[WILD_KINDS]; } WildEntry;
 
+typedef struct {                     /* by national Pokédex number */
+    uint8_t  category[13];
+    uint16_t height, weight;          /* decimetres, hectograms */
+    uint8_t *text, *text2; int ntext, ntext2;   /* description (Hoenn games: two pages) */
+} DexEntry;
+
+typedef struct { int8_t group, num, respawn_group, respawn_num; int16_t x, y; } HealEntry;   /* respawn -1: none */
+
+typedef struct {
+    uint8_t  nick[11], ot_name[11], ivs[6], contest[5];
+    uint16_t species, item, wanted;   /* wanted: the species the player gives */
+    uint8_t  second_ability, mail, ot_gender, sheen;
+    uint32_t ot_id, personality;
+} TradeEntry;
+
+typedef struct { uint16_t trainers[6]; int8_t group, num; } RematchEntry;   /* trainers: 0 = end, 0xFFFF = skip */
+
 typedef struct GameData {
     int           nspecies;           /* rows of species data (FireRed: 0..440) */
     int           nevo;               /* species with evolution data (0..411) */
@@ -71,6 +88,12 @@ typedef struct GameData {
     TrainerClassEntry *classes;
     TrainerEntry *trainers;
     WildEntry    *wild;                /* in game order; the first entry of a map counts */
+    int           ndex, nheal, ntrades, nrematches;
+    DexEntry     *dex;
+    HealEntry    *heal;               /* heal location k is heal[k - 1] */
+    TradeEntry   *trades;
+    RematchEntry *rematches;
+    uint8_t     (*mapsec_names)[24];  /* 256 region map section names (0xFF first = none) */
 } GameData;
 
 const GameData *game_data(const World *w);
@@ -78,7 +101,12 @@ const Evolution *species_evolutions(const World *w, unsigned species);   /* 5 en
 const ItemEntry *item_entry(const World *w, unsigned item);              /* NULL if out of range */
 const TrainerEntry *trainer_entry(const World *w, unsigned id);
 const TrainerClassEntry *trainer_class_entry(const World *w, unsigned cls);
-const WildArea *wild_area(const World *w, int group, int num, int kind); /* NULL if the map has none */     /* loaded on first use */
+const WildArea *wild_area(const World *w, int group, int num, int kind); /* NULL if the map has none */
+const DexEntry *dex_entry(const World *w, unsigned national);           /* NULL if none */
+const HealEntry *heal_location(const World *w, int id);                 /* id from 1; NULL if none */
+const TradeEntry *trade_data(const World *w, unsigned idx);
+const RematchEntry *rematch_data(const World *w, int idx);              /* NULL past the end */
+void mapsec_name(const World *w, unsigned mapsec, uint8_t *out24);     /* loaded on first use */
 int  gamedata_from_rom(const World *w, GameData *d);
 void gamedata_free(GameData *d);
 #endif

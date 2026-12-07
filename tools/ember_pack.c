@@ -35,6 +35,8 @@ static const char *const behavior_names[512] = {
 #define move_ids move_ids_rs
 #define item_ids item_ids_rs
 #define ability_ids ability_ids_rs
+#define heal_ids heal_ids_rs
+#define mapsec_ids mapsec_ids_rs
 #define trainer_pic_ids trainer_pic_ids_rs
 #define trainer_class_ids trainer_class_ids_rs
 #define trainer_ids trainer_ids_rs
@@ -46,6 +48,8 @@ static const char *const behavior_names[512] = {
 #undef move_ids
 #undef item_ids
 #undef ability_ids
+#undef heal_ids
+#undef mapsec_ids
 #undef trainer_pic_ids
 #undef trainer_class_ids
 #undef trainer_ids
@@ -440,6 +444,8 @@ static const char *ability_id(unsigned i) { return fam_rs() ? idn(ability_ids_rs
 static const char *trainer_id(unsigned i) { return fam_rs() ? idn(trainer_ids_rs, N(trainer_ids_rs), i, "TRAINER_") : idn(trainer_ids, N(trainer_ids), i, "TRAINER_"); }
 static const char *class_id(unsigned i) { return fam_rs() ? idn(trainer_class_ids_rs, N(trainer_class_ids_rs), i, "TRAINER_CLASS_") : idn(trainer_class_ids, N(trainer_class_ids), i, "TRAINER_CLASS_"); }
 static const char *pic_id(unsigned i) { return fam_rs() ? idn(trainer_pic_ids_rs, N(trainer_pic_ids_rs), i, "TRAINER_PIC_") : idn(trainer_pic_ids, N(trainer_pic_ids), i, "TRAINER_PIC_"); }
+static const char *mapsec_id(unsigned i) { return fam_rs() ? idn(mapsec_ids_rs, N(mapsec_ids_rs), i, "MAPSEC_") : idn(mapsec_ids, N(mapsec_ids), i, "MAPSEC_"); }
+static const char *heal_id(unsigned i) { return fam_rs() ? idn(heal_ids_rs, N(heal_ids_rs), i, "HEAL_LOCATION_") : idn(heal_ids, N(heal_ids), i, "HEAL_LOCATION_"); }
 static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i, "TYPE_"); }
 
 static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua string literal */
@@ -643,6 +649,73 @@ static void write_data(void)
     }
     oprintf(f, "}\n");
     close_out(f);
+    f = open_out("data/pokedex.lua");
+    oprintf(f, "-- Pokédex entries by national number (entry 1 = number 0): category, height (dm), weight (hg), text\nreturn {\n");
+    for (i = 0; i < d.ndex; i++) {
+        const DexEntry *e = &d.dex[i];
+        oprintf(f, "  { category = "); ostr(f, e->category, 13);
+        oprintf(f, ", height = %d, weight = %d", e->height, e->weight);
+        if (e->text) { oprintf(f, ",\n    text = "); ostr(f, e->text, e->ntext); }
+        if (e->text2) { oprintf(f, ",\n    text2 = "); ostr(f, e->text2, e->ntext2); }
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/heal_locations.lua");
+    oprintf(f, "-- heal locations from id 1: where Fly and Teleport land; respawn: where a whiteout returns to\nreturn {\n");
+    for (i = 0; i < d.nheal; i++) {
+        const HealEntry *e = &d.heal[i];
+        oprintf(f, "  { id = \"%s\", map = \"%s\", x = %d, y = %d", heal_id((unsigned)i + 1), map_name(e->group, e->num), e->x, e->y);
+        if (e->respawn_group >= 0) oprintf(f, ", respawn = \"%s\"", map_name(e->respawn_group, e->respawn_num));
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/map_sections.lua");
+    {
+        int top = 0;
+        for (i = 0; i < 256; i++) if (d.mapsec_names && d.mapsec_names[i][0] != 0xFF) top = i + 1;
+        oprintf(f, "-- region map sections in id order (the maps' mapsec): name\nreturn {\n");
+        for (i = 0; i < top; i++) {
+            oprintf(f, "  { id = \"%s\"", mapsec_id((unsigned)i));
+            if (d.mapsec_names[i][0] != 0xFF) { oprintf(f, ", name = "); ostr(f, d.mapsec_names[i], 24); }
+            oprintf(f, " },\n");
+        }
+        oprintf(f, "}\n");
+    }
+    close_out(f);
+
+    f = open_out("data/trades.lua");
+    oprintf(f, "-- in-game trades: the mon received (species, nickname, IVs, OT, ...) and the species wanted for it\nreturn {\n");
+    for (i = 0; i < d.ntrades; i++) {
+        const TradeEntry *e = &d.trades[i];
+        oprintf(f, "  { species = \"%s\", nickname = ", species_id(e->species)); ostr(f, e->nick, 11);
+        oprintf(f, ", wanted = \"%s\",\n    ivs = { %d, %d, %d, %d, %d, %d }, second_ability = %s, personality = %u, item = \"%s\",\n",
+                species_id(e->wanted), e->ivs[0], e->ivs[1], e->ivs[2], e->ivs[3], e->ivs[4], e->ivs[5], e->second_ability ? "true" : "false",
+                (unsigned)e->personality, item_id(e->item));
+        oprintf(f, "    ot_name = "); ostr(f, e->ot_name, 11);
+        oprintf(f, ", ot_id = %u, ot_gender = %d, contest = { %d, %d, %d, %d, %d }, sheen = %d, mail = %d },\n",
+                (unsigned)e->ot_id, e->ot_gender, e->contest[0], e->contest[1], e->contest[2], e->contest[3], e->contest[4], e->sheen, e->mail);
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("data/rematches.lua");
+    oprintf(f, "-- VS Seeker rematches: the trainer's tiers (\"skip\": no battle at that tier) and the map\nreturn {\n");
+    for (i = 0; i < d.nrematches; i++) {
+        const RematchEntry *e = &d.rematches[i];
+        oprintf(f, "  { map = \"%s\", trainers = {", map_name(e->group, e->num));
+        for (k = 0; k < 6 && e->trainers[k]; k++) {
+            if (e->trainers[k] == 0xFFFF) oprintf(f, "%s\"skip\"", k ? ", " : " ");
+            else oprintf(f, "%s\"%s\"", k ? ", " : " ", trainer_id(e->trainers[k]));
+        }
+        oprintf(f, " } },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
     printf("  data: %d species, %d moves, %d abilities, %d items, %d trainers, %d encounter tables\n", d.nspecies, d.nmoves, d.nabilities, d.nitems, d.ntrainers, d.nwild);
     gamedata_free(&d);
 }

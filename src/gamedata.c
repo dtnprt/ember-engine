@@ -135,6 +135,95 @@ static void wild_from_rom(const World *w, GameData *d)
     }
 }
 
+static int text_at(const Rom *r, uint32_t p, uint8_t **out)   /* a game string at p (0xFF incl.) into *out */
+{
+    int n = 0;
+    *out = NULL;
+    if (!p) return 0;
+    while (n < 1024 && p + (uint32_t)n < r->size && r->data[p + (uint32_t)n] != 0xFF) n++;
+    if (!(*out = malloc((size_t)n + 1))) return 0;
+    memcpy(*out, r->data + p, (size_t)n); (*out)[n] = 0xFF;
+    return n + 1;
+}
+
+static void misc_from_rom(const World *w, GameData *d)
+{
+    const Rom *r = w->rom;
+    int fam = rom_family(r), i, k;
+    uint32_t t, o, resp;
+    /* Pokédex entries */
+    if ((t = symv(w, "gPokedexEntries", NULL)) != 0 && (d->dex = calloc(387, sizeof *d->dex))) {
+        d->ndex = 387;
+        for (i = 0; i < d->ndex; i++) {
+            DexEntry *e = &d->dex[i];
+            o = t + (uint32_t)i * 36;
+            if (o + 36 > r->size) break;
+            for (k = 0; k < 12 && r->data[o + (uint32_t)k] != 0xFF; k++) e->category[k] = r->data[o + (uint32_t)k];
+            e->category[k] = 0xFF;
+            e->height = (uint16_t)u16at(r, o + 12); e->weight = (uint16_t)u16at(r, o + 14);
+            e->ntext = text_at(r, ptr8(r, o + 16), &e->text);
+            if (fam != FAM_FRLG) e->ntext2 = text_at(r, ptr8(r, o + 20), &e->text2);
+        }
+    }
+    /* heal locations and where a whiteout respawns (FireRed/LeafGreen) */
+    if ((t = symv(w, "sHealLocations", NULL)) != 0) {
+        resp = symv(w, "sWhiteoutRespawnHealCenterMapIdxs", NULL);
+        d->nheal = fam == FAM_FRLG ? 20 : fam == FAM_RS ? 22 : 22;
+        if ((d->heal = calloc((size_t)d->nheal, sizeof *d->heal)))
+            for (i = 0; i < d->nheal; i++) {
+                HealEntry *e = &d->heal[i];
+                o = t + (uint32_t)i * 8;
+                e->group = (int8_t)r->data[o]; e->num = (int8_t)r->data[o + 1];
+                e->x = (int16_t)u16at(r, o + 2); e->y = (int16_t)u16at(r, o + 4);
+                e->respawn_group = e->respawn_num = -1;
+                if (resp) { e->respawn_group = (int8_t)r->data[resp + (uint32_t)i * 4]; e->respawn_num = (int8_t)r->data[resp + (uint32_t)i * 4 + 2]; }
+            }
+        else d->nheal = 0;
+    }
+    /* region map section names */
+    if ((d->mapsec_names = malloc(256 * sizeof *d->mapsec_names))) {
+        uint32_t names = symv(w, "sMapNames", NULL), entries = symv(w, "gRegionMapEntries", NULL);
+        for (i = 0; i < 256; i++) {
+            uint32_t p = 0;
+            d->mapsec_names[i][0] = 0xFF;
+            if (names && i >= 0x58 && i < 0xC5) p = ptr8(r, names + (uint32_t)(i - 0x58) * 4);     /* FireRed: Kanto only */
+            if (entries && i < 0x58) p = ptr8(r, entries + (uint32_t)i * 8 + 4);                 /* Hoenn */
+            if (p) { for (k = 0; k < 23 && p + (uint32_t)k < r->size && r->data[p + (uint32_t)k] != 0xFF; k++) d->mapsec_names[i][k] = r->data[p + (uint32_t)k];
+                     d->mapsec_names[i][k] = 0xFF; }
+        }
+    }
+    /* in-game trades */
+    if ((t = symv(w, "sInGameTrades", "gIngameTrades")) != 0) {
+        d->ntrades = fam == FAM_FRLG ? 9 : fam == FAM_RS ? 3 : 4;
+        if ((d->trades = calloc((size_t)d->ntrades, sizeof *d->trades)))
+            for (i = 0; i < d->ntrades; i++) {
+                TradeEntry *e = &d->trades[i];
+                const uint8_t *p = r->data + t + (uint32_t)i * 0x3C;
+                if (t + (uint32_t)(i + 1) * 0x3C > r->size) break;
+                memcpy(e->nick, p, 11); memcpy(e->ivs, p + 0x0E, 6); memcpy(e->contest, p + 0x1C, 5); memcpy(e->ot_name, p + 0x2B, 11);
+                e->species = (uint16_t)(p[0x0C] | p[0x0D] << 8); e->second_ability = p[0x14];
+                e->ot_id = (uint32_t)(p[0x18] | p[0x19] << 8 | p[0x1A] << 16) | (uint32_t)p[0x1B] << 24;
+                e->personality = (uint32_t)(p[0x24] | p[0x25] << 8 | p[0x26] << 16) | (uint32_t)p[0x27] << 24;
+                e->item = (uint16_t)(p[0x28] | p[0x29] << 8); e->mail = p[0x2A];
+                e->ot_gender = p[0x36]; e->sheen = p[0x37]; e->wanted = (uint16_t)(p[0x38] | p[0x39] << 8);
+            }
+        else d->ntrades = 0;
+    }
+    /* VS Seeker rematches (FireRed/LeafGreen): six trainer tiers and the map */
+    if ((t = symv(w, "sRematches", NULL)) != 0) {
+        int n = 0;
+        while (n < 221 && t + (uint32_t)n * 16 + 16 <= r->size && u16at(r, t + (uint32_t)n * 16)) n++;
+        if (n && (d->rematches = calloc((size_t)n, sizeof *d->rematches))) {
+            d->nrematches = n;
+            for (i = 0; i < n; i++) {
+                o = t + (uint32_t)i * 16;
+                for (k = 0; k < 6; k++) d->rematches[i].trainers[k] = (uint16_t)u16at(r, o + (uint32_t)k * 2);
+                d->rematches[i].group = (int8_t)u16at(r, o + 12); d->rematches[i].num = (int8_t)u16at(r, o + 14);
+            }
+        }
+    }
+}
+
 int gamedata_from_rom(const World *w, GameData *d)
 {
     const Rom *r = w->rom;
@@ -243,6 +332,7 @@ int gamedata_from_rom(const World *w, GameData *d)
     items_from_rom(w, d);
     trainers_from_rom(w, d);
     wild_from_rom(w, d);
+    misc_from_rom(w, d);
     return 0;
 }
 
@@ -253,7 +343,9 @@ void gamedata_free(GameData *d)
     for (s = 0; s < d->nspecies && d->species; s++) { free(d->species[s].learnset); free(d->species[s].egg_moves); }
     for (s = 0; s < d->nitems && d->items; s++) free(d->items[s].desc);
     free(d->species); free(d->moves); free(d->ability_names); free(d->chart);
+    for (s = 0; s < d->ndex && d->dex; s++) { free(d->dex[s].text); free(d->dex[s].text2); }
     free(d->items); free(d->classes); free(d->trainers); free(d->wild);
+    free(d->dex); free(d->heal); free(d->trades); free(d->rematches); free(d->mapsec_names);
     memset(d, 0, sizeof *d);
 }
 
@@ -296,4 +388,38 @@ const WildArea *wild_area(const World *w, int group, int num, int kind)
     for (i = 0; i < d->nwild; i++)
         if (d->wild[i].group == group && d->wild[i].num == num) return d->wild[i].area[kind].n ? &d->wild[i].area[kind] : NULL;
     return NULL;
+}
+
+const DexEntry *dex_entry(const World *w, unsigned national)
+{
+    const GameData *d = game_data(w);
+    return national < (unsigned)d->ndex ? &d->dex[national] : NULL;
+}
+
+const HealEntry *heal_location(const World *w, int id)
+{
+    const GameData *d = game_data(w);
+    return id >= 1 && id <= d->nheal ? &d->heal[id - 1] : NULL;
+}
+
+const TradeEntry *trade_data(const World *w, unsigned idx)
+{
+    const GameData *d = game_data(w);
+    return idx < (unsigned)d->ntrades ? &d->trades[idx] : NULL;
+}
+
+const RematchEntry *rematch_data(const World *w, int idx)
+{
+    const GameData *d = game_data(w);
+    return idx >= 0 && idx < d->nrematches ? &d->rematches[idx] : NULL;
+}
+
+void mapsec_name(const World *w, unsigned mapsec, uint8_t *out)
+{
+    const GameData *d = game_data(w);
+    int k;
+    out[0] = 0xFF;
+    if (!d->mapsec_names || mapsec > 255) return;
+    for (k = 0; k < 23 && d->mapsec_names[mapsec][k] != 0xFF; k++) out[k] = d->mapsec_names[mapsec][k];
+    out[k] = 0xFF;
 }

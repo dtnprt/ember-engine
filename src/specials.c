@@ -3,6 +3,7 @@
  * the VS Seeker and rematches, Hall of Fame, credits and assorted small helpers. Follows FR's sources;
  * all data (trades, texts, tables) is read from the ROM. */
 #include "game.h"
+#include "gamedata.h"
 #include "frconst.h"
 #include "mapids.h"
 #include <stdio.h>
@@ -50,23 +51,22 @@ static void open_pick(Game *g, int purpose, unsigned pending)
 
 /* ---- in-game trades ------------------------------------------------------------------------- */
 
-enum { TR_SIZE = 0x3C };
-static uint32_t trade_entry(const Game *g, unsigned idx) { uint32_t t = symo(g, "sInGameTrades"); return t && idx < 9 ? t + idx * TR_SIZE : 0; }
 
 static void trade_make_mon(Game *g, Mon *m, unsigned idx, int level)
 {
-    const uint8_t *d = g->world->rom->data + trade_entry(g, idx);
+    const TradeEntry *d = trade_data(g->world, idx);
     int k;
-    unsigned sp = d[0x0C] | d[0x0D] << 8;
-    uint32_t pers = d[0x24] | d[0x25] << 8 | d[0x26] << 16 | (uint32_t)d[0x27] << 24;
-    mon_create(g->world, m, sp, level, pers);
-    for (k = 0; k < 6; k++) m->iv[k] = d[0x0E + k];
-    { SpeciesData sd; m->ability = (uint8_t)(d[0x14] && !species_data(g->world, sp, &sd) && sd.abilities[1] ? 1 : 0); }
-    m->ot_id = d[0x18] | d[0x19] << 8 | d[0x1A] << 16 | (uint32_t)d[0x1B] << 24;
-    copy_str(m->nick, d, 11);
-    copy_str(m->ot_name, d + 0x2B, 8);
-    m->ot_gender = d[0x36];
-    m->item = (uint16_t)(d[0x28] | d[0x29] << 8);
+    unsigned sp;
+    if (!d) return;
+    sp = d->species;
+    mon_create(g->world, m, sp, level, d->personality);
+    for (k = 0; k < 6; k++) m->iv[k] = d->ivs[k];
+    { SpeciesData sd; m->ability = (uint8_t)(d->second_ability && !species_data(g->world, sp, &sd) && sd.abilities[1] ? 1 : 0); }
+    m->ot_id = d->ot_id;
+    copy_str(m->nick, d->nick, 11);
+    copy_str(m->ot_name, d->ot_name, 8);
+    m->ot_gender = d->ot_gender;
+    m->item = d->item;
     m->met_loc = 0xFE; m->met_level = (uint8_t)level;
     mon_calc_stats(g->world, m);
     m->hp = m->maxhp;
@@ -78,12 +78,12 @@ static void trade_open(Game *g)
     Ui *u = &g->ui;
     int slot = SV(5) % 6;
     unsigned idx = SV(4);
-    uint32_t e = trade_entry(g, idx);
+    const TradeEntry *e = trade_data(g->world, idx);
     if (!e || slot >= g->save.nparty) return;
     memset(u, 0, sizeof *u);
     u->mode = UI_TRADE; u->tr_slot = slot; u->tr_idx = (int)idx;
     load_mon_pic(g->world, g->save.party[slot].species, 1, u->ev_pix[0], u->ev_pal[0]);
-    { const uint8_t *d = g->world->rom->data + e; load_mon_pic(g->world, d[0x0C] | d[0x0D] << 8, 1, u->ev_pix[1], u->ev_pal[1]); }
+    load_mon_pic(g->world, e->species, 1, u->ev_pix[1], u->ev_pal[1]);
     game_set_music(g, 0x13A);      /* MUS_EVOLUTION as trade music stand-in */
 }
 
@@ -478,35 +478,28 @@ enum { NREMATCH = 221, SKIP_ID = 0xFFFF };
 
 static int rematch_index(const Game *g, unsigned tid)
 {
-    uint32_t t = symo(g, "sRematches");
-    const Rom *r = g->world->rom;
+    const RematchEntry *e;
     int i;
-    if (!t) return -1;
-    for (i = 0; i < NREMATCH; i++) {
-        uint32_t o = t + (uint32_t)i * 16;
-        unsigned a = r->data[o] | r->data[o + 1] << 8;
-        if (!a) break;
-        if (a == tid) return i;
-    }
+    for (i = 0; (e = rematch_data(g->world, i)) != NULL; i++) if (e->trainers[0] == tid) return i;
     return -1;
 }
 
 static unsigned rematch_tier(const Game *g, int idx, int *tier_out)
 {
-    const Rom *r = g->world->rom;
-    uint32_t o = symo(g, "sRematches") + (uint32_t)idx * 16;
+    const RematchEntry *e = rematch_data(g->world, idx);
     int j;
+    if (!e) { if (tier_out) *tier_out = 0; return 0; }
     for (j = 1; j < 6; j++) {
-        unsigned id = r->data[o + j * 2] | r->data[o + j * 2 + 1] << 8;
+        unsigned id = e->trainers[j];
         if (id == 0) break;
         if (id == SKIP_ID) continue;
         if (flag_get(g, 0x500 + id)) continue;
         break;
     }
     j--;
-    while (j > 0) { unsigned id = r->data[o + j * 2] | r->data[o + j * 2 + 1] << 8; if (id != SKIP_ID) break; j--; }
+    while (j > 0) { if (e->trainers[j] != SKIP_ID) break; j--; }
     if (tier_out) *tier_out = j;
-    return j > 0 ? (unsigned)(r->data[o + j * 2] | r->data[o + j * 2 + 1] << 8) : 0;
+    return j > 0 ? e->trainers[j] : 0;
 }
 
 static unsigned obj_trainer_id(const Game *g, int i)
@@ -572,8 +565,9 @@ static unsigned size_hash(const Mon *m)
 
 static unsigned mon_size(const Game *g, unsigned species, unsigned b)
 {
-    uint32_t t = symo(g, "gPokedexEntries");
-    unsigned nat = species_to_national(g->world, species), h = t && nat ? (unsigned)(g->world->rom->data[t + nat * 36 + 12] | g->world->rom->data[t + nat * 36 + 13] << 8) : 10, i;
+    unsigned nat = species_to_national(g->world, species), i;
+    const DexEntry *de = nat ? dex_entry(g->world, nat) : NULL;
+    unsigned h = de ? de->height : 10;
     for (i = 1; i < 15; i++) if (b < big_size[i].lim) break;
     i = i < 15 ? i - 1 : 15;
     return h * (big_size[i].base + (b - big_size[i].lim) / big_size[i].div) / 10;
@@ -677,13 +671,11 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     }
     /* in-game trades */
     if (IS("GetInGameTradeSpeciesInfo")) {
-        uint32_t e = trade_entry(g, SV(4));
-        const uint8_t *d;
-        if (!e) return 1;
-        d = g->world->rom->data + e;
-        buf_mon_species(g, 0, d[0x38] | d[0x39] << 8);
-        buf_mon_species(g, 1, d[0x0C] | d[0x0D] << 8);
-        *ret = d[0x38] | d[0x39] << 8;
+        const TradeEntry *d = trade_data(g->world, SV(4));
+        if (!d) return 1;
+        buf_mon_species(g, 0, d->wanted);
+        buf_mon_species(g, 1, d->species);
+        *ret = d->wanted;
         return 1;
     }
     if (IS("GetTradeSpecies")) { Mon *m = &g->save.party[SV(5) % 6]; *ret = SV(5) < g->save.nparty && !m->is_egg ? m->species : 0; return 1; }

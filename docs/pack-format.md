@@ -31,7 +31,11 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       data/types.lua            type names and the type chart ("foresight" marks where Foresight stops)
       data/experience.lua       experience for levels 0-100 per growth rate (GROWTH_*)
       data/teachable.lua        the moves of the TMs/HMs and the move tutors, in their order
-      data/                     to follow: in-game trades, rematches, Pokédex entries, heal locations, ...
+      data/pokedex.lua          Pokédex entries by national number: category, height, weight, text
+      data/heal_locations.lua   heal locations (Fly targets) from id 1, with the whiteout respawn map
+      data/map_sections.lua     region map sections (the maps' mapsec) in id order: name
+      data/trades.lua           in-game trades: the mon received and the species wanted
+      data/rematches.lua        VS Seeker rematch tiers per trainer ("skip" = no battle at that tier)
       maps/<MAP_ID>.lua         map header + events (warps, objects, signs, triggers), connections
       layouts/<LAYOUT_ID>.bin   u16 block grid (metatile id | collision << 10 | elevation << 12), w*h, little endian
       layouts/<LAYOUT_ID>.lua   size, border, tilesets

@@ -27,6 +27,25 @@ with open('src/behavior_names.inc', 'w') as f:
     for i, n in enumerate(names):
         if n: f.write('[0x%03X] = "%s",\n' % (i, n))
 
+def enum_defs(path, prefix):
+    """names of the first C enum in a header whose members start with prefix (explicit values honoured)"""
+    out, v = [], 0
+    src = re.sub(r'//[^\n]*|/\*.*?\*/', '', open(path).read(), flags=re.S)
+    for body in re.findall(r'enum\s*\w*\s*\{(.*?)\}', src, re.S):
+        if prefix not in body: continue
+        for item in body.split(','):
+            item = item.strip()
+            if not item: continue
+            m = re.match(r'(\w+)\s*(?:=\s*(.+))?$', item, re.S)
+            if not m: continue
+            if m.group(2):
+                try: v = int(m.group(2).strip(), 0)
+                except ValueError:
+                    prev = dict(out); v = prev.get(m.group(2).strip(), v)
+            if m.group(1).startswith(prefix): out.append((m.group(1), v))
+            v += 1
+    return out
+
 SKIP = re.compile(r'_(COUNT|START|END|FIRST|LAST)$|^(NUM|FIRST|LAST|SPECIES_EGG_|ITEMS_|EVO_MODE)')
 def first_per_value(pairs):
     out = {}
@@ -82,9 +101,11 @@ for fam, maps, pret in (('frlg', maps_fr(), fr), ('rs', maps_rs(), rs)):
         for tab, hdr, pre in (('species_ids', 'species', 'SPECIES_'), ('move_ids', 'moves', 'MOVE_'),
                               ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_'),
                               ('trainer_ids', 'opponents', 'TRAINER_'), ('trainer_class_ids', 'trainers', 'TRAINER_CLASS_'),
-                              ('trainer_pic_ids', 'trainers', 'TRAINER_PIC_')):
+                              ('trainer_pic_ids', 'trainers', 'TRAINER_PIC_'), ('mapsec_ids', 'region_map_sections', 'MAPSEC_'),
+                              ('heal_ids', 'heal_locations', 'HEAL_LOCATION_')):
             f.write('static const char *const %s[] = {\n' % tab)
-            ids = first_per_value([(n, v) for n, v in defs(pret + '/include/constants/%s.h' % hdr, pre)
+            hp = pret + '/include/constants/%s.h' % hdr
+            ids = first_per_value([(n, v) for n, v in defs(hp, pre) + enum_defs(hp, pre)
                                    if pre != 'TRAINER_' or not re.match(r'TRAINER_(CLASS|PIC|ENCOUNTER|PARTY|TYPE)_', n)])
             top = max(ids) if ids else -1
             for i in range(top + 1): f.write('    %s,\n' % ('"%s"' % ids[i] if i in ids else 'NULL'))

@@ -587,7 +587,7 @@ int pack_text(Pack *p, TextRes *t)
 #include "data_names.inc"
 
 /* name -> id lookup tables live in the Lua registry-free stack: one table per kind, at fixed indexes */
-enum { K_TYPE = 1, K_EFFECT, K_EVO, K_GROWTH, K_EGG, K_HOLD, K_POCKET, K_SPECIES, K_MOVE, K_ITEM, K_ABILITY, K_CLASS, K_PIC, K_COUNT };
+enum { K_TYPE = 1, K_EFFECT, K_EVO, K_GROWTH, K_EGG, K_HOLD, K_POCKET, K_SPECIES, K_MOVE, K_ITEM, K_ABILITY, K_CLASS, K_PIC, K_TRAINER, K_COUNT };
 
 static void vocab_table(lua_State *L, const char *const *names, int n)
 {
@@ -661,6 +661,132 @@ static int field_ids(lua_State *L, int t, const char *k, int kind, uint16_t **ou
     else n = 0;
     lua_settop(L, l - 1);
     return n;
+}
+
+static int list_len(lua_State *L, int t);
+static int field_bool(lua_State *L, int t, const char *k);
+
+static int field_map(Pack *p, int t, const char *k, int8_t *group, int8_t *num)
+{
+    char map[96];
+    int g, n;
+    fstr(p->L, t, k, map, sizeof map);
+    if (!map[0]) return -1;
+    if (pack_map_find(p, map, &g, &n)) { fprintf(stderr, "pack: unknown map %s\n", map); return -1; }
+    *group = (int8_t)g; *num = (int8_t)n;
+    return 0;
+}
+
+/* a text field into a malloc'd 0xFF-terminated string; returns its size (0 if none) */
+static int field_text_alloc(lua_State *L, int t, const char *k, uint8_t **out)
+{
+    int n = 0;
+    *out = NULL;
+    lua_getfield(L, t, k);
+    if (lua_isstring(L, -1)) {
+        size_t len = lua_rawlen(L, -1) + 2;
+        if ((*out = malloc(len))) n = text_from_utf8(gen3_charmap(), lua_tostring(L, -1), *out, (int)len) + 1;
+    }
+    lua_pop(L, 1);
+    return n;
+}
+
+static void field_raw(lua_State *L, int t, const char *k, uint8_t *out, int size)   /* fixed-size game string */
+{
+    uint8_t tmp[64];
+    int n;
+    memset(out, 0, (size_t)size);
+    field_text(L, t, k, tmp, size + 1 < 64 ? size + 1 : 64);
+    for (n = 0; n < size && tmp[n] != 0xFF; n++) out[n] = tmp[n];
+    if (n < size) out[n] = 0xFF;
+}
+
+static void pack_misc(Pack *p, GameData *d, int dx, int hl, int ms, int td, int rm)
+{
+    lua_State *L = p->L;
+    int i, k, t, n;
+    if ((n = list_len(L, dx)) > 0 && (d->dex = calloc((size_t)n, sizeof *d->dex))) {
+        d->ndex = n;
+        for (i = 0; i < n; i++) {
+            DexEntry *e = &d->dex[i];
+            lua_rawgeti(L, dx, i + 1);
+            t = lua_gettop(L);
+            e->category[0] = 0xFF;
+            if (lua_istable(L, t)) {
+                field_text(L, t, "category", e->category, 13);
+                e->height = (uint16_t)fint(L, t, "height", 0); e->weight = (uint16_t)fint(L, t, "weight", 0);
+                e->ntext = field_text_alloc(L, t, "text", &e->text);
+                e->ntext2 = field_text_alloc(L, t, "text2", &e->text2);
+            }
+            lua_settop(L, t - 1);
+        }
+    }
+    if ((n = list_len(L, hl)) > 0 && (d->heal = calloc((size_t)n, sizeof *d->heal))) {
+        d->nheal = n;
+        for (i = 0; i < n; i++) {
+            HealEntry *e = &d->heal[i];
+            lua_rawgeti(L, hl, i + 1);
+            t = lua_gettop(L);
+            e->group = e->num = e->respawn_group = e->respawn_num = -1;
+            if (lua_istable(L, t)) {
+                field_map(p, t, "map", &e->group, &e->num);
+                e->x = (int16_t)fint(L, t, "x", 0); e->y = (int16_t)fint(L, t, "y", 0);
+                field_map(p, t, "respawn", &e->respawn_group, &e->respawn_num);
+            }
+            lua_settop(L, t - 1);
+        }
+    }
+    if ((d->mapsec_names = malloc(256 * sizeof *d->mapsec_names))) {
+        for (i = 0; i < 256; i++) d->mapsec_names[i][0] = 0xFF;
+        for (i = 0; i < 256 && i < list_len(L, ms); i++) {
+            lua_rawgeti(L, ms, i + 1);
+            if (lua_istable(L, -1)) field_text(L, lua_gettop(L), "name", d->mapsec_names[i], 24);
+            lua_pop(L, 1);
+        }
+    }
+    if ((n = list_len(L, td)) > 0 && (d->trades = calloc((size_t)n, sizeof *d->trades))) {
+        d->ntrades = n;
+        for (i = 0; i < n; i++) {
+            TradeEntry *e = &d->trades[i];
+            lua_rawgeti(L, td, i + 1);
+            t = lua_gettop(L);
+            if (lua_istable(L, t)) {
+                e->species = (uint16_t)field_id(L, t, "species", K_SPECIES);
+                e->wanted = (uint16_t)field_id(L, t, "wanted", K_SPECIES);
+                e->item = (uint16_t)field_id(L, t, "item", K_ITEM);
+                field_raw(L, t, "nickname", e->nick, 11);
+                field_raw(L, t, "ot_name", e->ot_name, 11);
+                field_bytes(L, t, "ivs", e->ivs, 6);
+                field_bytes(L, t, "contest", e->contest, 5);
+                e->second_ability = (uint8_t)field_bool(L, t, "second_ability");
+                lua_getfield(L, t, "personality"); e->personality = (uint32_t)lua_tointeger(L, -1); lua_pop(L, 1);
+                lua_getfield(L, t, "ot_id"); e->ot_id = (uint32_t)lua_tointeger(L, -1); lua_pop(L, 1);
+                e->ot_gender = (uint8_t)fint(L, t, "ot_gender", 0);
+                e->sheen = (uint8_t)fint(L, t, "sheen", 0);
+                e->mail = (uint8_t)fint(L, t, "mail", 0);
+            }
+            lua_settop(L, t - 1);
+        }
+    }
+    if ((n = list_len(L, rm)) > 0 && (d->rematches = calloc((size_t)n, sizeof *d->rematches))) {
+        for (i = 0; i < n; i++) {
+            RematchEntry *e = &d->rematches[d->nrematches];
+            int l;
+            lua_rawgeti(L, rm, i + 1);
+            t = lua_gettop(L);
+            if (lua_istable(L, t)) {
+                field_map(p, t, "map", &e->group, &e->num);
+                lua_getfield(L, t, "trainers"); l = lua_gettop(L);
+                for (k = 0; k < 6 && k < list_len(L, l); k++) {
+                    lua_rawgeti(L, l, k + 1);
+                    if (lua_isstring(L, -1) && !strcmp(lua_tostring(L, -1), "skip")) { e->trainers[k] = 0xFFFF; lua_pop(L, 1); }
+                    else e->trainers[k] = (uint16_t)id_of(L, K_TRAINER);
+                }
+                if (e->trainers[0]) d->nrematches++;
+            }
+            lua_settop(L, t - 1);
+        }
+    }
 }
 
 static int list_len(lua_State *L, int t) { return lua_istable(L, t) ? (int)lua_rawlen(L, t) : 0; }
@@ -811,10 +937,11 @@ static void pack_wild(Pack *p, GameData *d, int en)
 int pack_gamedata(Pack *p, GameData *d)
 {
     lua_State *L = p->L;
-    enum { SP = K_COUNT, MV, IT, AB, TY, EX, TE, CL, PI, TR, EN, NFILES = EN - SP + 1 };   /* data files, after the name tables */
+    enum { SP = K_COUNT, MV, IT, AB, TY, EX, TE, CL, PI, TR, EN, DX, HL, MS, TD, RM, NFILES = RM - SP + 1 };   /* data files */
     static const char *const files[NFILES] = { "data/species.lua", "data/moves.lua", "data/items.lua", "data/abilities.lua",
                                          "data/types.lua", "data/experience.lua", "data/teachable.lua", "data/trainer_classes.lua",
-                                         "data/trainer_pics.lua", "data/trainers.lua", "data/encounters.lua" };
+                                         "data/trainer_pics.lua", "data/trainers.lua", "data/encounters.lua", "data/pokedex.lua",
+                                         "data/heal_locations.lua", "data/map_sections.lua", "data/trades.lua", "data/rematches.lua" };
     int i, k, n, t;
     memset(d, 0, sizeof *d);
     lua_settop(L, 0);
@@ -829,6 +956,7 @@ int pack_gamedata(Pack *p, GameData *d)
     order_table(L, lua_istable(L, AB) ? AB : 0); lua_replace(L, K_ABILITY);
     order_table(L, lua_istable(L, CL) ? CL : 0); lua_replace(L, K_CLASS);
     order_table(L, lua_istable(L, PI) ? PI : 0); lua_replace(L, K_PIC);
+    order_table(L, lua_istable(L, TR) ? TR : 0); lua_replace(L, K_TRAINER);
     if (!lua_istable(L, SP) || !lua_istable(L, MV)) { lua_settop(L, 0); return -1; }
 
     /* types */
@@ -993,6 +1121,7 @@ int pack_gamedata(Pack *p, GameData *d)
     pack_items(p, d, IT);
     pack_trainers(p, d, CL, TR);
     pack_wild(p, d, EN);
+    pack_misc(p, d, DX, HL, MS, TD, RM);
     lua_settop(L, 0);
     return 0;
 }
