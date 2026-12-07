@@ -213,9 +213,9 @@ BtEvent *bt_event(Game *g)
 
 BtEvent *bt_msg(Game *g, int id)
 {
-    uint32_t t = symo(g->world, "gBattleStringsTable");
+    const uint8_t *s = game_text(g->world, "battle", id);
     BtEvent *e = bt_event(g);
-    if (t && id >= 12 && id < 386) expand(g, rom_ptr(g, rom_u32(g->world->rom, t + (uint32_t)(id - 12) * 4)), e->text, sizeof e->text);
+    if (s) expand(g, s, e->text, sizeof e->text);
     return e;
 }
 
@@ -255,8 +255,8 @@ static void buf_num(Game *g, int i, int v) { char t[16]; snprintf(t, sizeof t, "
 static void buf_move(Game *g, int i, unsigned mv) { move_name(g->world, mv, C.buf[i]); }
 static void buf_stat(Game *g, int i, int st)
 {
-    uint32_t t = symo(g->world, "gStatNamesTable");
-    if (t) buf_text(i, rom_ptr(g, rom_u32(g->world->rom, t + (uint32_t)st * 4)));
+    const uint8_t *s = game_text(g->world, "stat_names", st);
+    if (s) buf_text(i, s);
 }
 static void buf_type(Game *g, int i, int ty)
 {
@@ -302,9 +302,9 @@ static int stat_change(Game *g, int t, int stat, int delta, int by, int quiet)
     x->stg[stat] = (int8_t)nv;
     ctx(t, t); buf_stat(g, 0, stat);
     {
-        uint32_t tb = symo(g->world, "gBattleStringsTable");
         int sid = delta >= 2 ? STRINGID_STATSHARPLY : delta > 0 ? STRINGID_STATROSE : delta <= -2 ? STRINGID_STATHARSHLY : STRINGID_STATFELL;
-        if (tb) buf_text(1, rom_ptr(g, rom_u32(g->world->rom, tb + (uint32_t)(sid - 12) * 4)));
+        const uint8_t *s = game_text(g->world, "battle", sid);
+        if (s) buf_text(1, s);
     }
     bt_msg(g, delta > 0 ? STRINGID_ATTACKERSSTATROSE : STRINGID_ATTACKERSSTATFELL);
     return 1;
@@ -584,7 +584,7 @@ static int item_check(Game *g, int b, int move_turn)
             bb->bt[b].stg[st]++;
             ctx(b, b); C.scr = b; C.item = (uint16_t)bb->used_held[side_of(b)][bb->bt[b].party];
             buf_stat(g, 0, st);
-            { uint32_t tb = symo(g->world, "gBattleStringsTable"); if (tb) buf_text(1, rom_ptr(g, rom_u32(g->world->rom, tb + (STRINGID_STATROSE - 12) * 4))); }
+            { const uint8_t *s = game_text(g->world, "battle", STRINGID_STATROSE); if (s) buf_text(1, s); }
             bt_msg(g, STRINGID_USINGITEMSTATOFPKMNROSE);
             return 1;
         }
@@ -605,7 +605,7 @@ static int item_check(Game *g, int b, int move_turn)
                 bb->bt[b].stg[i] = (int8_t)(bb->bt[b].stg[i] + 2 > 6 ? 6 : bb->bt[b].stg[i] + 2);
                 ctx(b, b); C.scr = b; C.item = bb->used_held[side_of(b)][bb->bt[b].party];
                 buf_stat(g, 0, i);
-                { uint32_t tb = symo(g->world, "gBattleStringsTable"); if (tb) buf_text(1, rom_ptr(g, rom_u32(g->world->rom, tb + (STRINGID_STATSHARPLY - 12) * 4))); }
+                { const uint8_t *s = game_text(g->world, "battle", STRINGID_STATSHARPLY); if (s) buf_text(1, s); }
                 bt_msg(g, STRINGID_USINGITEMSTATOFPKMNROSE);
                 return 1;
             }

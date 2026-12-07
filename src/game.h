@@ -173,7 +173,7 @@ enum { LEARN_TM, LEARN_TUTOR, LEARN_RELEARN, LEARN_DELETE, LEARN_LEVEL };
 typedef struct {
     int      mode, cursor, scroll, sel, qty, from, ret_mode, ret_cursor;
     int      ncount;
-    uint32_t items[32];            /* multichoice texts (ROM addresses) or shop item ids */
+    uint32_t items[32];            /* multichoice texts (0x02000000 | list << 8 | k) or shop item ids */
     int      x, y, w;              /* multichoice box placement */
     int      purpose;              /* what the party picker is for */
     uint16_t pending_item;

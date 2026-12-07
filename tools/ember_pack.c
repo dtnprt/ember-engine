@@ -35,6 +35,7 @@ static const char *const behavior_names[512] = {
 #define move_ids move_ids_rs
 #define item_ids item_ids_rs
 #define ability_ids ability_ids_rs
+#define multichoice_ids multichoice_ids_rs
 #define heal_ids heal_ids_rs
 #define mapsec_ids mapsec_ids_rs
 #define trainer_pic_ids trainer_pic_ids_rs
@@ -48,6 +49,7 @@ static const char *const behavior_names[512] = {
 #undef move_ids
 #undef item_ids
 #undef ability_ids
+#undef multichoice_ids
 #undef heal_ids
 #undef mapsec_ids
 #undef trainer_pic_ids
@@ -450,7 +452,7 @@ static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i
 
 static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua string literal */
 {
-    char u[256];
+    static char u[8192];
     const char *c;
     text_to_utf8(gen3_charmap(), s, (size_t)max, u, sizeof u);
     oputc(f, '"');
@@ -462,11 +464,76 @@ static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua
     oputc(f, '"');
 }
 
+static void write_texts(GameData *d)
+{
+    static const char *const lists[] = { "stat_names", "credits", "elevator_floors", "seagallop_destinations", "std_strings", "placeholders" };
+    Out *f;
+    int i, k, top = -1;
+    mkdirs("text");
+    f = open_out("text/strings.lua");
+    oprintf(f, "-- single texts outside scripts, by their pret names (game text; {XX}: a control code)\nreturn {\n");
+    for (i = 0; i < d->ntexts; i++) {
+        const TextList *l = &d->texts[i];
+        if (strchr(l->key, '/') || l->n != 1 || !l->s[0] || !strcmp(l->key, "placeholders")) continue;
+        oprintf(f, "  %s = ", l->key); ostr(f, l->s[0], l->len[0]); oprintf(f, ",\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("text/battle.lua");
+    oprintf(f, "-- battle messages by STRINGID\nreturn {\n");
+    for (i = 0; i < d->ntexts; i++) {
+        const TextList *l = &d->texts[i];
+        if (strcmp(l->key, "battle")) continue;
+        for (k = 0; k < l->n; k++) {
+            if (!l->s[k]) continue;
+            oprintf(f, "  %s = ", fam_rs() ? idn(NULL, 0, (unsigned)k, "STRINGID_") : idn(battle_string_names, N(battle_string_names), (unsigned)k, "STRINGID_"));
+            ostr(f, l->s[k], l->len[k]); oprintf(f, ",\n");
+        }
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    f = open_out("text/lists.lua");
+    oprintf(f, "-- text lists: credits are (title, names) per page; placeholders are {FD}{07}..{FD}{0D}\nreturn {\n");
+    for (k = 0; k < (int)N(lists); k++)
+        for (i = 0; i < d->ntexts; i++) {
+            const TextList *l = &d->texts[i];
+            int j;
+            if (strcmp(l->key, lists[k])) continue;
+            oprintf(f, "  %s = {\n", l->key);
+            for (j = 0; j < l->n; j++) { oprintf(f, "    "); if (l->s[j]) ostr(f, l->s[j], l->len[j]); else oprintf(f, "false"); oprintf(f, ",\n"); }
+            oprintf(f, "  },\n");
+        }
+    oprintf(f, "}\n");
+    close_out(f);
+
+    for (i = 0; i < d->ntexts; i++) if (!strncmp(d->texts[i].key, "multichoice/", 12) && atoi(d->texts[i].key + 12) > top) top = atoi(d->texts[i].key + 12);
+    f = open_out("text/multichoice.lua");
+    oprintf(f, "-- multichoice menus in id order: their texts\nreturn {\n");
+    for (k = 0; k <= top; k++) {
+        char key[32];
+        const char *mid = fam_rs() ? idn(multichoice_ids_rs, N(multichoice_ids_rs), (unsigned)k, "MULTICHOICE_") : idn(multichoice_ids, N(multichoice_ids), (unsigned)k, "MULTICHOICE_");
+        snprintf(key, sizeof key, "multichoice/%d", k);
+        oprintf(f, "  { id = \"%s\"", mid);
+        for (i = 0; i < d->ntexts; i++) {
+            const TextList *l = &d->texts[i];
+            int j;
+            if (strcmp(l->key, key)) continue;
+            for (j = 0; j < l->n; j++) { oprintf(f, ", "); if (l->s[j]) ostr(f, l->s[j], l->len[j]); else oprintf(f, "false"); }
+        }
+        oprintf(f, " },\n");
+    }
+    oprintf(f, "}\n");
+    close_out(f);
+}
+
 static void write_data(void)
 {
     GameData d;
     Out *f;
     int i, k;
+    mkdirs("data");
     if (gamedata_from_rom(&world, &d)) die("cannot read the data tables");
     f = open_out("data/types.lua");
     oprintf(f, "-- type names and the type chart: attacker, defender, damage x10; \"foresight\" separates the entries Foresight ignores\nreturn {\n  names = {\n");
@@ -716,6 +783,7 @@ static void write_data(void)
     oprintf(f, "}\n");
     close_out(f);
 
+    write_texts(&d);
     printf("  data: %d species, %d moves, %d abilities, %d items, %d trainers, %d encounter tables\n", d.nspecies, d.nmoves, d.nabilities, d.nitems, d.ntrainers, d.nwild);
     gamedata_free(&d);
 }

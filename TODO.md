@@ -151,7 +151,11 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
       wild encounters; Hoenn bag pockets are mapped onto the engine's pockets
 - [x] data tables III: Pokédex entries, heal locations + respawns, region map section names, in-game trades,
       VS Seeker rematches
-- [ ] texts outside scripts (menus, PC, Hall of Fame, credits, elevator floors, battle strings) into text/
+- [x] texts outside scripts: battle messages, stat names, PC + main menu texts, Hall of Fame, credits,
+      elevator floors, ferry destinations, std strings, placeholders, multichoice menus, Pokédex ratings
+      (fixes: the PC menu's BILL'S/SOMEONE'S PC and Oak's Pokédex rating were empty in the German ROM)
+- [ ] named text codes ({PLAYER}, {PAUSE 30}, ...) instead of {XX} bytes (with the script stage)
+- [ ] still read from the ROM: Seagallop ferry warps (sSeag), Oak intro texts (intro stage), graphics, audio
 - [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine

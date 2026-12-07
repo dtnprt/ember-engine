@@ -3172,3 +3172,6 @@ static const char *const heal_ids[] = {
     "HEAL_LOCATION_BATTLE_TOWER_OUTSIDE",
     "HEAL_LOCATION_SOUTHERN_ISLAND_EXTERIOR",
 };
+static const char *const multichoice_ids[] = {
+    NULL,
+};

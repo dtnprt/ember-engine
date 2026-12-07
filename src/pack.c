@@ -789,6 +789,78 @@ static void pack_misc(Pack *p, GameData *d, int dx, int hl, int ms, int td, int 
     }
 }
 
+static void text_value(lua_State *L, int idx, TextList *l, int i)   /* a Lua string at idx into list entry i */
+{
+    size_t n;
+    const char *v = lua_isstring(L, idx) && lua_type(L, idx) == LUA_TSTRING ? lua_tolstring(L, idx, &n) : NULL;
+    uint8_t *buf;
+    if (!v || !l || !(buf = malloc(n + 2))) return;
+    gamedata_text_set(l, i, buf, text_from_utf8(gen3_charmap(), v, buf, (int)n + 2) + 1);
+    free(buf);
+}
+
+static void pack_texts(Pack *p, GameData *d)
+{
+    lua_State *L = p->L;
+    int t, i, k, n;
+    lua_settop(L, 0);
+    if (!load_table(p, "text/strings.lua")) {                 /* key = text */
+        t = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, t)) {
+            if (lua_type(L, -2) == LUA_TSTRING) text_value(L, -1, gamedata_text_list(d, lua_tostring(L, -2), 1), 0);
+            lua_pop(L, 1);
+        }
+        lua_settop(L, 0);
+    }
+    if (!load_table(p, "text/battle.lua")) {                  /* STRINGID_* = text */
+        TextList *l = gamedata_text_list(d, "battle", 512);
+        t = lua_gettop(L);
+        vocab_table(L, battle_string_names, 512);
+        lua_pushnil(L);
+        while (lua_next(L, t)) {
+            if (lua_type(L, -2) == LUA_TSTRING) {
+                int id;
+                lua_pushvalue(L, -2);
+                id = id_of(L, t + 1);
+                if (id > 0 && id < 512) text_value(L, -1, l, id);
+            }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, 0);
+    }
+    if (!load_table(p, "text/lists.lua")) {                   /* name = { texts } */
+        t = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, t)) {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_istable(L, -1) && (n = (int)lua_rawlen(L, -1)) > 0) {
+                TextList *l = gamedata_text_list(d, lua_tostring(L, -2), n);
+                int lt = lua_gettop(L);
+                for (i = 0; i < n; i++) { lua_rawgeti(L, lt, i + 1); text_value(L, -1, l, i); lua_pop(L, 1); }
+            }
+            lua_pop(L, 1);
+        }
+        lua_settop(L, 0);
+    }
+    if (!load_table(p, "text/multichoice.lua")) {             /* in id order: { id = ..., texts... } */
+        t = lua_gettop(L);
+        for (k = 0; k < (int)lua_rawlen(L, t); k++) {
+            int e;
+            lua_rawgeti(L, t, k + 1);
+            e = lua_gettop(L);
+            if (lua_istable(L, e) && (n = (int)lua_rawlen(L, e)) > 0) {
+                char key[32];
+                TextList *l;
+                snprintf(key, sizeof key, "multichoice/%d", k);
+                l = gamedata_text_list(d, key, n);
+                for (i = 0; i < n; i++) { lua_rawgeti(L, e, i + 1); text_value(L, -1, l, i); lua_pop(L, 1); }
+            }
+            lua_settop(L, t);
+        }
+        lua_settop(L, 0);
+    }
+}
+
 static int list_len(lua_State *L, int t) { return lua_istable(L, t) ? (int)lua_rawlen(L, t) : 0; }
 
 static int field_bool(lua_State *L, int t, const char *k)
@@ -1123,5 +1195,6 @@ int pack_gamedata(Pack *p, GameData *d)
     pack_wild(p, d, EN);
     pack_misc(p, d, DX, HL, MS, TD, RM);
     lua_settop(L, 0);
+    pack_texts(p, d);
     return 0;
 }

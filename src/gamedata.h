@@ -71,6 +71,8 @@ typedef struct {
 
 typedef struct { uint16_t trainers[6]; int8_t group, num; } RematchEntry;   /* trainers: 0 = end, 0xFFFF = skip */
 
+typedef struct { char key[40]; int n; uint8_t **s; int *len; } TextList;   /* s[i] 0xFF-terminated or NULL */
+
 typedef struct GameData {
     int           nspecies;           /* rows of species data (FireRed: 0..440) */
     int           nevo;               /* species with evolution data (0..411) */
@@ -94,6 +96,8 @@ typedef struct GameData {
     TradeEntry   *trades;
     RematchEntry *rematches;
     uint8_t     (*mapsec_names)[24];  /* 256 region map section names (0xFF first = none) */
+    int           ntexts;
+    TextList     *texts;              /* texts outside scripts, by key (see game_text) */
 } GameData;
 
 const GameData *game_data(const World *w);
@@ -106,7 +110,15 @@ const DexEntry *dex_entry(const World *w, unsigned national);           /* NULL 
 const HealEntry *heal_location(const World *w, int id);                 /* id from 1; NULL if none */
 const TradeEntry *trade_data(const World *w, unsigned idx);
 const RematchEntry *rematch_data(const World *w, int idx);              /* NULL past the end */
-void mapsec_name(const World *w, unsigned mapsec, uint8_t *out24);     /* loaded on first use */
+void mapsec_name(const World *w, unsigned mapsec, uint8_t *out24);
+/* Texts outside scripts. Keys: a game text's pret name for single texts (index 0), or a list:
+   "battle" (by STRINGID), "stat_names", "credits" (title, names per page), "elevator_floors",
+   "seagallop_destinations", "std_strings", "placeholders" (FD 07..0D), "multichoice/<n>".
+   NULL if missing. */
+const uint8_t *game_text(const World *w, const char *key, int idx);
+int  game_text_count(const World *w, const char *key);
+TextList *gamedata_text_list(GameData *d, const char *key, int n);      /* creates (or returns) a list */
+void gamedata_text_set(TextList *l, int i, const uint8_t *s, int len);  /* copies; len includes the 0xFF */     /* loaded on first use */
 int  gamedata_from_rom(const World *w, GameData *d);
 void gamedata_free(GameData *d);
 #endif

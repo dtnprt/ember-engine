@@ -15,13 +15,7 @@
 #define RES SV(0xD)
 
 static uint32_t symo(const Game *g, const char *n) { uint32_t o; return symmap_lookup(g->world->sym, n, &o) ? 0 : o; }
-static const uint8_t *rom_ptr(const Game *g, uint32_t w)
-{
-    const Rom *r = g->world->rom;
-    if ((w >> 24) != 8 || (w & 0xFFFFFF) >= r->size) return NULL;
-    return r->data + (w & 0xFFFFFF);
-}
-static const uint8_t *rom_sym_text(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? g->world->rom->data + o : NULL; }
+static const uint8_t *rom_sym_text(const Game *g, const char *n) { return game_text(g->world, n, 0); }
 static void copy_str(uint8_t *dst, const uint8_t *src, int max)
 {
     int k;
@@ -352,7 +346,7 @@ static void hof_render(Game *g, uint32_t *fb)
 }
 
 /* Credits: the staff pages from sCreditsTexts, then the game restarts at the respawn point. */
-static int credits_pages(const Game *g) { return symo(g, "sCreditsTexts") ? 40 : 0; }
+static int credits_pages(const Game *g) { return game_text_count(g->world, "credits") / 2; }
 
 static int credits_update(Game *g)
 {
@@ -372,11 +366,10 @@ static int credits_update(Game *g)
 static void credits_render(Game *g, uint32_t *fb)
 {
     Ui *u = &g->ui;
-    uint32_t t = symo(g, "sCreditsTexts");
     ui_fill(fb, 0xFF000000u);
-    if (u->lr_stage < credits_pages(g) && t) {
-        const uint8_t *ti = rom_ptr(g, rom_u32(g->world->rom, t + (uint32_t)u->lr_stage * 12));
-        const uint8_t *nm = rom_ptr(g, rom_u32(g->world->rom, t + (uint32_t)u->lr_stage * 12 + 4));
+    if (u->lr_stage < credits_pages(g)) {
+        const uint8_t *ti = game_text(g->world, "credits", u->lr_stage * 2);
+        const uint8_t *nm = game_text(g->world, "credits", u->lr_stage * 2 + 1);
         int line = 0, y = 30;
         uint8_t buf[64];
         const uint8_t *src[2] = { ti, nm };
@@ -695,9 +688,9 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     if (IS("GetElevatorFloor")) { g->save.vars[VAR_ELEVATOR_FLOOR - 0x4000] = (uint16_t)(elevator_floor(g) & 0xFF); return 1; }
     if (IS("InitElevatorFloorSelectMenuPos")) { *ret = (unsigned)(elevator_floor(g) >> 8); return 1; }
     if (IS("DrawElevatorCurrentFloorWindow")) {
-        uint32_t t = symo(g, "sFloorNamePointers");
+        const uint8_t *t = game_text(g->world, "elevator_floors", SV(5));
         g->floor_box = 1; g->floor_name[0] = 0xFF;
-        if (t && SV(5) < 15) copy_str(g->floor_name, rom_ptr(g, rom_u32(g->world->rom, t + SV(5) * 4u)), 16);
+        if (t) copy_str(g->floor_name, t, 16);
         return 1;
     }
     if (IS("CloseElevatorCurrentFloorWindow")) { g->floor_box = 0; return 1; }
@@ -711,16 +704,15 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     if (IS("ShakeScreen")) { g->shake_ax = SV(5); g->shake_ay = SV(4); g->shake_n = SV(6); g->shake_dur = SV(7) ? SV(7) : 1; g->shake_t = 0; game_play_se(g, 0x52); return 1; }
     /* Seagallop ferry */
     if (IS("DrawSeagallopDestinationMenu")) {
-        uint32_t t = symo(g, "sSeagallopDestStrings");
         const uint8_t *txt[8];
         uint8_t other[24], ex[24];
         int n = 0, i, dest, cnt;
-        if (!t) return 1;
+        if (!game_text_count(g->world, "seagallop_destinations")) return 1;
         if (SV(5) == 1) { dest = SV(4) < 5 ? 5 : 4; cnt = 3; } else { dest = 0; cnt = 4; }
         for (i = 0; i < cnt; dest++) {
             if (dest == 8) dest = 0;
             if (dest == SV(4)) continue;
-            txt[n++] = rom_ptr(g, rom_u32(g->world->rom, t + (uint32_t)dest * 4)); i++;
+            txt[n++] = game_text(g->world, "seagallop_destinations", dest); i++;
         }
         copy_str(other, rom_sym_text(g, "gText_Other"), 24); copy_str(ex, rom_sym_text(g, "gOtherText_Exit"), 24);
         txt[n++] = other; txt[n++] = ex;

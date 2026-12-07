@@ -658,23 +658,7 @@ void game_msg_show(Game *g, const uint8_t *t)
             if (id == 1) src = g->save.player_name;
             else if (id >= 2 && id <= 4) src = g->str_var[id - 2];
             else if (id == 6) src = g->save.rival_name;
-            else if (id >= 7 && id <= 13) {                 /* GetExpandedPlaceholder: LeafGreen swaps the pairs */
-                /* strings in ROM order before gExpandedPlaceholder_Red: Sapphire Ruby Aqua Magma Archie Maxie Kyogre
-                   Groudon (not all are in every symbol map, so count back from Red) */
-                static const uint8_t fr[7] = { 1, 3, 2, 5, 4, 7, 6 }, lg[7] = { 0, 2, 3, 4, 5, 6, 7 };
-                const uint8_t *rd = g->world->rom->data;
-                uint32_t o = sym(g, "gExpandedPlaceholder_Red");
-                int want = (g->world->rom->profile && g->world->rom->profile->game == GAME_LEAFGREEN ? lg : fr)[id - 7], back;
-                if (o > 64 && o < g->world->rom->size) {
-                    o--;                                      /* Groudon's terminator */
-                    for (back = 7; back >= want && o > 0; back--) {
-                        uint32_t st = o;
-                        while (st > 0 && rd[st - 1] != 0xFF) st--;
-                        if (back == want) src = rd + st;
-                        o = st - 1;
-                    }
-                }
-            }
+            else if (id >= 7 && id <= 13) src = game_text(g->world, "placeholders", id - 7);   /* team / legendary names */
             for (k = 0; src && k < 31 && src[k] != 0xFF && n < (int)sizeof m->buf - 40; k++) m->buf[n++] = src[k];
         } else if (c == 0xFC) {
             int len = *t < sizeof ext_len ? ext_len[*t] : 1;

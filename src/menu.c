@@ -1,5 +1,6 @@
 /* Menus: start menu, party, summary, bag, multichoice, shop, save, Pokédex, trainer card. */
 #include "game.h"
+#include "gamedata.h"
 #include "gfx.h"
 #include <stdio.h>
 #include <string.h>
@@ -342,24 +343,21 @@ static void close_ui(Game *g) { int c = g->ui.ret_cursor; memset(&g->ui, 0, size
 
 void menu_open_multichoice(Game *g, int x, int y, unsigned list, int deflt, int can_cancel)
 {
-    const Rom *r = g->world->rom;
-    uint32_t tbl = symo(g, "sMultichoiceLists"), lp;
     Ui *u = &g->ui;
+    char key[32];
     int n, i;
     memset(u, 0, sizeof *u);
-    if (!tbl || tbl + list * 8 + 8 > r->size) { g->save.svars[0xD] = 127; return; }
-    lp = rom_u32(r, tbl + list * 8);
-    n = r->data[tbl + list * 8 + 4];
-    if ((lp >> 24) != 8 || n < 1 || n > 32) { g->save.svars[0xD] = 127; return; }
-    lp &= 0xFFFFFF;
-    for (i = 0; i < n; i++) u->items[i] = rom_u32(r, lp + (uint32_t)i * 8);
+    snprintf(key, sizeof key, "multichoice/%u", list);
+    n = list < 0x10000 ? game_text_count(g->world, key) : 0;
+    if (n < 1 || n > 32) { g->save.svars[0xD] = 127; return; }
+    for (i = 0; i < n; i++) u->items[i] = 0x02000000u | list << 8 | (uint32_t)i;   /* text i of the multichoice list */
     u->ncount = n; u->mode = UI_MULTI; u->cursor = deflt < n ? deflt : 0; u->qty = can_cancel;
     u->x = x * 8; u->y = y * 8;
     {
         int w = 0;
         for (i = 0; i < n; i++) {
-            uint32_t t = u->items[i] & 0xFFFFFF;
-            if ((u->items[i] >> 24) == 8 && t < r->size) { int tw = text_width(g, r->data + t); if (tw > w) w = tw; }
+            const uint8_t *t = game_text(g->world, key, i);
+            if (t) { int tw = text_width(g, t); if (tw > w) w = tw; }
         }
         u->w = w + 24;
         if (u->x + u->w > SCREEN_W) u->x = SCREEN_W - u->w;
@@ -786,7 +784,6 @@ static void draw_card(Game *g, uint32_t *fb)
 void menu_render(Game *g, uint32_t *fb)
 {
     Ui *u = &g->ui;
-    const Rom *r = g->world->rom;
     switch (u->mode) {
     case UI_NAMING: case UI_GENDER: case UI_NICK_ASK: naming_render(g, fb); break;
     case UI_PC: case UI_PC_ITEMS: pc_render(g, fb); break;
@@ -863,7 +860,12 @@ void menu_render(Game *g, uint32_t *fb)
         ui_box(fb, u->x, u->y, u->w, u->ncount * 16 + 8);
         for (i = 0; i < u->ncount; i++) {
             uint32_t t = u->items[i];
-            if ((t >> 24) == 8 && (t & 0xFFFFFF) < r->size) ui_text(g, fb, u->x + 16, u->y + 4 + i * 16, r->data + (t & 0xFFFFFF), UI_FG, UI_SH);
+            if ((t >> 24) == 2) {
+                char key[32];
+                const uint8_t *txt;
+                snprintf(key, sizeof key, "multichoice/%u", (unsigned)(t >> 8 & 0xFFFF));
+                if ((txt = game_text(g->world, key, (int)(t & 0xFF)))) ui_text(g, fb, u->x + 16, u->y + 4 + i * 16, txt, UI_FG, UI_SH);
+            }
             else if ((t >> 24) == 1 && (t & 7) == (t & 0xFFFFFF)) ui_text(g, fb, u->x + 16, u->y + 4 + i * 16, u->ctext[t & 7], UI_FG, UI_SH);
         }
         ui_cursor(fb, u->x + 6, u->y + 9 + u->cursor * 16);

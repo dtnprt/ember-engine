@@ -5,7 +5,7 @@ writes src/behavior_names.inc  engine behaviour id -> name (FireRed MB_* ids; Ho
        src/data_names.inc      engine vocabulary: types, evolution methods, move effects (Gen 3 ids)
        tools/pack/names_frlg.inc, tools/pack/names_rs.inc   maps, songs, object graphics, species, moves,
                                items and abilities per game family"""
-import re, sys
+import os, re, sys
 fr, rs = sys.argv[1], sys.argv[2]
 
 def defs(path, prefix):
@@ -69,6 +69,7 @@ with open('src/data_names.inc', 'w') as f:
     vocab(f, 'egg_group_names', defs(fr + '/include/constants/pokemon.h', 'EGG_GROUP_'), 16)
     vocab(f, 'hold_effect_names', defs(fr + '/include/constants/hold_effects.h', 'HOLD_EFFECT_'), 128)
     vocab(f, 'pocket_names', defs(fr + '/include/constants/global.h', 'POCKET_'), 8)
+    vocab(f, 'battle_string_names', defs(fr + '/include/constants/battle_string_ids.h', 'STRINGID_'), 512)
     vocab(f, 'effect_names', defs(fr + '/include/constants/battle_move_effects.h', 'EFFECT_'), 256)
 
 def maps_fr():
@@ -102,10 +103,11 @@ for fam, maps, pret in (('frlg', maps_fr(), fr), ('rs', maps_rs(), rs)):
                               ('item_ids', 'items', 'ITEM_'), ('ability_ids', 'abilities', 'ABILITY_'),
                               ('trainer_ids', 'opponents', 'TRAINER_'), ('trainer_class_ids', 'trainers', 'TRAINER_CLASS_'),
                               ('trainer_pic_ids', 'trainers', 'TRAINER_PIC_'), ('mapsec_ids', 'region_map_sections', 'MAPSEC_'),
-                              ('heal_ids', 'heal_locations', 'HEAL_LOCATION_')):
+                              ('heal_ids', 'heal_locations', 'HEAL_LOCATION_'), ('multichoice_ids', 'menu', 'MULTICHOICE_')):
             f.write('static const char *const %s[] = {\n' % tab)
             hp = pret + '/include/constants/%s.h' % hdr
-            ids = first_per_value([(n, v) for n, v in defs(hp, pre) + enum_defs(hp, pre)
+            found = defs(hp, pre) + enum_defs(hp, pre) if os.path.exists(hp) else []
+            ids = first_per_value([(n, v) for n, v in found
                                    if pre != 'TRAINER_' or not re.match(r'TRAINER_(CLASS|PIC|ENCOUNTER|PARTY|TYPE)_', n)])
             top = max(ids) if ids else -1
             for i in range(top + 1): f.write('    %s,\n' % ('"%s"' % ids[i] if i in ids else 'NULL'))

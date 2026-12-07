@@ -1,6 +1,7 @@
 /* Game data tables: decoded from the ROM (this file) or read from a pack (pack.c). */
 #include "gamedata.h"
 #include "pack.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -224,6 +225,111 @@ static void misc_from_rom(const World *w, GameData *d)
     }
 }
 
+TextList *gamedata_text_list(GameData *d, const char *key, int n)
+{
+    TextList *l, *nt;
+    int i;
+    for (i = 0; i < d->ntexts; i++) if (!strcmp(d->texts[i].key, key)) return &d->texts[i];
+    if (n < 1 || !(nt = realloc(d->texts, (size_t)(d->ntexts + 1) * sizeof *nt))) return NULL;
+    d->texts = nt;
+    l = &d->texts[d->ntexts];
+    memset(l, 0, sizeof *l);
+    snprintf(l->key, sizeof l->key, "%s", key);
+    if (!(l->s = calloc((size_t)n, sizeof *l->s)) || !(l->len = calloc((size_t)n, sizeof *l->len))) { free(l->s); free(l->len); return NULL; }
+    l->n = n;
+    d->ntexts++;
+    return l;
+}
+
+void gamedata_text_set(TextList *l, int i, const uint8_t *s, int len)
+{
+    if (!l || i < 0 || i >= l->n || !s || len < 1) return;
+    free(l->s[i]);
+    if ((l->s[i] = malloc((size_t)len))) { memcpy(l->s[i], s, (size_t)len); l->s[i][len - 1] = 0xFF; l->len[i] = len; }
+}
+
+static int text_len_at(const Rom *r, uint32_t p)        /* bytes of the game string at p including 0xFF */
+{
+    int n = 0;
+    while (n < 2048 && p + (uint32_t)n < r->size && r->data[p + (uint32_t)n] != 0xFF) n++;
+    return n + 1;
+}
+
+static void rom_text_into(const Rom *r, TextList *l, int i, uint32_t p)
+{
+    if (p && p < r->size) gamedata_text_set(l, i, r->data + p, text_len_at(r, p));
+}
+
+static void rom_text_table(const World *w, GameData *d, const char *key, const char *sym, int first, int n, int stride, int per)
+{
+    const Rom *r = w->rom;
+    uint32_t t = symv(w, sym, NULL);
+    TextList *l;
+    int i, k;
+    if (!t || !(l = gamedata_text_list(d, key, first + n * per))) return;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < per; k++) rom_text_into(r, l, first + i * per + k, ptr8(r, t + (uint32_t)(i * stride + k * 4)));
+}
+
+static void texts_from_rom(const World *w, GameData *d)
+{
+    static const char *const singles[] = {
+        "gText_BillSPc", "gText_SomeoneSPc", "gText_SPc", "gText_ProfOakSPc", "gText_HallOfFame_2", "gText_LogOff",
+        "gText_WelcomeToHOF", "gText_NowOn", "gText_Other", "gOtherText_Exit",
+        "PokedexRating_Text_LessThan10", "PokedexRating_Text_LessThan20", "PokedexRating_Text_LessThan30",
+        "PokedexRating_Text_LessThan40", "PokedexRating_Text_LessThan50", "PokedexRating_Text_LessThan60",
+        "PokedexRating_Text_LessThan70", "PokedexRating_Text_LessThan80", "PokedexRating_Text_LessThan90",
+        "PokedexRating_Text_LessThan100", "PokedexRating_Text_LessThan110", "PokedexRating_Text_LessThan120",
+        "PokedexRating_Text_LessThan130", "PokedexRating_Text_LessThan140", "PokedexRating_Text_LessThan150",
+        "PokedexRating_Text_Complete" };
+    static const char *const menu_singles[] = { "gText_Player", "gText_Time", "gText_Pokedex", "gText_Badges" };
+    const Rom *r = w->rom;
+    int fam = rom_family(r), i;
+    uint32_t o;
+    for (i = 0; i < (int)(sizeof singles / sizeof *singles) + 4; i++) {
+        const char *nm = i < (int)(sizeof singles / sizeof *singles) ? singles[i] : menu_singles[i - (int)(sizeof singles / sizeof *singles)];
+        if ((o = symv(w, nm, NULL)) == 0 || o + 1 >= r->size) continue;
+        if (r->data[o] == 0xFF && r->data[o + 1] != 0xFF) o++;     /* the symbol map hit the previous text's end */
+        if (r->data[o] != 0xFF) rom_text_into(r, gamedata_text_list(d, nm, 1), 0, o);
+    }
+    rom_text_table(w, d, "battle", "gBattleStringsTable", 12, fam == FAM_FRLG ? 374 : 351, 4, 1);
+    rom_text_table(w, d, "stat_names", "gStatNamesTable", 0, 8, 4, 1);
+    rom_text_table(w, d, "credits", "sCreditsTexts", 0, 40, 12, 2);
+    rom_text_table(w, d, "elevator_floors", "sFloorNamePointers", 0, 15, 4, 1);
+    rom_text_table(w, d, "seagallop_destinations", "sSeagallopDestStrings", 0, 8, 4, 1);
+    rom_text_table(w, d, "std_strings", "gStdStringPtrs", 0, 29, 4, 1);
+    /* FD 07..0D: the strings before gExpandedPlaceholder_Red in ROM order (Sapphire Ruby Aqua Magma Archie Maxie
+       Kyogre Groudon); LeafGreen swaps the pairs */
+    if ((o = symv(w, "gExpandedPlaceholder_Red", NULL)) > 64 && o < r->size) {
+        static const uint8_t fr[7] = { 1, 3, 2, 5, 4, 7, 6 }, lg[7] = { 0, 2, 3, 4, 5, 6, 7 };
+        uint32_t st[8], e = o - 1;
+        int back, ok = 1;
+        TextList *l;
+        for (back = 7; back >= 0; back--) {
+            uint32_t s0 = e;
+            if (e == 0) { ok = 0; break; }
+            while (s0 > 0 && r->data[s0 - 1] != 0xFF) s0--;
+            st[back] = s0;
+            e = s0 - 1;
+        }
+        if (ok && (l = gamedata_text_list(d, "placeholders", 7)))
+            for (i = 0; i < 7; i++) rom_text_into(r, l, i, st[(r->profile && r->profile->game == GAME_LEAFGREEN ? lg : fr)[i]]);
+    }
+    /* multichoice lists: (texts, count) pairs; each text entry is (text, unused) */
+    if ((o = symv(w, "sMultichoiceLists", "gMultichoiceLists")) != 0) {
+        int nl = fam == FAM_FRLG ? 65 : 256;
+        for (i = 0; i < nl && o + (uint32_t)i * 8 + 8 <= r->size; i++) {
+            uint32_t lp = ptr8(r, o + (uint32_t)i * 8);
+            int n = r->data[o + (uint32_t)i * 8 + 4], k;
+            char key[32];
+            TextList *l;
+            if (!lp || n < 1 || n > 32) { if (fam == FAM_FRLG) continue; break; }
+            snprintf(key, sizeof key, "multichoice/%d", i);
+            if ((l = gamedata_text_list(d, key, n))) for (k = 0; k < n; k++) rom_text_into(r, l, k, ptr8(r, lp + (uint32_t)k * 8));
+        }
+    }
+}
+
 int gamedata_from_rom(const World *w, GameData *d)
 {
     const Rom *r = w->rom;
@@ -333,6 +439,7 @@ int gamedata_from_rom(const World *w, GameData *d)
     trainers_from_rom(w, d);
     wild_from_rom(w, d);
     misc_from_rom(w, d);
+    texts_from_rom(w, d);
     return 0;
 }
 
@@ -345,6 +452,8 @@ void gamedata_free(GameData *d)
     free(d->species); free(d->moves); free(d->ability_names); free(d->chart);
     for (s = 0; s < d->ndex && d->dex; s++) { free(d->dex[s].text); free(d->dex[s].text2); }
     free(d->items); free(d->classes); free(d->trainers); free(d->wild);
+    for (s = 0; s < d->ntexts; s++) { int k; for (k = 0; k < d->texts[s].n; k++) free(d->texts[s].s[k]); free(d->texts[s].s); free(d->texts[s].len); }
+    free(d->texts);
     free(d->dex); free(d->heal); free(d->trades); free(d->rematches); free(d->mapsec_names);
     memset(d, 0, sizeof *d);
 }
@@ -422,4 +531,21 @@ void mapsec_name(const World *w, unsigned mapsec, uint8_t *out)
     if (!d->mapsec_names || mapsec > 255) return;
     for (k = 0; k < 23 && d->mapsec_names[mapsec][k] != 0xFF; k++) out[k] = d->mapsec_names[mapsec][k];
     out[k] = 0xFF;
+}
+
+const uint8_t *game_text(const World *w, const char *key, int idx)
+{
+    const GameData *d = game_data(w);
+    int i;
+    for (i = 0; i < d->ntexts; i++)
+        if (!strcmp(d->texts[i].key, key)) return idx >= 0 && idx < d->texts[i].n ? d->texts[i].s[idx] : NULL;
+    return NULL;
+}
+
+int game_text_count(const World *w, const char *key)
+{
+    const GameData *d = game_data(w);
+    int i;
+    for (i = 0; i < d->ntexts; i++) if (!strcmp(d->texts[i].key, key)) return d->texts[i].n;
+    return 0;
 }

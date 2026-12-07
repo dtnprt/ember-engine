@@ -102,6 +102,12 @@ static size_t decode_plain(const char *const map[256], const uint8_t *src, size_
         char esc[8];
         uint8_t one[4];
         if (src[i] == 0xFE) { put(out, sz, &pos, "\n"); continue; }
+        if (src[i] == 0xFC || src[i] == 0xFD || src[i] == 0xF8 || src[i] == 0xF9) {   /* a control code and its arguments */
+            int args = src[i] == 0xFC ? (i + 1 < n && src[i + 1] < sizeof ext_len ? ext_len[src[i + 1]] : 1) : 1, k;
+            snprintf(esc, sizeof esc, "{%02X}", src[i]); put(out, sz, &pos, esc);
+            for (k = 0; k < args && i + 1 < n && src[i + 1] != 0xFF; k++) { i++; snprintf(esc, sizeof esc, "{%02X}", src[i]); put(out, sz, &pos, esc); }
+            continue;
+        }
         if (!escape_all && m && *m && m[0] != '{' && text_from_utf8(map, m, one, 4) == 1 && one[0] == src[i]) put(out, sz, &pos, m);
         else { snprintf(esc, sizeof esc, "{%02X}", src[i]); put(out, sz, &pos, esc); }
     }
@@ -110,7 +116,7 @@ static size_t decode_plain(const char *const map[256], const uint8_t *src, size_
 
 size_t text_to_utf8(const char *const map[256], const uint8_t *src, size_t n, char *out, size_t sz)
 {
-    uint8_t back[512];
+    static uint8_t back[4096];
     size_t len, k;
     int bn;
     len = decode_plain(map, src, n, out, sz, 0);

@@ -1,5 +1,6 @@
 /* PCs: the PC main menu, Pokémon storage (14 boxes of 30) and the player's item storage. */
 #include "game.h"
+#include "gamedata.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -7,25 +8,19 @@
 #define BOX_COLS 6
 #define BOX_ROWS 5
 
-static uint32_t symo(const Game *g, const char *n)
-{
-    uint32_t o;
-    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
-}
-
 /* copy a ROM string, expanding {PLAYER} */
 static void rom_text(Game *g, const char *sym, uint8_t *out, int max, const char *fallback)
 {
-    uint32_t o = symo(g, sym);
-    const Rom *r = g->world->rom;
+    const uint8_t *s = game_text(g->world, sym, 0);
     int n = 0, k;
-    if (!o) { gen3_encode(fallback, out, max); return; }
-    while (o < r->size && r->data[o] != 0xFF && n < max - 1) {
-        if (r->data[o] == 0xFD && o + 1 < r->size) {
-            if (r->data[o + 1] == 1) for (k = 0; g->save.player_name[k] != 0xFF && n < max - 1; k++) out[n++] = g->save.player_name[k];
-            o += 2; continue;
+    if (!s) { gen3_encode(fallback, out, max); return; }
+    while (*s != 0xFF && n < max - 1) {
+        if (*s == 0xFD) {
+            if (s[1] == 1) for (k = 0; g->save.player_name[k] != 0xFF && n < max - 1; k++) out[n++] = g->save.player_name[k];
+            if (s[1] == 0xFF) break;
+            s += 2; continue;
         }
-        out[n++] = r->data[o++];
+        out[n++] = *s++;
     }
     out[n] = 0xFF;
 }

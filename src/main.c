@@ -112,9 +112,8 @@ static void mm_window(uint32_t *fb, int tl, int tt, int tw, int th)
 }
 static void mm_rom_text(uint32_t *fb, int x, int y, const char *sym, const char *fallback, uint32_t fg, uint32_t sh)
 {
-    uint32_t o = mm_sym(sym);
-    if (o && o + 1 < rom.size && rom.data[o] == 0xFF && rom.data[o + 1] != 0xFF) o++;   /* map hit the previous text's end */
-    if (o && o < rom.size && rom.data[o] != 0xFF) ui_text(&game, fb, x, y, rom.data + o, fg, sh);
+    const uint8_t *s = game_text(&world, sym, 0);
+    if (s && *s != 0xFF) ui_text(&game, fb, x, y, s, fg, sh);
     else ui_text_s(&game, fb, x, y, fallback, fg, sh);
 }
 

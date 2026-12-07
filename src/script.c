@@ -544,8 +544,8 @@ void script_run(Game *g)
         case C_BUFLEAD: { unsigned id = rb(s); if (id < 3 && g->save.nparty) species_name(g->world, g->save.party[0].species, g->str_var[id]); break; }
         case C_BUFNICK: { unsigned id = rb(s), sl = var_or_val(g, rh(s)); if (id < 3 && sl < (unsigned)g->save.nparty) mon_name(g->world, &g->save.party[sl], g->str_var[id]); break; }
         case C_BUFNUM: { unsigned id = rb(s), v = var_or_val(g, rh(s)); char t[16]; if (id < 3) { snprintf(t, sizeof t, "%u", v); gen3_encode(t, g->str_var[id], 32); } break; }
-        case C_BUFSTD: { unsigned id = rb(s), n = var_or_val(g, rh(s)); uint32_t tbl = symo(g, "gStdStringPtrs");
-            if (id < 3 && tbl) { uint32_t t = rom_target(rom_u32(R, tbl + n * 4)); if (t != 0xFFFFFFFFu) copy_str(g->str_var[id], R->data + t, 32); }
+        case C_BUFSTD: { unsigned id = rb(s), n = var_or_val(g, rh(s)); const uint8_t *t = game_text(g->world, "std_strings", (int)n);
+            if (id < 3 && t) copy_str(g->str_var[id], t, 32);
             break; }
         case C_BUFSTRING: { unsigned id = rb(s); uint32_t t = rom_target(rw(s)); if (id < 3 && t != 0xFFFFFFFFu) copy_str(g->str_var[id], R->data + t, 32); break; }
         case C_PARTYSIZE: g->save.svars[0xD] = (uint16_t)g->save.nparty; break;

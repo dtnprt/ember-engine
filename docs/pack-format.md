@@ -53,7 +53,10 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       gfx/ui/dialogue_frame.*   the dialogue frame (240x48 over screen rows 112-159) and its palette
       gfx/ui/text.lua           text colours (1 background, 2 text, 3 shadow)
       gfx/                      other sprites, UI, battle graphics: indexed PNG + Lua sidecar
-      text/                     strings that are not inside scripts (UTF-8 with {CODES}, see Text)
+      text/strings.lua          single texts outside scripts by their pret names (PC, main menu, Hall of Fame, ...)
+      text/battle.lua           battle messages by STRINGID_*
+      text/lists.lua            stat names, credits, elevator floors, ferry destinations, std strings, placeholders
+      text/multichoice.lua      multichoice menus in id order
       scripts/*.lua             event scripts as Lua functions (see Scripts)
       audio/songs/<SONG>.bin    song event streams (MP2K semantics, own container, offsets relative to the file)
       audio/voicegroups.lua     instruments; samples in audio/samples/*.wav
@@ -92,6 +95,10 @@ A list's order gives the ids the engine and save files use: `data/species.lua` e
 `{XX}` (the character code in hex).
 
 ## Text
+
+For now pack texts are the game's text bytes in UTF-8: characters through the character map, `\n` for a
+line break, and every other code as `{XX}` (control codes with their arguments, e.g. `{FD}{01}` = the player's
+name, `{FC}{0A}{FB}`). The named form below replaces this with the script stage.
 
 UTF-8 with control codes in braces: `{PLAYER}`, `{RIVAL}`, `{STR_VAR_1}`, `{COLOR 2}`, `{PAUSE 30}`,
 `{PROMPT}` (wait for a button, new box), `{SCROLL}`, `{PLAY_SE 5}`, `\n`. The engine lays text out with the
