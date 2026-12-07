@@ -74,6 +74,8 @@ typedef struct {
 
 typedef struct {
     const Rom    *rom;
+    const Rom    *code;                    /* script memory: the bytecode, texts and movement lists scripts point at
+                                              (0x08xxxxxx); the ROM itself, or the pack's script runtime */
     const SymMap *sym;
     uint32_t      map_groups, gfx_info_ptrs, sprite_pals, song_table;
     uint32_t      tile_bits;               /* RS/E: sTileBitAttributes, 0 if none */
@@ -82,6 +84,8 @@ typedef struct {
 } World;
 
 int      world_init(World *w, const Rom *rom, const SymMap *sym, const char **err);
+/* an event script by its label (pret name), as a script address (0x08xxxxxx); 0 if there is none */
+uint32_t world_script(const World *w, const char *label);
 int      map_load(const World *w, int group, int num, Map *m);
 /* overworld graphics: object sprites (0 if loaded), the surf blob (no palette: drawn with the player's),
    the door animations (malloc'd list, returns the count) */

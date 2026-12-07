@@ -10,10 +10,16 @@ static uint32_t ptr_off(const Rom *r, uint32_t p)
 static uint32_t ptr_at(const Rom *r, uint32_t o) { return o + 4 <= r->size ? ptr_off(r, rom_u32(r, o)) : 0xFFFFFFFFu; }
 static uint16_t rd16(const Rom *r, uint32_t o) { return o + 2 <= r->size ? r->data[o] | r->data[o + 1] << 8 : 0; }
 
+uint32_t world_script(const World *w, const char *label)
+{
+    uint32_t o;
+    return w->sym && !symmap_lookup(w->sym, label, &o) ? 0x08000000u | o : 0;
+}
+
 int world_init(World *w, const Rom *rom, const SymMap *sym, const char **err)
 {
     memset(w, 0, sizeof *w);
-    w->rom = rom; w->sym = sym;
+    w->rom = rom; w->code = rom; w->sym = sym;
     if (symmap_lookup(sym, "gMapGroups", &w->map_groups) ||
         symmap_lookup(sym, "gObjectEventGraphicsInfoPointers", &w->gfx_info_ptrs) ||
         symmap_lookup(sym, "sObjectEventSpritePalettes", &w->sprite_pals) ||

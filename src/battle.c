@@ -115,7 +115,7 @@ static void ctx(int atk, int def) { memset(&C, 0, sizeof C); C.atk = atk; C.def 
 
 static int cpy(uint8_t *d, int n, int max, const uint8_t *s) { while (s && *s != 0xFF && n < max - 1) d[n++] = *s++; return n; }
 static int cpys(uint8_t *d, int n, int max, const char *s) { uint8_t t[96]; gen3_encode(s, t, sizeof t); return cpy(d, n, max, t); }
-static const uint8_t *rom_ptr(Game *g, uint32_t w) { const Rom *r = g->world->rom; return (w >> 24) == 8 && (w & 0xFFFFFF) < r->size ? r->data + (w & 0xFFFFFF) : NULL; }
+static const uint8_t *rom_ptr(Game *g, uint32_t w) { const Rom *r = g->world->code; return (w >> 24) == 8 && (w & 0xFFFFFF) < r->size ? r->data + (w & 0xFFFFFF) : NULL; }
 
 /* nickname with the wild / foe marker: DE appends " (Wild)" / " (Gegner)", EN prefixes "Wild " / "Foe " */
 int bt_name(Game *g, int b, uint8_t *d, int n, int max)

@@ -12,12 +12,7 @@ enum { MV_CUT = 15, MV_FLY = 19, MV_SURF = 57, MV_STRENGTH = 70, MV_FLASH = 148,
        MV_SOFTBOILED = 135, MV_MILK_DRINK = 208, MV_SWEET_SCENT = 230, MV_ROCK_SMASH = 249, MV_WATERFALL = 127 };
 enum { SONG_SURF = 305, SONG_CYCLING = 282 };
 
-static uint32_t symo(const Game *g, const char *n)
-{
-    uint32_t o;
-    return symmap_lookup(g->world->sym, n, &o) ? 0 : o;
-}
-static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
+static uint32_t script_sym(const Game *g, const char *n) { return world_script(g->world, n); }
 static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }
 static int map_type(const Game *g) { return g->map.map_type; }
 static int outdoors(int t) { return t == 1 || t == 2 || t == 3 || t == 6; }

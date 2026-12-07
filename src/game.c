@@ -12,11 +12,6 @@ static uint32_t ptr_off(const Rom *r, uint32_t p)
     return (p >> 24) == 8 && (p & 0xFFFFFF) < r->size ? p & 0xFFFFFF : 0xFFFFFFFFu;
 }
 static int tgt(const Game *g) { return g->world->rom->profile && g->world->rom->profile->lang == LANG_DE; }
-static uint32_t sym(const Game *g, const char *name)
-{
-    uint32_t o;
-    return symmap_lookup(g->world->sym, name, &o) ? 0 : o;
-}
 
 /* ---- sprites --------------------------------------------------------------- */
 
@@ -214,7 +209,7 @@ static void init_objects(Game *g);
 
 static uint32_t map_script_entry(const Game *g, int type)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->code;
     uint32_t t = g->map.map_scripts, o;
     if ((t >> 24) != 8) return 0;
     for (o = t & 0xFFFFFF; o + 5 <= r->size && r->data[o]; o += 5)
@@ -233,7 +228,7 @@ static void run_sync(Game *g, uint32_t addr)
 /* {var, value, script} tables (ON_FRAME / ON_WARP_INTO): returns the first matching script */
 static uint32_t table_script(const Game *g, int type)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->code;
     uint32_t t = map_script_entry(g, type), o;
     if ((t >> 24) != 8) return 0;
     for (o = t & 0xFFFFFF; o + 8 <= r->size; o += 8) {
@@ -356,7 +351,7 @@ int game_init(Game *g, const World *w, int group, int num, int x, int y, const c
 
 void game_new(Game *g)
 {
-    uint32_t reset = sym(g, "EventScript_ResetAllMapFlags");
+    uint32_t reset = world_script(g->world, "EventScript_ResetAllMapFlags");
     int de = ui_de(g), k;
     memset(&g->save, 0, sizeof g->save);
     g->save.money = 3000;
@@ -367,7 +362,7 @@ void game_new(Game *g)
     g->save.trainer_id = (uint16_t)(rand() & 0xFFFF); g->save.secret_id = (uint16_t)(rand() & 0xFFFF);
     g->save.respawn_group = 4; g->save.respawn_num = 0; g->save.respawn_x = 8; g->save.respawn_y = 5;
     g->save.escape_group = -1;
-    if (reset) { script_start(g, 0x08000000u | reset, -1); script_run(g); g->script.active = 0; }
+    if (reset) { script_start(g, reset, -1); script_run(g); g->script.active = 0; }
     if (rom_family(g->world->rom) == FAM_FRLG) {
         game_warp(g, 4, 1, -1, 6, 6);                          /* MAP_PALLET_TOWN_PLAYERS_HOUSE_2F */
         g->facing = DIR_NORTH;
@@ -541,7 +536,7 @@ static int try_encounter(Game *g)
 
 static int trainer_id_of_script(const Game *g, uint32_t script, int *type)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->code;
     uint32_t o = ptr_off(r, script);
     if (o == 0xFFFFFFFFu || o + 4 > r->size || r->data[o] != 0x5C) return -1;
     *type = r->data[o + 1];
@@ -742,7 +737,7 @@ static uint32_t behavior_script(Game *g, unsigned b)
     };
     unsigned i;
     for (i = 0; i < sizeof t / sizeof *t; i++)
-        if (t[i].b == b) { uint32_t o = sym(g, t[i].name); return o ? 0x08000000u | o : 0; }
+        if (t[i].b == b) return world_script(g->world, t[i].name);
     return 0;
 }
 
@@ -854,9 +849,9 @@ static void mv_update(Game *g, int idx)
     }
     if (s->delay > 0) { s->delay--; return; }
     for (guard = 0; s->mv_pc && guard < 16; guard++) {
-        unsigned a = g->world->rom->data[s->mv_pc++];
+        unsigned a = g->world->code->data[s->mv_pc++];
         int frames = 0, d = -1;
-        if (a == 0xFE || s->mv_pc >= g->world->rom->size) { s->mv_pc = 0; return; }
+        if (a == 0xFE || s->mv_pc >= g->world->code->size) { s->mv_pc = 0; return; }
         if (a <= 7) d = dir4[a & 3];                                               /* face (fast) */
         else if (a >= 0x08 && a <= 0x0B) { d = dir4[a - 0x08]; frames = 64; }      /* walk slower */
         else if (a >= 0x0C && a <= 0x0F) { d = dir4[a - 0x0C]; frames = 32; }      /* walk slow */

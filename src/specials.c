@@ -434,7 +434,7 @@ void specials_render_overlay(Game *g, uint32_t *fb)
 
 /* ---- Safari Zone ---------------------------------------------------------------------------- */
 
-static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
+static uint32_t script_sym(const Game *g, const char *n) { return world_script(g->world, n); }
 
 int safari_step(Game *g)
 {
@@ -497,7 +497,7 @@ static unsigned rematch_tier(const Game *g, int idx, int *tier_out)
 
 static unsigned obj_trainer_id(const Game *g, int i)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->code;
     uint32_t s = g->map.obj[i].script;
     if ((s >> 24) != 8) return 0;
     s &= 0xFFFFFF;

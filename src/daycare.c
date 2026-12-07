@@ -12,7 +12,6 @@ enum { SP_DITTO = 132, SP_NIDORAN_F = 29, SP_NIDORAN_M = 32, SP_ILLUMISE = 387, 
 enum { EGG_GROUP_UNDISCOVERED = 15, EGG_GROUP_DITTO = 13 };
 #define EGG_GENDER_MALE 0x8000
 
-static uint32_t symo(const Game *g, const char *n) { uint32_t o; return symmap_lookup(g->world->sym, n, &o) ? 0 : o; }
 static unsigned rnd16(void) { return (unsigned)(rand() & 0xFFFF); }
 
 /* ---- eggs ----------------------------------------------------------------------------- */
@@ -284,7 +283,7 @@ int daycare_special(Game *g, const char *nm, unsigned *ret)
 
 /* ---- per-step counters ---------------------------------------------------------------------- */
 
-static uint32_t script_sym(const Game *g, const char *n) { uint32_t o = symo(g, n); return o ? 0x08000000u | o : 0; }
+static uint32_t script_sym(const Game *g, const char *n) { return world_script(g->world, n); }
 
 /* Called after every step the player takes (not on forced movement). Returns 1 if a script/screen started. */
 int daycare_step(Game *g)

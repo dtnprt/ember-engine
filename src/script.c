@@ -202,7 +202,7 @@ static uint32_t std_script(Game *g, unsigned n)
 {
     uint32_t tbl = symo(g, "gStdScripts");
     if (!tbl || n >= 10) return 0;
-    return rom_u32(g->world->rom, tbl + n * 4);
+    return rom_u32(g->world->code, tbl + n * 4);
 }
 
 /* pick the command table of the game's family (FireRed/LeafGreen or Ruby/Sapphire) */
@@ -227,7 +227,7 @@ void script_start(Game *g, uint32_t addr, int talk_obj)
     if (!inited) init_handlers();
     mod_script_reset();
     memset(s, 0, sizeof *s);
-    R = g->world->rom;
+    R = g->world->code;
     if (rom_target(addr) == 0xFFFFFFFFu) return;
     s->active = 1; s->pc = addr & 0xFFFFFF; s->talk_obj = talk_obj;
     if (talk_obj >= 0 && talk_obj < g->map.nobj) g->save.svars[0xF] = g->map.obj[talk_obj].local_id;
@@ -375,8 +375,8 @@ void script_run(Game *g)
 {
     Script *s = &g->script;
     int guard = 0;
-    R = g->world->rom;
-    script_set_family(rom_family(R));
+    R = g->world->code;
+    script_set_family(rom_family(g->world->rom));
     if (!inited) init_handlers();
     while (s->active && guard++ < 20000) {
         unsigned op, i;

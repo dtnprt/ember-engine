@@ -386,7 +386,7 @@ void menu_open_choice(Game *g, int x, int y, const uint8_t *const *texts, const 
 
 void menu_open_shop(Game *g, uint32_t list)
 {
-    const Rom *r = g->world->rom;
+    const Rom *r = g->world->code;
     Ui *u = &g->ui;
     uint32_t o = list & 0xFFFFFF;
     int n = 0;
