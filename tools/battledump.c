@@ -2,15 +2,15 @@
  * to check the ROM strings, placeholders and the event order by eye. */
 #include "../src/game.h"
 #include "../src/gen3text.h"
+#include "toolboot.h"
 #include <stdio.h>
 #include <stdlib.h>
 int main(int argc, char **argv)
 {
-    Rom rom; const char *err; SymMap *sym; World w; static Game g;
+    Rom rom; const char *err; static World w; static Game g;
     int n, total = argc > 3 ? atoi(argv[3]) : 4, seen = -1;
-    if (argc < 3 || rom_load(&rom, argv[1], &err) || !rom.profile) return 1;
-    sym = symmap_open(argv[2], &rom);
-    if (!sym || world_init(&w, &rom, sym, &err)) return 1;
+    if (argc < 3) { fprintf(stderr, "usage: battledump PACK|ROM map_dir [battles] [seed]\n"); return 2; }
+    if (tool_world(&w, &rom, argv[1], argv[2], &err)) { fprintf(stderr, "%s\n", err); return 1; }
     srand(argc > 4 ? atoi(argv[4]) : 3);
     for (n = 0; n < total; n++) {
         int frames = 0, k;

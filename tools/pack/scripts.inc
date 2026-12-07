@@ -247,7 +247,7 @@ static void scripts_discover(void)
     if (!(sflags = calloc(rom.size, 1))) die("out of memory");
     for (i = 0; i < nsmaps; i++) {
         Map m;
-        if (map_load(&world, smaps[i].group, smaps[i].num, &m)) continue;
+        if (rom_map_load(&world, smaps[i].group, smaps[i].num, &m)) continue;
         if (valid_ptr(m.map_scripts)) {
             uint32_t t = m.map_scripts & 0xFFFFFF, o;
             const char *s = symmap_name_at(sym, t);

@@ -68,7 +68,6 @@ int      bt_name(Game *g, int b, uint8_t *d, int n, int max);
 BtEvent *bt_event(Game *g);
 BtEvent *bt_msg(Game *g, int id);
 BtEvent *bt_say(Game *g, const char *de, const char *en);
-uint32_t bt_sym(const Game *g, const char *n);
 int      move_usable(Game *g, int b, int slot, int quiet);   /* 1 if the move in slot can be chosen */
 int      any_move_usable(Game *g, int b);
 int      can_switch_out(Game *g, int b, int quiet);

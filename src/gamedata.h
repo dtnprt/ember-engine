@@ -119,6 +119,5 @@ const uint8_t *game_text(const World *w, const char *key, int idx);
 int  game_text_count(const World *w, const char *key);
 TextList *gamedata_text_list(GameData *d, const char *key, int n);      /* creates (or returns) a list */
 void gamedata_text_set(TextList *l, int i, const uint8_t *s, int len);  /* copies; len includes the 0xFF */     /* loaded on first use */
-int  gamedata_from_rom(const World *w, GameData *d);
 void gamedata_free(GameData *d);
 #endif

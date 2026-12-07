@@ -11,6 +11,7 @@
 #include "../src/text.h"
 #include "../src/zip.h"
 #include "../src/gamedata.h"
+#include "../src/romread.h"
 #include "../src/gen3text.h"
 #include "../src/packbuild.h"
 #include <stdarg.h>
@@ -360,7 +361,7 @@ static const char *obj_name(unsigned id)
 
 static int write_overworld_gfx(void)
 {
-    int n = world_object_gfx_count(&world), i, k, cnt = 0;
+    int n = rom_object_gfx_count(&world), i, k, cnt = 0;
     DoorGfx *doors;
     Sprite s;
     Out *f;
@@ -369,7 +370,7 @@ static int write_overworld_gfx(void)
     oprintf(f, "-- object event graphics: the id is the number map objects use\nreturn {\n  count = %d,\n", n);
     for (i = 0; i < n; i++) {
         char base[160];
-        if (world_object_gfx(&world, (unsigned)i, &s)) { sprite_free(&s); continue; }
+        if (rom_object_gfx(&world, (unsigned)i, &s)) { sprite_free(&s); continue; }
         snprintf(base, sizeof base, "gfx/objects/%s", obj_name((unsigned)i));
         write_strip(base, &s, 1);
         oprintf(f, "  {id = %d, name = \"%s\"},\n", i, obj_name((unsigned)i));
@@ -378,10 +379,10 @@ static int write_overworld_gfx(void)
     }
     oprintf(f, "}\n");
     close_out(f);
-    if (!world_surf_blob(&world, &s)) write_strip("gfx/field/surf_blob", &s, 0);
+    if (!rom_surf_blob(&world, &s)) write_strip("gfx/field/surf_blob", &s, 0);
     sprite_free(&s);
 
-    n = world_doors(&world, &doors);
+    n = rom_doors(&world, &doors);
     f = open_out("gfx/doors/index.lua");
     oprintf(f, "-- door animations: 3 frames, 16x16 or 16x32 (large); tile palettes are slots of the map's tilesets\nreturn {\n");
     for (i = 0; i < n; i++) {
@@ -423,7 +424,7 @@ static void write_text(void)
     uint32_t prev[16];
     Out *f;
     int c, x, y;
-    if (!t || textres_load(t, &world)) die("cannot read the font");
+    if (!t || textres_rom(t, &world)) die("cannot read the font");
     mkdirs("gfx/font"); mkdirs("gfx/ui");
     if (!(img = calloc(GLYPH_W * 16 * GLYPH_H * 16, 1))) die("out of memory");
     for (c = 0; c < 256; c++)
@@ -902,7 +903,8 @@ static int pack_main(int argc, char **argv)
         size_t np, ml = strlen(mapdir);
         const RomProfile *pr = rom_profiles(&np);
         int m;
-        snprintf(hack_refs, sizeof hack_refs, "%s%sfirered_us_rev0.refs", mapdir, ml && mapdir[ml - 1] != '/' ? "/" : "");
+        if (strstr(mapdir, ".map")) { const char *sl = strrchr(mapdir, '/'); ml = sl ? (size_t)(sl - mapdir + 1) : 0; }   /* a map file: its folder */
+        snprintf(hack_refs, sizeof hack_refs, "%.*s%sfirered_us_rev0.refs", (int)ml, mapdir, ml && mapdir[ml - 1] != '/' ? "/" : "");
         m = symmap_refs_match(hack_refs, rom.data, rom.size);
         if (m < 600) die(m ? "unknown ROM (not close enough to FireRed USA Rev 0)" : "unknown ROM (supported: Pokemon FireRed / LeafGreen / Ruby)");
         rom.profile = &pr[0]; rom.hack = 1;
@@ -910,7 +912,7 @@ static int pack_main(int argc, char **argv)
     }
     if (!(sym = symmap_open(mapdir, &rom))) die("no symbol map for this ROM");
     if (rom.hack) printf("  %d tables moved by the hack\n", symmap_follow_refs(sym, hack_refs, rom.data, rom.size, 1));
-    if (world_init(&world, &rom, sym, &err)) die(err);
+    if (rom_world_init(&world, &rom, sym, &err)) die(err);
     snprintf(out, sizeof out, "%s", argv[2]);
     {
         size_t l = strlen(out);
@@ -932,7 +934,7 @@ static int pack_main(int argc, char **argv)
             for (i = 0; i < ngroups; i++) if (starts[i] > starts[g] && starts[i] < end) end = starts[i];
             for (n = 0; starts[g] + (uint32_t)n * 4 < end && n < 256; n++) {
                 Map m;
-                if (map_load(&world, g, n, &m)) break;
+                if (rom_map_load(&world, g, n, &m)) break;
                 map_free(&m);
                 smaps[nsmaps].group = g; smaps[nsmaps].num = n; nsmaps++;
             }
@@ -945,7 +947,7 @@ static int pack_main(int argc, char **argv)
         int i;
         for (i = 0; i < nsmaps; i++) {
             Map m;
-            if (map_load(&world, smaps[i].group, smaps[i].num, &m)) continue;
+            if (rom_map_load(&world, smaps[i].group, smaps[i].num, &m)) continue;
             write_map(smaps[i].group, smaps[i].num, &m, f);
             map_free(&m);
             nmaps++;

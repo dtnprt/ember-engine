@@ -25,7 +25,7 @@ $(OUT)/ember-windows.zip: $(OUT)/ember.exe
 	rm -rf $(PKG) $@ && mkdir -p $(PKG)/data $(PKG)/mods
 	cp $(OUT)/ember.exe $(SDL)/bin/SDL2.dll $(PKG)/
 	cp data/*.map data/*.refs $(PKG)/data/
-	cp -r mods/lib mods/export mods/README.md $(PKG)/mods/
+	cp -r mods/lib mods/README.md $(PKG)/mods/
 	cp LICENSE $(PKG)/LICENSE.txt
 	cp docs/windows.txt $(PKG)/README.txt
 	cd $(OUT) && zip -qr ember-windows.zip ember-windows

@@ -16,12 +16,6 @@
 
 /* ---- small helpers ---------------------------------------------------------------------------- */
 
-static uint32_t symo(const World *w, const char *n)
-{
-    uint32_t o;
-    return symmap_lookup(w->sym, n, &o) ? 0 : o;
-}
-uint32_t bt_sym(const Game *g, const char *n) { return symo(g->world, n); }
 
 int rnd(Battle *b, int n)
 {

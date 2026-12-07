@@ -584,27 +584,13 @@ int main(int argc, char **argv)
         lib[strlen(lib) - 10] = 0;
         SDL_free(base);
         mod_set_lib_dir(lib);
-        mod_set_pack_mode(1);
     }
-    {
-        Pack *pk = pack_open(pack_path, &err);
-        if (!pk || pack_rom_stub(pk, &rom, &err)) { snprintf(msg, sizeof msg, "%s\n%s", pack_path, err); fatal_screen(msg); return 1; }
-        world_init_pack(&world, &rom, pk);
-    }
+    if (game_open_pack(&world, &rom, pack_path, &err)) { snprintf(msg, sizeof msg, "%s\n%s", pack_path, err); fatal_screen(msg); return 1; }
     if (mod_arg) {
-        if (mod_load(mod_arg, &rom, NULL, &err)) { fatal_screen(err); return 1; }
+        if (mod_load(mod_arg, &rom, &err)) { fatal_screen(err); return 1; }
         printf("mod %s loaded\n", mod_name());
     }
-    {                                                         /* Ember-Only scripts, then the scripts, sound, assets */
-        Rom *cm; uint32_t scr;
-        script_set_family(rom_family(&rom));
-        mod_runtime(&rom, NULL);
-        pack_lua_files(world.pack, mod_pack_file);
-        if (pack_scripts(world.pack, &world, script_cmd_find, mod_named_scripts) < 0) fprintf(stderr, "pack: script errors\n");
-        if ((cm = pack_script_memory(world.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
-        if (pack_sound(world.pack, &world) < 0) fprintf(stderr, "pack: sound errors\n");
-        if (pack_assets(world.pack, &world) < 0) fprintf(stderr, "pack: asset errors\n");
-    }
+    if (game_boot_pack(&world, &err)) { snprintf(msg, sizeof msg, "%s\n%s", pack_path, err); fatal_screen(msg); return 1; }
     if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }
     srand((unsigned)SDL_GetTicks() ^ (unsigned)(uintptr_t)&game);

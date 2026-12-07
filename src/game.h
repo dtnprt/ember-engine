@@ -311,6 +311,11 @@ int  field_weather(const Game *g);
 int  field_map_is_dark(const Game *g);
 int  field_player_gfx(const Game *g);   /* 0 if the tile has a door animation */
 
+/* a game pack as the world: game_open_pack opens it (stub: a ROM without data that carries the game profile);
+   mods load after it; game_boot_pack then runs the pack's Ember-Only scripts and assembles its scripts, sound
+   and assets. 0 on success, else -1 and *err. */
+int  game_open_pack(World *w, Rom *stub, const char *pack_path, const char **err);
+int  game_boot_pack(World *w, const char **err);
 int  game_init(Game *g, const World *w, int group, int num, int x, int y, const char **err);
 void game_new(Game *g);                         /* new game: player's room, fresh flags */
 void game_free(Game *g);

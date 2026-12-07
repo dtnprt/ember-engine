@@ -3,6 +3,8 @@
 #include "gamedata.h"
 #include "gfx.h"
 #include "frconst.h"
+#include "pack.h"
+#include "mod.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1434,4 +1436,29 @@ overlay:
             fb[i] = 0xFF000000u | b << 16 | gg << 8 | r;
         }
     }
+}
+
+/* ---- starting from a game pack ------------------------------------------------------------------------------ */
+
+int game_open_pack(World *w, Rom *stub, const char *pack_path, const char **err)
+{
+    Pack *p = pack_open(pack_path, err);
+    if (!p) return -1;
+    if (pack_rom_stub(p, stub, err)) { pack_close(p); return -1; }
+    world_init_pack(w, stub, p);
+    return 0;
+}
+
+int game_boot_pack(World *w, const char **err)
+{
+    Rom *cm;
+    uint32_t scr;
+    script_set_family(rom_family(w->rom));
+    if (mod_runtime(w->rom)) { *err = "pack: cannot start the Lua runtime"; return -1; }
+    pack_lua_files(w->pack, mod_pack_file);
+    if (pack_scripts(w->pack, w, script_cmd_find, mod_named_scripts) < 0) { *err = "pack: errors in the scripts (see the log)"; return -1; }
+    if ((cm = pack_script_memory(w->pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
+    if (pack_sound(w->pack, w) < 0) { *err = "pack: errors in the sound data (see the log)"; return -1; }
+    if (pack_assets(w->pack, w) < 0) { *err = "pack: errors in gfx/assets.lua (see the log)"; return -1; }
+    return 0;
 }

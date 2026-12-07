@@ -82,10 +82,11 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   reimplemented (see Lua).
 - [x] **Lua 5.4 mods** (`--mod DIR`, mods/README.md): ROM access, symbols, free-space alloc, event scripts as Lua
   coroutines running the game's own script commands, map/event lib, text encoder, constants from pret.
-- [ ] Data API: wild encounters, learnsets, evolutions, base stats, trades, marts, trainers; new maps from Lua.
+- [ ] Data API: wild encounters, learnsets, evolutions, base stats, trades, marts, trainers; new maps from Lua
+  (now: edit the pack's data/*.lua and maps/*.lua; mod packs with base = "<id>" to come).
 - [ ] Mod "leafgreen": LeafGreen gameplay on a FireRed ROM (wild tables, trades, prizes, Deoxys form).
-- [x] Script export: ROM scripts -> readable Lua (`--export-lua DIR`, mods/export), local only. Verified: the
-  exported Pallet Town scripts run in the game in place of the ROM ones.
+- [x] Script export: ROM scripts -> readable Lua (`--export-lua DIR`, mods/export); replaced by ember-pack's
+  scripts/ (the exporter was removed with the ROM mode).
 - [ ] Ultra Violet as a Lua mod (converter from the user's IPS + US ROM, German texts), playable on the German ROM.
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
 - [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an
@@ -173,9 +174,15 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
       Pokémon/trainer pictures, icons, window frames, Seagallop warps; ROM vs pack identical (5525 checks FR,
       tools/scenecheck: 5936 cut-scene frames FR + LG, story frames)
 - [x] audio (songs + voicegroups + samples + cries; render-compared bit-exact, FR DE/US and Rubin)
-- [ ] remove ROM code from the engine (pack-only engine; the ROM mode becomes ember-pack's job)
+- [x] remove ROM code from the engine: the engine plays packs only (game_open_pack/game_boot_pack, no ROM data,
+      no symbol map); the ROM readers live in src/romread.c for ember-pack; tools take a pack or a ROM (its pack
+      is built into build/packs/); the ROM-patching mod API, mods/export, mods/test(_data), map.lua, data.lua and
+      tools/viewer are gone (story, cut scenes, worldtest, battletest, Ember-Only and a mod checked from packs)
 - [ ] fonts/text window graphics and the remaining battle UI graphics through the same asset list
-- [ ] first-start: build the pack automatically from a ROM next to the binary
+- [x] first-start: build the pack automatically from a ROM next to the binary (ember-pack linked in,
+      src/packbuild.c; rebuilt when the manifest's packer version is older)
+- [ ] first-start on Android/Switch: a "building the game pack" screen instead of a black one (a few seconds)
+- [ ] mod hooks (ember.on): no engine events are wired yet
 - [ ] GBA export: pack -> pret decomp export -> GBA ROM (see spec "Back to the GBA"); Ember-Only scripts excluded
 - [ ] ember-edit: compact editor for Linux/Windows: ROM -> pack, pack -> ROM (via GBA export), edit maps,
       events, scripts, data, graphics; mods as packs on top of a base pack

@@ -26,6 +26,7 @@
 #include "../src/battle_int.h"
 #include "../src/png.h"
 #include "../src/pack.h"
+#include "toolboot.h"
 #include "../src/mod.h"
 #include "../src/gen3text.h"
 #include <stdio.h>
@@ -1340,7 +1341,7 @@ static void run_line(char *ln)
 
 int main(int argc, char **argv)
 {
-    Rom rom; const char *err; SymMap *sym;
+    Rom rom; const char *err;
     const char *steps = NULL, *load = NULL, *pack_dir = NULL;
     FILE *f;
     char ln[512];
@@ -1353,29 +1354,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-vv")) verbose = 2;
         else if (!strcmp(argv[i], "-b")) bt_log = 1;
     }
-    if (argc >= 4 && !strcmp(argv[1], "-")) {                /* ROM "-": the pack alone */
-        Pack *p;
-        if (!pack_dir || !(p = pack_open(pack_dir, &err)) || pack_rom_stub(p, &rom, &err)) { fprintf(stderr, "%s\n", pack_dir ? err : "ROM - needs --pack"); return 2; }
-        sym = NULL;
-        world_init_pack(&W, &rom, p);
-    } else {
-        if (argc < 4 || rom_load(&rom, argv[1], &err) || !rom.profile) { fprintf(stderr, "usage: storybot ROM|- MAP STEPFILE [--pack PACK] [--load save] [--shots dir] [-v]\n"); return 2; }
-        sym = symmap_open(argv[2], &rom);
-        if (!sym || world_init(&W, &rom, sym, &err)) return 2;
-        if (pack_dir && !(W.pack = pack_open(pack_dir, &err))) { fprintf(stderr, "%s\n", err); return 2; }
-    }
+    if (argc < 4) { fprintf(stderr, "usage: storybot PACK|ROM MAP STEPFILE [--pack PACK] [--load save] [--shots dir] [-v]\n"); return 2; }
+    if (tool_world(&W, &rom, pack_dir ? pack_dir : argv[1], argv[2], &err)) { fprintf(stderr, "%s\n", err); return 2; }
     steps = argv[3];
-    if (W.pack) mod_set_pack_mode(1);
-    if (W.pack) {                                             /* a game pack: Ember-Only scripts, then the scripts */
-        Rom *cm; uint32_t scr;
-        script_set_family(rom_family(W.rom));
-        mod_runtime(&rom, sym);
-        pack_lua_files(W.pack, mod_pack_file);
-        if (pack_scripts(W.pack, &W, script_cmd_find, mod_named_scripts) < 0) return 2;
-        if ((cm = pack_script_memory(W.pack, &scr))) mod_set_code(cm, scr, scr + 0x10000, scr + 0x20000);
-        if (pack_sound(W.pack, &W) < 0 || pack_assets(W.pack, &W) < 0) return 2;
-        if (getenv("SB_ZERO_ROM")) memset(rom.data, 0, rom.size);   /* proves the pack needs no ROM data */
-    }
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);
     { const char *sm = getenv("SB_MAP"); int mg = 4, mn = 1; if (sm) { long v = cval(sm); mg = (int)(v >> 8); mn = (int)(v & 0xFF); } if (game_init(&g, &W, mg, mn, 6, 6, &err)) return 2; }

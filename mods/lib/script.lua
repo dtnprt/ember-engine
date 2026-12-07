@@ -1,10 +1,10 @@
--- Event scripts in Lua. A function made with script.new runs as a game script: every command below runs the
--- game's own script command (same behaviour as in the ROM) and returns when it has finished.
+-- Event scripts in Lua. A function given to script(label, fn) runs as the game pack's script <label>: every
+-- command below runs the game's own script command (same behaviour as on the GBA) and returns when it is done.
 --   local S = require("script")
---   local talk = S.new(function()
---     S.lock(); S.faceplayer()
+--   script("PalletTown_EventScript_Sign", function()
+--     S.cmd("lockall")
 --     if not S.flag(C.FLAG_X) then S.msgbox("Hallo {PLAYER}!") ; S.giveitem(C.ITEM_POTION) end
---     S.release()
+--     S.cmd("releaseall")
 --   end)
 local text = require("text")
 local C = require("const")
@@ -76,8 +76,11 @@ function S.giveitem(item, qty)                             -- the standard "obta
            .. S.asm("callstd", C.STD_OBTAIN_ITEM))
   return S.result() == 1
 end
-function S.goto_rom(off) ember.run(S.asm("goto", S.ptr(off))) end   -- continue in a ROM script (does not return)
+function S.goto_rom(off) ember.run(S.asm("goto", S.ptr(off))) end   -- continue at a script offset (does not return)
 function S.call_rom(off) ember.run(S.asm("call", S.ptr(off))) end
+local function label_addr(name) return ember.label(name) or error("unknown script label " .. name) end
+function S.goto_label(name) ember.run(S.asm("goto", label_addr(name))) end   -- continue in the pack's script <name>
+function S.call_label(name) ember.run(S.asm("call", label_addr(name))) end
 
 -- movement: list of movement action ids, ends with 0xFE
 function S.move(obj, actions)
