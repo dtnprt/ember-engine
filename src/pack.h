@@ -27,6 +27,11 @@ int   pack_text(Pack *p, TextRes *t);
 struct GameData;
 int   pack_gamedata(Pack *p, struct GameData *d);   /* the data/ Lua files */
 
+/* event scripts (scripts/): assembles them into the script memory and points w->code at it. 0 = done,
+   1 = the pack has none (scripts stay in the ROM), -1 = errors (reported on stderr). find = script_cmd_find. */
+int      pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **));
+uint32_t pack_script_label(Pack *p, const char *name);      /* script address (0x08xxxxxx) of a label, 0 if none */
+
 /* manifest values; def if missing */
 int   pack_manifest_int(Pack *p, const char *section, const char *key, int def);
 const char *pack_manifest_str(Pack *p, const char *section, const char *key, char *buf, size_t n);

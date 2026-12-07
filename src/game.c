@@ -723,6 +723,7 @@ void game_face_player(Game *g, int obj)
     if (obj >= 0 && obj < g->map.nobj) g->objs[obj].facing = opposite[g->facing];
 }
 
+/* labels used here must be in script_labels.inc (ember-pack keeps those scripts) */
 static uint32_t behavior_script(Game *g, unsigned b)
 {
     static const struct { unsigned b; const char *name; } t[] = {

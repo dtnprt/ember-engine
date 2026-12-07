@@ -2,7 +2,7 @@
  *   ember-pack ROM OUT.ember [SYMBOL_MAP_DIR]      (or a folder name instead of OUT.ember, for development)
  * All knowledge about ROM layouts belongs here; the engine only reads packs. Packs contain the ROM's content:
  * local use only, never commit or distribute them.
- * Stage 1: manifest, tilesets, layouts, maps (event scripts are still ROM addresses). */
+ * Maps, tilesets, graphics, texts, data tables and event scripts (scripts/, see pack/scripts.inc). */
 #include "../src/rom.h"
 #include "../src/symmap.h"
 #include "../src/world.h"
@@ -464,6 +464,8 @@ static void ostr(Out *f, const uint8_t *s, int max)    /* a game string as a Lua
     oputc(f, '"');
 }
 
+#include "pack/scripts.inc"
+
 static void write_texts(GameData *d)
 {
     static const char *const lists[] = { "stat_names", "credits", "elevator_floors", "seagallop_destinations", "std_strings", "placeholders" };
@@ -790,6 +792,9 @@ static void write_data(void)
 
 static const char *const dir_names[] = {"none", "south", "north", "west", "east", "dive", "emerge"};
 
+/* ", script = \"Label\"" for a script pointer (nothing for none) */
+#define LREF(p) (script_label(p) ? ", script = \"" : ""), (script_label(p) ? script_label(p) : ""), (script_label(p) ? "\"" : "")
+
 static void write_map(int group, int num, const Map *m, Out *index)
 {
     uint32_t hdr = m->header_off, lay = ptr_at(hdr), cn = ptr_at(hdr + 0x0C);
@@ -804,7 +809,11 @@ static void write_map(int group, int num, const Map *m, Out *index)
             song_name(m->music), m->music, m->mapsec, m->cave, m->weather, m->map_type, m->floor, m->battle_scene);
     oprintf(f, "  allow_bike = %s, allow_escape = %s, allow_run = %s, show_name = %d,\n",
             m->allow_bike ? "true" : "false", m->allow_escape ? "true" : "false", m->allow_run ? "true" : "false", m->show_name);
-    oprintf(f, "  map_scripts = 0x%08X,\n", (unsigned)m->map_scripts);
+    {
+        int k;
+        for (k = 0; k < nsmaps; k++)
+            if (smaps[k].group == group && smaps[k].num == num && smaps[k].table) oprintf(f, "  map_scripts = \"%s\",\n", smaps[k].tname);
+    }
     oprintf(f, "  connections = {\n");
     if (cn != 0xFFFFFFFFu) {                                   /* all of them, dive/emerge included */
         int n = (int)rom_u32(&rom, cn);
@@ -820,9 +829,9 @@ static void write_map(int group, int num, const Map *m, Out *index)
     for (i = 0; i < m->nobj; i++) {
         const ObjectEvent *o = &m->obj[i];
         oprintf(f, "    {id = %d, gfx = %d, x = %d, y = %d, elevation = %d, movement = %d, range_x = %d, range_y = %d, "
-                   "trainer_type = %d, trainer_range = %d, reveal_flag = %d, script = 0x%08X, flag = %d},\n",
+                   "trainer_type = %d, trainer_range = %d, reveal_flag = %d, flag = %d%s%s%s},\n",
                 o->local_id, o->gfx, o->x, o->y, o->elevation, o->movement, o->range_x, o->range_y,
-                o->trainer_type, o->trainer_range, o->reveal_flag, (unsigned)o->script, o->flag);
+                o->trainer_type, o->trainer_range, o->reveal_flag, o->flag, LREF(o->script));
     }
     oprintf(f, "  },\n  warps = {\n");
     for (i = 0; i < m->nwarp; i++) {
@@ -832,12 +841,15 @@ static void write_map(int group, int num, const Map *m, Out *index)
     }
     oprintf(f, "  },\n  triggers = {\n");
     for (i = 0; i < m->ncoord; i++)
-        oprintf(f, "    {x = %d, y = %d, var = %d, value = %d, script = 0x%08X},\n", m->coord[i].x, m->coord[i].y,
-                m->coord[i].var, m->coord[i].value, (unsigned)m->coord[i].script);
+        oprintf(f, "    {x = %d, y = %d, var = %d, value = %d%s%s%s},\n", m->coord[i].x, m->coord[i].y,
+                m->coord[i].var, m->coord[i].value, LREF(m->coord[i].script));
     oprintf(f, "  },\n  signs = {\n");
     for (i = 0; i < m->nbg; i++)
-        oprintf(f, "    {x = %d, y = %d, elevation = %d, kind = %d, data = 0x%08X},\n", m->bg[i].x, m->bg[i].y,
-                m->bg[i].elevation, m->bg[i].kind, (unsigned)m->bg[i].script);
+        if (m->bg[i].kind <= 4)
+            oprintf(f, "    {x = %d, y = %d, elevation = %d, kind = %d%s%s%s},\n", m->bg[i].x, m->bg[i].y,
+                    m->bg[i].elevation, m->bg[i].kind, LREF(m->bg[i].script));
+        else oprintf(f, "    {x = %d, y = %d, elevation = %d, kind = %d, data = 0x%08X},\n", m->bg[i].x, m->bg[i].y,
+                     m->bg[i].elevation, m->bg[i].kind, (unsigned)m->bg[i].script);
     oprintf(f, "  },\n}\n");
     close_out(f);
     oprintf(index, "  {group = %d, num = %d, id = \"%s\"},\n", group, num, id);
@@ -859,8 +871,6 @@ int main(int argc, char **argv)
         else { MKDIR(out); mkdirs("maps"); mkdirs("layouts"); mkdirs("tilesets"); }
     }
 
-    f = open_out("maps/index.lua");
-    oprintf(f, "-- all maps of the pack: group/num are the save game's map ids\nreturn {\n");
     {
         uint32_t starts[64];
         int ngroups, i;
@@ -869,16 +879,29 @@ int main(int argc, char **argv)
             if (p == 0xFFFFFFFFu || p >= world.map_groups) break;
             starts[ngroups] = p;
         }
+        smaps = calloc(64 * 256, sizeof *smaps);
         for (g = 0; g < ngroups; g++) {
             uint32_t end = world.map_groups;
             for (i = 0; i < ngroups; i++) if (starts[i] > starts[g] && starts[i] < end) end = starts[i];
-            for (n = 0; starts[g] + (uint32_t)n * 4 < end; n++) {
+            for (n = 0; starts[g] + (uint32_t)n * 4 < end && n < 256; n++) {
                 Map m;
                 if (map_load(&world, g, n, &m)) break;
-                write_map(g, n, &m, f);
                 map_free(&m);
-                nmaps++;
+                smaps[nsmaps].group = g; smaps[nsmaps].num = n; nsmaps++;
             }
+        }
+    }
+    scripts_discover();
+    f = open_out("maps/index.lua");
+    oprintf(f, "-- all maps of the pack: group/num are the save game's map ids\nreturn {\n");
+    {
+        int i;
+        for (i = 0; i < nsmaps; i++) {
+            Map m;
+            if (map_load(&world, smaps[i].group, smaps[i].num, &m)) continue;
+            write_map(smaps[i].group, smaps[i].num, &m, f);
+            map_free(&m);
+            nmaps++;
         }
     }
     oprintf(f, "}\n");
@@ -902,6 +925,7 @@ int main(int argc, char **argv)
         int nobj = write_overworld_gfx();
         write_text();
         write_data();
+        write_scripts();
         printf("  %d object graphics, surf blob, doors\n", nobj);
     }
     if (zw && zip_finish(zw)) die("cannot write the pack file");

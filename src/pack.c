@@ -23,6 +23,8 @@ struct Pack {
     MapEntry  *maps; int nmaps;
     int        tiles_primary, meta_primary, meta_total, pals_primary, pals_total;
     char      *obj_name[256]; int obj_count, obj_loaded;          /* gfx/objects/index.lua */
+    Rom        code;                                           /* assembled scripts (pack_scripts) */
+    int        labels;                                         /* registry ref: label -> offset in code */
 };
 
 const char *pack_dir(const Pack *p) { return p->dir; }
@@ -135,7 +137,7 @@ void pack_close(Pack *p)
     zip_close(p->zip);
     for (i = 0; i < p->nmaps; i++) free(p->maps[i].id);
     for (i = 0; i < 256; i++) free(p->obj_name[i]);
-    free(p->maps); free(p);
+    free(p->code.data); free(p->maps); free(p);
 }
 
 int pack_map_count(const Pack *p) { return p->nmaps; }
@@ -319,6 +321,20 @@ static int list_item(lua_State *L, int t, const char *k, int i)
     return 1;
 }
 
+/* a script reference in a map: a label (string), or an old pack's ROM address */
+static uint32_t field_script(Pack *p, int t, const char *k)
+{
+    uint32_t v = 0;
+    lua_getfield(p->L, t, k);
+    if (lua_type(p->L, -1) == LUA_TSTRING) {
+        if (!(v = pack_script_label(p, lua_tostring(p->L, -1))))
+            fprintf(stderr, "pack: unknown script %s\n", lua_tostring(p->L, -1));
+    } else if (lua_isinteger(p->L, -1)) v = (uint32_t)lua_tointeger(p->L, -1);
+    if (!v && lua_isnil(p->L, -1) && !strcmp(k, "script")) v = (uint32_t)fint(p->L, t, "data", 0);   /* old packs */
+    lua_pop(p->L, 1);
+    return v;
+}
+
 int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
 {
     const char *id = pack_map_id(p, group, num);
@@ -333,7 +349,7 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
     m->prim_tiles = p->tiles_primary; m->prim_meta = p->meta_primary; m->total_meta = p->meta_total;
     m->prim_pals = p->pals_primary; m->total_pals = p->pals_total;
     m->music = (uint16_t)fint(p->L, top, "music_id", 0);
-    m->map_scripts = (uint32_t)fint(p->L, top, "map_scripts", 0);
+    m->map_scripts = field_script(p, top, "map_scripts");
     m->mapsec = (uint8_t)fint(p->L, top, "mapsec", 0); m->cave = (uint8_t)fint(p->L, top, "cave", 0);
     m->weather = (uint8_t)fint(p->L, top, "weather", 0); m->map_type = (uint8_t)fint(p->L, top, "map_type", 0);
     m->floor = (uint8_t)fint(p->L, top, "floor", 0); m->battle_scene = (uint8_t)fint(p->L, top, "battle_scene", 0);
@@ -349,7 +365,7 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
         o->range_x = (uint8_t)fint(p->L, e, "range_x", 0); o->range_y = (uint8_t)fint(p->L, e, "range_y", 0);
         o->trainer_type = (uint8_t)fint(p->L, e, "trainer_type", 0); o->trainer_range = (uint8_t)fint(p->L, e, "trainer_range", 0);
         o->reveal_flag = (uint16_t)fint(p->L, e, "reveal_flag", 0);
-        o->script = (uint32_t)fint(p->L, e, "script", 0); o->flag = (uint16_t)fint(p->L, e, "flag", 0);
+        o->script = field_script(p, e, "script"); o->flag = (uint16_t)fint(p->L, e, "flag", 0);
         lua_pop(p->L, 1);
     }
     for (i = 1; list_item(p->L, top, "warps", i) && m->nwarp < (int)(sizeof m->warp / sizeof m->warp[0]); i++) {
@@ -367,7 +383,7 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
         e = lua_gettop(p->L);
         m->coord[m->ncoord].x = (int16_t)fint(p->L, e, "x", 0); m->coord[m->ncoord].y = (int16_t)fint(p->L, e, "y", 0);
         m->coord[m->ncoord].var = (uint16_t)fint(p->L, e, "var", 0); m->coord[m->ncoord].value = (uint16_t)fint(p->L, e, "value", 0);
-        m->coord[m->ncoord].script = (uint32_t)fint(p->L, e, "script", 0);
+        m->coord[m->ncoord].script = field_script(p, e, "script");
         m->ncoord++;
         lua_pop(p->L, 1);
     }
@@ -376,7 +392,7 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
         e = lua_gettop(p->L);
         b->x = (int16_t)fint(p->L, e, "x", 0); b->y = (int16_t)fint(p->L, e, "y", 0);
         b->elevation = (uint8_t)fint(p->L, e, "elevation", 0); b->kind = (uint8_t)fint(p->L, e, "kind", 0);
-        b->script = (uint32_t)fint(p->L, e, "data", 0);
+        b->script = b->kind <= 4 ? field_script(p, e, "script") : (uint32_t)fint(p->L, e, "data", 0);
         lua_pop(p->L, 1);
     }
     {   /* connections: neighbours' grids, walkable directions only */
@@ -1197,4 +1213,317 @@ int pack_gamedata(Pack *p, GameData *d)
     lua_settop(L, 0);
     pack_texts(p, d);
     return 0;
+}
+
+/* ---- event scripts (scripts/) ------------------------------------------------------------------------------
+ * The script files are Lua: one statement per script command (docs/pack-format.md, "Scripts"). Running them
+ * assembles the script memory the interpreter runs (World.code): commands in file order, then a data area with
+ * the texts, movement lists, mart lists and pointer tables they refer to. Labels are global. */
+
+typedef struct { uint8_t *d; size_t n, cap; } SBuf;
+static struct {
+    SBuf code, data;
+    struct { uint8_t in_data; uint32_t pos, doff; char *label; } *fx;
+    int nfx, capfx;
+    int (*find)(const char *, const char **);
+    int labels, texts;                                      /* registry refs: name -> offset, text -> data offset */
+} SA;
+#define DATA_LABEL 0x40000000u
+
+static void sb_put(SBuf *b, const void *d, size_t n)
+{
+    if (b->n + n > b->cap) {
+        size_t c = b->cap ? b->cap : 65536;
+        while (c < b->n + n) c *= 2;
+        b->d = realloc(b->d, c); b->cap = c;
+    }
+    if (b->d) memcpy(b->d + b->n, d, n);
+    b->n += n;
+}
+static void sb_le(SBuf *b, uint32_t v, int n) { uint8_t t[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)}; sb_put(b, t, (size_t)n); }
+
+static void s_fix(int in_data, const char *label, uint32_t doff)
+{
+    SBuf *b = in_data ? &SA.data : &SA.code;
+    if (SA.nfx == SA.capfx) { SA.capfx = SA.capfx ? SA.capfx * 2 : 8192; SA.fx = realloc(SA.fx, (size_t)SA.capfx * sizeof *SA.fx); }
+    SA.fx[SA.nfx].in_data = (uint8_t)in_data; SA.fx[SA.nfx].pos = (uint32_t)b->n; SA.fx[SA.nfx].doff = doff;
+    SA.fx[SA.nfx].label = NULL;
+    if (label) { size_t n = strlen(label) + 1; if ((SA.fx[SA.nfx].label = malloc(n))) memcpy(SA.fx[SA.nfx].label, label, n); }
+    SA.nfx++;
+    sb_le(b, 0, 4);
+}
+
+static int is_tagged(lua_State *L, int i, const char *tag)
+{
+    int r;
+    lua_getfield(L, i, tag);
+    r = !lua_isnil(L, -1);
+    lua_pop(L, 1);
+    return r;
+}
+
+/* a 4-byte value: a number, a text (string), a label, a mart list, a movement list (plain table) */
+static void s_value4(lua_State *L, int i, int in_data)
+{
+    SBuf *b = in_data ? &SA.data : &SA.code;
+    i = lua_absindex(L, i);
+    if (lua_isinteger(L, i)) { sb_le(b, (uint32_t)lua_tointeger(L, i), 4); return; }
+    if (lua_isboolean(L, i)) { sb_le(b, (uint32_t)lua_toboolean(L, i), 4); return; }
+    if (lua_type(L, i) == LUA_TSTRING) {                     /* text: encoded once */
+        uint32_t off;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, SA.texts);
+        lua_pushvalue(L, i);
+        lua_rawget(L, -2);
+        if (lua_isinteger(L, -1)) off = (uint32_t)lua_tointeger(L, -1);
+        else {
+            static uint8_t t[8192];
+            int n = text_from_utf8(gen3_charmap(), lua_tostring(L, i), t, (int)sizeof t - 1);
+            off = (uint32_t)SA.data.n;
+            sb_put(&SA.data, t, (size_t)n + 1);
+            lua_pushvalue(L, i); lua_pushinteger(L, off); lua_rawset(L, -4);
+        }
+        lua_pop(L, 2);
+        s_fix(in_data, NULL, off);
+        return;
+    }
+    if (!lua_istable(L, i)) { luaL_error(L, "bad script argument (%s)", luaL_typename(L, i)); return; }
+    lua_getfield(L, i, "__label");
+    if (lua_isstring(L, -1)) { s_fix(in_data, lua_tostring(L, -1), 0); lua_pop(L, 1); return; }
+    lua_pop(L, 1);
+    if (is_tagged(L, i, "__native")) { sb_le(b, 0, 4); return; }
+    {
+        int mart = is_tagged(L, i, "__mart"), k, n = (int)lua_rawlen(L, i);
+        uint32_t off = (uint32_t)SA.data.n;
+        for (k = 1; k <= n; k++) {
+            lua_rawgeti(L, i, k);
+            sb_le(&SA.data, (uint32_t)luaL_checkinteger(L, -1), mart ? 2 : 1);
+            lua_pop(L, 1);
+        }
+        sb_le(&SA.data, mart ? 0 : 0xFE, mart ? 2 : 1);
+        s_fix(in_data, NULL, off);
+    }
+}
+
+static int s_emit(lua_State *L, int op, const char *sizes)
+{
+    char tb[16];
+    int i = 1, nargs = lua_gettop(L);
+    uint8_t o = (uint8_t)op;
+    if (*sizes == 'V') {                                    /* trainerbattle: type trainer local pointers... */
+        int k, np = nargs - 3;
+        snprintf(tb, sizeof tb, "122");
+        for (k = 0; k < np && k < 8; k++) strcat(tb, "4");
+        sizes = tb;
+    }
+    sb_put(&SA.code, &o, 1);
+    for (; *sizes; sizes++, i++) {
+        int n = *sizes - '0';
+        if (n == 4) s_value4(L, i, 0);
+        else sb_le(&SA.code, (uint32_t)(lua_isboolean(L, i) ? lua_toboolean(L, i) : luaL_optinteger(L, i, 0)), n);
+    }
+    return 0;
+}
+
+static int l_s_cmd(lua_State *L) { return s_emit(L, (int)lua_tointeger(L, lua_upvalueindex(1)), lua_tostring(L, lua_upvalueindex(2))); }
+
+static int l_s_index(lua_State *L)                          /* env.<name>: a command, else a label */
+{
+    const char *k = luaL_checkstring(L, 2), *sz;
+    char n[64];
+    int op = SA.find(k, &sz);
+    if (op < 0 && strlen(k) < sizeof n && k[0] && k[strlen(k) - 1] == '_') {
+        snprintf(n, sizeof n, "%s", k); n[strlen(n) - 1] = 0;
+        op = SA.find(n, &sz);
+    }
+    if (op >= 0) {
+        lua_pushinteger(L, op); lua_pushstring(L, sz);
+        lua_pushcclosure(L, l_s_cmd, 2);
+        lua_pushvalue(L, 2); lua_pushvalue(L, -2); lua_rawset(L, 1);   /* cache */
+        return 1;
+    }
+    lua_createtable(L, 0, 1);
+    lua_pushvalue(L, 2); lua_setfield(L, -2, "__label");
+    return 1;
+}
+
+static void s_define(lua_State *L, const char *name, uint32_t v)
+{
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SA.labels);
+    lua_getfield(L, -1, name);
+    if (!lua_isnil(L, -1)) { luaL_error(L, "label %s defined twice", name); return; }
+    lua_pop(L, 1);
+    lua_pushinteger(L, v); lua_setfield(L, -2, name);
+    lua_pop(L, 1);
+}
+
+static int l_s_label(lua_State *L) { s_define(L, luaL_checkstring(L, 1), (uint32_t)SA.code.n); return 0; }
+
+static int l_s_msgbox(lua_State *L)                         /* msgbox(text, type) = loadword 0, text; callstd type */
+{
+    const char *sz;
+    int lw = SA.find("loadword", &sz), cs = SA.find("callstd", &sz);
+    uint8_t b;
+    if (lw < 0 || cs < 0) return luaL_error(L, "msgbox: no loadword/callstd");
+    b = (uint8_t)lw; sb_put(&SA.code, &b, 1); b = 0; sb_put(&SA.code, &b, 1);
+    s_value4(L, 1, 0);
+    b = (uint8_t)cs; sb_put(&SA.code, &b, 1); b = (uint8_t)luaL_checkinteger(L, 2); sb_put(&SA.code, &b, 1);
+    return 0;
+}
+
+static int l_s_tag(lua_State *L)                            /* mart{...}, native"Name": tagged tables */
+{
+    const char *tag = lua_tostring(L, lua_upvalueindex(1));
+    if (!lua_istable(L, 1)) { lua_createtable(L, 0, 1); lua_pushvalue(L, 1); lua_setfield(L, -2, "name"); lua_replace(L, 1); }
+    lua_pushboolean(L, 1); lua_setfield(L, 1, tag);
+    lua_settop(L, 1);
+    return 1;
+}
+
+static void s_align(void) { while (SA.data.n & 3) sb_le(&SA.data, 0, 1); }
+
+static int l_s_pointers(lua_State *L)                       /* pointers(name, {refs}): a table of 4-byte pointers */
+{
+    const char *name = luaL_checkstring(L, 1);
+    int k, n;
+    luaL_checktype(L, 2, LUA_TTABLE);
+    s_align();
+    s_define(L, name, (uint32_t)SA.data.n | DATA_LABEL);
+    n = (int)lua_rawlen(L, 2);
+    for (k = 1; k <= n; k++) { lua_rawgeti(L, 2, k); s_value4(L, -1, 1); lua_pop(L, 1); }
+    return 0;
+}
+
+/* mapscripts(name, { {type, script}, {type, { {var, value, script}, ... }} }) */
+static int l_s_mapscripts(lua_State *L)
+{
+    const char *name = luaL_checkstring(L, 1);
+    int k, n, j, m;
+    uint32_t sub[16] = {0};
+    luaL_checktype(L, 2, LUA_TTABLE);
+    n = (int)lua_rawlen(L, 2);
+    if (n > 16) return luaL_error(L, "too many map scripts");
+    for (k = 1; k <= n; k++) {                              /* the {var, value, script} tables first */
+        lua_rawgeti(L, 2, k);
+        lua_rawgeti(L, -1, 2);
+        if (lua_istable(L, -1) && !is_tagged(L, -1, "__label")) {
+            s_align();
+            sub[k - 1] = (uint32_t)SA.data.n | 0x80000000u;
+            m = (int)lua_rawlen(L, -1);
+            for (j = 1; j <= m; j++) {
+                lua_rawgeti(L, -1, j);
+                lua_rawgeti(L, -1, 1); sb_le(&SA.data, (uint32_t)luaL_checkinteger(L, -1), 2); lua_pop(L, 1);
+                lua_rawgeti(L, -1, 2); sb_le(&SA.data, (uint32_t)luaL_checkinteger(L, -1), 2); lua_pop(L, 1);
+                lua_rawgeti(L, -1, 3); s_value4(L, -1, 1); lua_pop(L, 2);
+            }
+            sb_le(&SA.data, 0, 2);
+        }
+        lua_pop(L, 2);
+    }
+    s_align();
+    s_define(L, name, (uint32_t)SA.data.n | DATA_LABEL);
+    for (k = 1; k <= n; k++) {
+        lua_rawgeti(L, 2, k);
+        lua_rawgeti(L, -1, 1); sb_le(&SA.data, (uint32_t)luaL_checkinteger(L, -1), 1); lua_pop(L, 1);
+        if (sub[k - 1]) s_fix(1, NULL, sub[k - 1] & 0x7FFFFFFFu);
+        else { lua_rawgeti(L, -1, 2); s_value4(L, -1, 1); lua_pop(L, 1); }
+        lua_pop(L, 1);
+    }
+    sb_le(&SA.data, 0, 1);
+    return 0;
+}
+
+static uint32_t s_label_value(lua_State *L, const char *name, uint32_t dbase, int *ok)
+{
+    uint32_t v = 0;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SA.labels);
+    lua_getfield(L, -1, name);
+    *ok = lua_isinteger(L, -1);
+    if (*ok) { v = (uint32_t)lua_tointeger(L, -1); v = v & DATA_LABEL ? dbase + (v & ~DATA_LABEL) : v; }
+    lua_pop(L, 2);
+    return v;
+}
+
+int pack_scripts(Pack *p, World *w, int (*find)(const char *, const char **))
+{
+    lua_State *L = p->L;
+    int n, i, env, nbad = 0;
+    uint32_t dbase;
+    if (p->code.data) { w->code = &p->code; return 0; }
+    lua_settop(L, 0);
+    if (load_table(p, "scripts/index.lua")) return 1;      /* no scripts: they stay in the ROM */
+    memset(&SA, 0, sizeof SA);
+    SA.find = find;
+    lua_newtable(L); SA.labels = luaL_ref(L, LUA_REGISTRYINDEX);
+    lua_newtable(L); SA.texts = luaL_ref(L, LUA_REGISTRYINDEX);
+    sb_le(&SA.code, 0, 4); sb_le(&SA.code, 0, 4);              /* offset 0 is no script */
+    lua_newtable(L); env = lua_gettop(L);
+    lua_createtable(L, 0, 1); lua_pushcfunction(L, l_s_index); lua_setfield(L, -2, "__index"); lua_setmetatable(L, env);
+    lua_pushcfunction(L, l_s_label); lua_setfield(L, env, "label");
+    lua_pushcfunction(L, l_s_msgbox); lua_setfield(L, env, "msgbox");
+    lua_pushstring(L, "__mart"); lua_pushcclosure(L, l_s_tag, 1); lua_setfield(L, env, "mart");
+    lua_pushstring(L, "__native"); lua_pushcclosure(L, l_s_tag, 1); lua_setfield(L, env, "native");
+    lua_pushcfunction(L, l_s_pointers); lua_setfield(L, env, "pointers");
+    lua_pushcfunction(L, l_s_mapscripts); lua_setfield(L, env, "mapscripts");
+    n = (int)lua_rawlen(L, 1);
+    for (i = 1; i <= n; i++) {
+        char rel[256];
+        size_t len;
+        uint8_t *src;
+        lua_rawgeti(L, 1, i);
+        snprintf(rel, sizeof rel, "scripts/%s", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        if (!(src = read_file(p, rel, &len))) { fprintf(stderr, "pack: %s missing\n", rel); nbad++; continue; }
+        if (luaL_loadbufferx(L, (const char *)src, len, rel, "t") == LUA_OK) {
+            lua_pushvalue(L, env); lua_setupvalue(L, -2, 1);
+            if (lua_pcall(L, 0, 0, 0) != LUA_OK) { fprintf(stderr, "pack: %s\n", lua_tostring(L, -1)); lua_pop(L, 1); nbad++; }
+        } else { fprintf(stderr, "pack: %s\n", lua_tostring(L, -1)); lua_pop(L, 1); nbad++; }
+        free(src);
+    }
+    lua_settop(L, 0);
+    /* lay out: code, then the data area; resolve the pointers */
+    while (SA.code.n & 3) sb_le(&SA.code, 0, 1);
+    dbase = (uint32_t)SA.code.n;
+    for (i = 0; i < SA.nfx; i++) {
+        uint8_t *at = (SA.fx[i].in_data ? SA.data.d : SA.code.d) + SA.fx[i].pos;
+        uint32_t v = dbase + SA.fx[i].doff;
+        if (SA.fx[i].label) {
+            int ok;
+            v = s_label_value(L, SA.fx[i].label, dbase, &ok);
+            if (!ok) { if (nbad++ < 10) fprintf(stderr, "pack: script label %s is not defined\n", SA.fx[i].label); }
+            free(SA.fx[i].label);
+        }
+        v = v ? 0x08000000u | v : 0;
+        at[0] = (uint8_t)v; at[1] = (uint8_t)(v >> 8); at[2] = (uint8_t)(v >> 16); at[3] = (uint8_t)(v >> 24);
+    }
+    free(SA.fx);
+    sb_put(&SA.code, SA.data.d, SA.data.n);
+    free(SA.data.d);
+    /* labels: final offsets */
+    lua_rawgeti(L, LUA_REGISTRYINDEX, SA.labels);
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        uint32_t v = (uint32_t)lua_tointeger(L, -1);
+        v = v & DATA_LABEL ? dbase + (v & ~DATA_LABEL) : v;
+        lua_pushvalue(L, -2); lua_pushinteger(L, v); lua_rawset(L, -5);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    luaL_unref(L, LUA_REGISTRYINDEX, SA.texts);
+    p->labels = SA.labels;
+    p->code.data = SA.code.d; p->code.size = SA.code.n;
+    p->code.profile = w->rom ? w->rom->profile : NULL;
+    w->code = &p->code;
+    if (nbad) fprintf(stderr, "pack: %d problems in the scripts\n", nbad);
+    return nbad ? -1 : 0;
+}
+
+uint32_t pack_script_label(Pack *p, const char *name)
+{
+    uint32_t v = 0;
+    if (!p || !p->code.data) return 0;
+    lua_rawgeti(p->L, LUA_REGISTRYINDEX, p->labels);
+    lua_getfield(p->L, -1, name);
+    if (lua_isinteger(p->L, -1)) v = 0x08000000u | (uint32_t)lua_tointeger(p->L, -1);
+    lua_pop(p->L, 2);
+    return v;
 }

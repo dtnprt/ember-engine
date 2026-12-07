@@ -1357,6 +1357,7 @@ int main(int argc, char **argv)
     sym = symmap_open(argv[2], &rom);
     if (!sym || world_init(&W, &rom, sym, &err)) return 2;
     if (pack_dir && !(W.pack = pack_open(pack_dir, &err))) { fprintf(stderr, "%s\n", err); return 2; }
+    if (W.pack) { script_set_family(rom_family(W.rom)); if (pack_scripts(W.pack, &W, script_cmd_find) < 0) return 2; }
     load_consts("src/frconst.h"); load_consts("src/mapids.h");
     srand(1);
     { const char *sm = getenv("SB_MAP"); int mg = 4, mn = 1; if (sm) { long v = cval(sm); mg = (int)(v >> 8); mn = (int)(v & 0xFF); } if (game_init(&g, &W, mg, mn, 6, 6, &err)) return 2; }

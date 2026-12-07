@@ -572,6 +572,7 @@ int main(int argc, char **argv)
         fatal_screen(msg); return 1;
     }
     if (pack_arg && !(world.pack = pack_open(pack_arg, &err))) { fatal_screen(err); return 1; }   /* maps from a game pack */
+    if (world.pack) { script_set_family(rom_family(&rom)); pack_scripts(world.pack, &world, script_cmd_find); }
     if (rom_family(&rom) != FAM_FRLG) no_intro = 1;          /* FireRed intro / title screen only */
     if (game_init(&game, &world, group >= 0 ? group : 4, group >= 0 ? num : 1, 0, 0, &err)) { fatal_screen(err); return 1; }
     srand((unsigned)SDL_GetTicks() ^ (unsigned)(uintptr_t)&game);

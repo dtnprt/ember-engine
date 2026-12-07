@@ -192,15 +192,9 @@ static void call(Script *s, uint32_t w)
     s->stack[s->sp++] = s->pc; s->pc = t;
 }
 
-static uint32_t symo(Game *g, const char *name)
-{
-    uint32_t o;
-    return symmap_lookup(g->world->sym, name, &o) ? 0 : o;
-}
-
 static uint32_t std_script(Game *g, unsigned n)
 {
-    uint32_t tbl = symo(g, "gStdScripts");
+    uint32_t tbl = world_script(g->world, "gStdScripts") & 0xFFFFFF;
     if (!tbl || n >= 10) return 0;
     return rom_u32(g->world->code, tbl + n * 4);
 }

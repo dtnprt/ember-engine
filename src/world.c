@@ -1,4 +1,5 @@
 #include "world.h"
+#include "pack.h"
 #include "lz77.h"
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@ static uint16_t rd16(const Rom *r, uint32_t o) { return o + 2 <= r->size ? r->da
 uint32_t world_script(const World *w, const char *label)
 {
     uint32_t o;
+    if (w->pack && w->code != w->rom) return pack_script_label(w->pack, label);
     return w->sym && !symmap_lookup(w->sym, label, &o) ? 0x08000000u | o : 0;
 }
 
@@ -38,7 +40,6 @@ static uint32_t rgb(uint16_t c)
 }
 
 #include "behavior_map.inc"
-#include "pack.h"
 
 static int tileset_load(const Rom *r, uint32_t off, Tileset *t, int attr16, int prim_tiles, int prim_meta, uint32_t tile_bits)
 {

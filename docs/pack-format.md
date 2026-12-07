@@ -57,7 +57,7 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       text/battle.lua           battle messages by STRINGID_*
       text/lists.lua            stat names, credits, elevator floors, ferry destinations, std strings, placeholders
       text/multichoice.lua      multichoice menus in id order
-      scripts/*.lua             event scripts as Lua functions (see Scripts)
+      scripts/index.lua         the script files in load order; scripts/common.lua, scripts/maps/<MAP>.lua (see Scripts)
       audio/songs/<SONG>.bin    song event streams (MP2K semantics, own container, offsets relative to the file)
       audio/voicegroups.lua     instruments; samples in audio/samples/*.wav
 
@@ -106,26 +106,40 @@ pack's font (`gfx/font/*.png` + widths).
 
 ## Scripts
 
-Event scripts are Lua functions run as coroutines; waiting commands (messages, movement, fades, battles)
-yield. Format 1 keeps the Gen 3 command set by name, so converted scripts stay close to the original:
+Event scripts are Lua files of statements, one per Gen 3 script command, in the order the commands run (a
+script that does not end runs into the next statement, as in the decomps' `.inc` files). The engine runs every
+file listed in `scripts/index.lua` once at startup; the statements assemble the script memory its interpreter
+runs. Command names are pokefirered's (`tools/gen_scriptcmds.py` normalises Ruby/Sapphire/Emerald names); Lua
+keywords get a trailing `_` (`end_()`, `return_()`, `goto_(L)`).
 
 ```lua
-X.PalletTown_Sign1 = function()
-  S.cmd("lockall")
-  S.msg("PALLET TOWN\nShades of your journey await!")
-  S.cmd("releaseall")
-end
+label "PalletTown_EventScript_Sign"
+msgbox("ALABASTIA\nEin Ort, so weiß wie Schnee.", 3)
+end_()
+
+label "PalletTown_EventScript_OakTrigger"
+lockall()
+applymovement(1, {0x12, 0x12, 0x11})        -- movement list: a table of movement actions
+waitmovement(0)
+checkflag(0x83E)
+goto_if(0, PalletTown_EventScript_NoDex)    -- a script by its label name
+trainerbattle(0, 0x5A, 0, "intro text", "defeat text")
+pokemart(mart{13, 14, 17})                 -- item lists
 ```
 
-Command names are pokefirered's (`tools/gen_scriptcmds.py` normalises Ruby/Sapphire/Emerald names); specials
-are called by name (`S.special("HealPlayerParty")`). Game-specific specials are Lua in the pack, the engine
-provides the primitives they need.
+Values: numbers; strings are texts (see Text); plain tables are movement lists; `mart{...}` is an item list;
+bare names are labels (defined anywhere, labels are global); `native"Fn"` is a native function of the
+original game (ignored). Helpers: `label "Name"`, `msgbox(text, type)` (= `loadword 0, text` + `callstd type`),
+`pointers("Name", {labels})` (a pointer table, e.g. `gStdScripts`),
+`mapscripts("Name", { {type, Label}, {2, { {var, value, Label}, ... }} })` (a map's script table).
+
+Maps refer to their scripts by label: `map_scripts = "PalletTown_MapScripts"`, `script = "Label"` in objects,
+signs and triggers. The scripts the engine starts by label are listed in `src/script_labels.inc`.
 
 ### Script subset (portable scripts)
 
-Converted scripts use a restricted form: `S.cmd`/`S.msg`/`S.special` calls with constant or name arguments,
-`if S.cond(...)`, calls of other script functions, `return`. Scripts in this subset can be compiled to compact
-bytecode and translated back to the decompilations' event script macros. Scripts that use free Lua are
+Converted scripts are in this form: script commands with constant arguments, labels, texts and lists. It maps
+one to one to the decompilations' event script macros, so it can be exported back. Scripts that use free Lua are
 marked **Ember-Only** (`-- ember-only`): they run on every platform of the engine (desktop, Switch, Android, ...)
 but cannot be exported to a GBA ROM.
 

@@ -67,6 +67,14 @@ static int by_off(const void *a, const void *b)
     return x < y ? -1 : x > y ? 1 : *(const int *)a - *(const int *)b;
 }
 
+size_t symmap_count(const SymMap *m) { return m ? m->n : 0; }
+const char *symmap_entry(const SymMap *m, size_t i, uint32_t *off)
+{
+    if (!m || i >= m->n) return NULL;
+    *off = m->col ? m->e[i].tgt : m->e[i].ref;
+    return m->e[i].name;
+}
+
 const char *symmap_name_at(SymMap *m, uint32_t off)
 {
     size_t lo = 0, hi, i;

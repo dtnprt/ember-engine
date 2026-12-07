@@ -154,9 +154,14 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
 - [x] texts outside scripts: battle messages, stat names, PC + main menu texts, Hall of Fame, credits,
       elevator floors, ferry destinations, std strings, placeholders, multichoice menus, Pokédex ratings
       (fixes: the PC menu's BILL'S/SOMEONE'S PC and Oak's Pokédex rating were empty in the German ROM)
-- [ ] named text codes ({PLAYER}, {PAUSE 30}, ...) instead of {XX} bytes (with the script stage)
+- [x] event scripts as Lua (scripts/): ember-pack decompiles every reachable script into one statement per
+      command, texts/movements/marts as values, labels by name; the engine assembles them into its script memory
+      (World.code) and maps refer to labels. FireRed story 15/15 from the pack, same frames; Rubin assembles clean
+- [ ] scripts: names instead of numbers (FLAG_*, VAR_*, ITEM_*, SPECIES_*, MSGBOX_*, specials, movement actions)
+- [ ] Ember-Only scripts: free Lua (coroutines, mods/lib/script.lua style) next to the portable statements;
+      mods in pack mode (mod.c still writes stubs into the ROM image)
+- [ ] named text codes ({PLAYER}, {PAUSE 30}, ...) instead of {XX} bytes
 - [ ] still read from the ROM: Seagallop ferry warps (sSeag), Oak intro texts (intro stage), graphics, audio
-- [ ] scripts as Lua (portable subset) run by the engine instead of the bytecode interpreter
 - [ ] audio (songs + voicegroups + samples)
 - [ ] battle/UI graphics, intro/title as pack Lua; remove ROM code from the engine
 - [ ] first-start: build the pack automatically from a ROM next to the binary
