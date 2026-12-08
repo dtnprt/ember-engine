@@ -165,11 +165,17 @@ static void go_turn(Game *g)
 static void choose_from(Game *g, int from)
 {
     Battle *b = &g->bt;
-    int c = (b->kind == BK_SAFARI || b->kind == BK_OLD_MAN) ? (from == 0 ? 0 : -1) : next_chooser(g, from);
+    int c = (b->kind == BK_SAFARI || b->kind == BK_OLD_MAN || b->kind == BK_WALLY) ? (from == 0 ? 0 : -1) : next_chooser(g, from);
     if (!b->dbl && from > 0) c = -1;
     if (c < 0) { go_turn(g); return; }
     b->cur_b = c;
     if (b->kind == BK_OLD_MAN) { b->bt[0].action = ACT_ITEM; go_turn(g); return; }
+    if (b->kind == BK_WALLY) {                                    /* WallyHandleActions: TACKLE, then a POKé BALL */
+        Battler *x = &b->bt[0];
+        if (b->turn == 0) { x->action = ACT_MOVE; x->act_slot = 0; x->act_move = b_moves(g, 0)[0]; x->act_target = 1; }
+        else x->action = ACT_ITEM;
+        go_turn(g); return;
+    }
     b->phase = BP_MENU; b->cursor = 0;
     prompt(g);
 }

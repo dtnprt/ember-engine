@@ -85,6 +85,10 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
 - [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald: `make story-rs` (tests/story_rs, src/rsconst.h from
       tools/gen_consts.py; the bot loads RS constants and Hoenn badge flags for a Ruby/Sapphire pack)
   - [x] 01 Littleroot: truck, clock, May's room, Route 101 rescue, starter, lab
+  - [x] 02 Route 103: first rival battle, Pokédex and Poké Balls, Mom's running shoes
+  - [x] 03 Petalburg: Dad's gym, Wally's catching tutorial (BK_WALLY: TACKLE, then his ball; the party is saved
+        and restored by SavePlayerParty / LoadPlayerParty)
+  - [x] 04 Petalburg Woods, Rustboro gym: Roxanne, Stone Badge
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

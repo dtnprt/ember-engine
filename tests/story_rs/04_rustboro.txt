@@ -1,0 +1,15 @@
+# Route 104 -> Petalburg Woods (the Devon researcher and the grunt) -> Rustboro: Roxanne, the Stone Badge
+cheat autoheal on
+cheat level 16
+goto MAP_PETALBURG_WOODS
+trigger MAP_PETALBURG_WOODS 26 23
+wait 4000
+expect var VAR_PETALBURG_WOODS_STATE 1
+shot woods
+goto MAP_RUSTBORO_CITY_GYM
+talk 1
+wait 4000
+expect flag FLAG_BADGE01_GET
+shot roxanne
+wait 3000
+save build/story/rs04.esav

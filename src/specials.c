@@ -613,6 +613,10 @@ static void copy_asset_str(Game *g, const char *n, uint8_t *out)
     out[k] = 0xFF;
 }
 
+/* ---- Hoenn: Wally's catching tutorial (field_specials.c, load_save.c, battle_setup.c) ---------------------- */
+static Mon party_backup[6];
+static int nparty_backup;
+
 /* ---- Hoenn: choosing the starter in Birch's bag (starter_choose.c, ScrSpecial_ChooseStarter) ------------------
    Bag and grass backgrounds, three bobbing Poké Balls with a pointing hand, a darkened label with the category and
    name; A zooms the Pokémon out of its ball in a white circle, "Do you choose this POKéMON?". Then the starter
@@ -1018,6 +1022,19 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     int k;
     *ret = 0;
 #define IS(s) (!strcmp(nm, s))
+    if (IS("SavePlayerParty")) { memcpy(party_backup, g->save.party, sizeof party_backup); nparty_backup = g->save.nparty; *ret = 0; return 1; }
+    if (IS("LoadPlayerParty")) { memcpy(g->save.party, party_backup, sizeof party_backup); g->save.nparty = nparty_backup; *ret = 0; return 1; }
+    if (IS("PutZigzagoonInPlayerParty")) {                       /* Norman's ZIGZAGOON, level 7, TACKLE only */
+        Mon *m = &g->save.party[0];
+        MoveData md;
+        mon_create(g->world, m, 288, 7, 0x20);
+        m->ability = 1;
+        memset(m->moves, 0, sizeof m->moves); memset(m->pp, 0, sizeof m->pp);
+        m->moves[0] = 33; if (!move_data(g->world, 33, &md)) m->pp[0] = md.pp;
+        *ret = 0; return 1;
+    }
+    if (IS("ScrSpecial_StartWallyTutorialBattle")) { g->battle_kind = BK_WALLY; battle_start_wild(g, 392, 5); *ret = 0; return 1; }   /* a male RALTS */
+    if (IS("InitBirchState")) { var_set(g, 0x4049, 0); *ret = 0; return 1; }   /* VAR_BIRCH_STATE */
     if (IS("GetPlayerBigGuyGirlString")) { copy_asset_str(g, g->save.gender ? "gOtherText_BigGirl" : "gOtherText_BigGuy", g->str_var[0]); *ret = 0; return 1; }
     if (IS("GetRivalSonDaughterString")) { copy_asset_str(g, g->save.gender ? "gOtherText_Son" : "gOtherText_Daughter", g->str_var[0]); *ret = 0; return 1; }
     if (IS("DoPCTurnOnEffect")) { unsigned on, off; pc_tiles(g, &on, &off, &PCB.x, &PCB.y); PCB.tile[0] = on; PCB.tile[1] = off; PCB.on = 1; PCB.t = 0; PCB.n = 0; *ret = 0; return 1; }

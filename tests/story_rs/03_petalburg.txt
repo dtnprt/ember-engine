@@ -1,0 +1,11 @@
+# Oldale -> Route 102 -> Petalburg: Dad's gym and Wally's catching tutorial (ZIGZACHS on loan, RALTS caught)
+goto MAP_PETALBURG_CITY_GYM
+talk 1
+wait 8000
+expect var VAR_PETALBURG_STATE 3
+expect var VAR_PETALBURG_GYM_STATE 2
+expect flag FLAG_HIDE_WALLY_PETALBURG
+expect map MAP_PETALBURG_CITY_GYM
+expect party 1
+shot wally
+save build/story/rs03.esav

@@ -641,7 +641,7 @@ static void write_texts(GameData *d)
         if (strcmp(l->key, "battle")) continue;
         for (k = 0; k < l->n; k++) {
             if (!l->s[k]) continue;
-            oprintf(f, "  %s = ", fam_rs() ? idn(NULL, 0, (unsigned)k, "STRINGID_") : idn(battle_string_names, N(battle_string_names), (unsigned)k, "STRINGID_"));
+            oprintf(f, "  %s = ", idn(battle_string_names, N(battle_string_names), (unsigned)k, "STRINGID_"));
             ostr(f, l->s[k], l->len[k]); oprintf(f, ",\n");
         }
     }

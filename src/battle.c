@@ -167,7 +167,8 @@ static int expand(Game *g, const uint8_t *s, uint8_t *d, int max)
         case 0x1E: case 0x1F: case 0x23: n = cpy(d, n, max, g->save.player_name); break;
         case 0x24: case 0x2E: { const uint8_t *p = rom_ptr(g, b->defeat_text); n = cpy(d, n, max, p); break; }
         case 0x25: case 0x2F: { const uint8_t *p = rom_ptr(g, b->win_text); n = cpy(d, n, max, p); break; }
-        case 0x27: n = cpys(d, n, max, flag_get(g, 0x2B4) ? (ui_de(g) ? "BILLs" : "BILL's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break;
+        case 0x27: if (rom_family(g->world->rom) == FAM_RS) { n = cpys(d, n, max, flag_get(g, 0x84B) ? (ui_de(g) ? "LANETTES" : "LANETTE's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break; }
+            n = cpys(d, n, max, flag_get(g, 0x2B4) ? (ui_de(g) ? "BILLs" : "BILL's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break;
         case 0x28: case 0x2A: case 0x2C: n = cpys(d, n, max, side_of(C.atk) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
         case 0x29: case 0x2B: case 0x2D: n = cpys(d, n, max, side_of(C.def) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
         default: break;
@@ -856,7 +857,7 @@ static int crit_roll(Game *g, MoveCtx *m, int t)
     static const int odds[5] = { 16, 8, 4, 3, 2 };
     int st = 0, p, he = hold(g, m->at, &p), e = m->md.effect, sp = bmon(g, m->at)->species;
     if (abil(g, t) == ABILITY_BATTLE_ARMOR || abil(g, t) == ABILITY_SHELL_ARMOR) return 0;
-    if (b->kind == BK_OLD_MAN || b->kind == BK_FIRST) return 0;
+    if (b->kind == BK_OLD_MAN || b->kind == BK_FIRST || b->kind == BK_WALLY) return 0;
     if (A->st2 & BS2_FOCUS_ENERGY) st += 2;
     if (e == EFFECT_HIGH_CRITICAL || e == EFFECT_SKY_ATTACK || e == EFFECT_BLAZE_KICK || e == EFFECT_POISON_TAIL) st++;
     if (he == HOLD_EFFECT_SCOPE_LENS) st++;
@@ -2284,7 +2285,7 @@ void bt_run_turn(Game *g)
     b->nev = 0; b->cur_ev = -1;
     b->turn++;
     if (b->kind == BK_SAFARI) { safari_action(g, b->bt[0].action); finish_check(g); return; }
-    if (b->kind == BK_OLD_MAN) { bt_throw_ball(g, ITEM_POKE_BALL); finish_check(g); return; }
+    if (b->kind == BK_OLD_MAN || (b->kind == BK_WALLY && b->turn > 1)) { bt_throw_ball(g, ITEM_POKE_BALL); finish_check(g); return; }
     if (b->bt[0].action == ACT_ITEM && !b_alive(g, 0) && b->dbl) { bt_use_item(g, 0, (unsigned)b->bt[0].act_item, b->bt[0].act_slot); }
     for (i = 1; i < 4; i += 2) if (b_alive(g, i)) ai_choose(g, i);
     for (i = 0; i < 4; i++) {
@@ -2601,9 +2602,9 @@ void bt_throw_ball(Game *g, unsigned ball)
     BtEvent *e;
     double a, mul = 1.0;
     ctx(0, t); C.item = (uint16_t)ball;
-    e = b->kind == BK_OLD_MAN ? bt_msg(g, STRINGID_OLDMANUSEDITEM) : bt_msg(g, STRINGID_PLAYERUSEDITEM);
+    e = b->kind == BK_OLD_MAN || b->kind == BK_WALLY ? bt_msg(g, STRINGID_OLDMANUSEDITEM) : bt_msg(g, STRINGID_PLAYERUSEDITEM);
     e->sound = SE_BALL_THROW;
-    if (b->kind != BK_OLD_MAN) bag_remove(g, ball, 1);
+    if (b->kind != BK_OLD_MAN && b->kind != BK_WALLY) bag_remove(g, ball, 1);
     if (b->trainer) { bt_msg(g, STRINGID_TRAINERBLOCKEDBALL); bt_msg(g, STRINGID_DONTBEATHIEF); return; }
     if (b->kind == BK_GHOST || b->kind == BK_GHOST_SEEN) { bt_msg(g, STRINGID_ITDODGEDBALL); return; }
     species_data(g->world, f->species, &sd);
@@ -2620,7 +2621,7 @@ void bt_throw_ball(Game *g, unsigned ball)
     }
     a = (3.0 * f->maxhp - 2.0 * f->hp) * sd.catch_rate * mul / (3.0 * f->maxhp);
     if (f->status & (STATUS1_SLEEP | STATUS1_FREEZE)) a *= 2; else if (f->status) a *= 1.5;
-    if (ball == ITEM_MASTER_BALL || a >= 255 || b->kind == BK_OLD_MAN) shakes = 4;
+    if (ball == ITEM_MASTER_BALL || a >= 255 || b->kind == BK_OLD_MAN || b->kind == BK_WALLY) shakes = 4;
     else {
         double bb = 1048560.0 / sqrt(sqrt(16711680.0 / (a > 1 ? a : 1)));
         for (shakes = 0; shakes < 4 && rnd(b, 65536) < bb; shakes++) ;
@@ -2630,7 +2631,7 @@ void bt_throw_ball(Game *g, unsigned ball)
         ctx(0, t);
         e = bt_msg(g, STRINGID_GOTCHAPKMNCAUGHT2); e->ball = 4; e->music = 322; e->sound = SE_BALL_CLICK;
         b->outcome = 3;
-        if (b->kind == BK_OLD_MAN) return;
+        if (b->kind == BK_OLD_MAN || b->kind == BK_WALLY) return;   /* the old man's / Wally's catch */
         {
             Mon c = *f;
             int slot, wasnew = !(g->save.caught[c.species >> 3] >> (c.species & 7) & 1);
@@ -2646,7 +2647,7 @@ void bt_throw_ball(Game *g, unsigned ball)
                     g->nick_mon = g->last_boxed;
                     mon_name(g->world, &c, g->str_var[2]);
                     { char tb[24]; snprintf(tb, sizeof tb, ui_de(g) ? "BOX %d" : "BOX %d", box + 1); gen3_encode(tb, g->str_var[1], 16); }
-                    ctx(0, t); bt_msg(g, flag_get(g, 0x2B4) ? STRINGID_PKMNTRANSFERREDBILLSPC : STRINGID_PKMNTRANSFERREDSOMEONESPC)->ball = 4;
+                    ctx(0, t); bt_msg(g, flag_get(g, rom_family(g->world->rom) == FAM_RS ? 0x84B : 0x2B4) ? STRINGID_PKMNTRANSFERREDBILLSPC : STRINGID_PKMNTRANSFERREDSOMEONESPC)->ball = 4;
                 } else { ctx(0, t); bt_msg(g, STRINGID_BOXISFULL)->ball = 4; }
             }
         }
@@ -3196,7 +3197,7 @@ static void common_start(Game *g)
     f0 = first_alive(g, 1, -1); if (f0 < 0) f0 = 0;
     if (b->dbl) { f2 = first_alive(g, 1, f0); if (f2 < 0) b->dbl = 0; }
     b->ppic_ok = !load_pic_tables(g->world, world_asset(g->world, "gTrainerBackPicTable"), world_asset(g->world, "gTrainerBackPicPaletteTable"),
-                                  b->kind == BK_OLD_MAN ? 2u : g->save.gender ? 1u : 0u, b->ppic, b->ppal);
+                                  b->kind == BK_OLD_MAN || b->kind == BK_WALLY ? 2u : g->save.gender ? 1u : 0u, b->ppic, b->ppal);
     b->prev_music = g->want_music;
     /* foes appear */
     bt_place(g, 1, f0, 0);
@@ -3263,7 +3264,7 @@ void battle_start_wild(Game *g, unsigned species, int level)
     b->rng ^= (uint32_t)rand();
     mon_create(g->world, &b->foe[0], species, level, b->rng * 2654435761u + (uint32_t)g->frame);
     if (flag_get(g, 2048) && g->battle_kind == BK_NORMAL) g->battle_kind = BK_SAFARI;
-    if (g->battle_kind != BK_OLD_MAN && g->battle_kind != BK_GHOST && g->battle_kind != BK_GHOST_SEEN) wild_item(g, &b->foe[0]);
+    if (g->battle_kind != BK_OLD_MAN && g->battle_kind != BK_WALLY && g->battle_kind != BK_GHOST && g->battle_kind != BK_GHOST_SEEN) wild_item(g, &b->foe[0]);
     b->music = g->battle_kind == BK_LEGENDARY ? (species == SPECIES_MEWTWO ? 340 : species == SPECIES_DEOXYS ? 339 : 341) : 298;
     if (rom_family(g->world->rom) == FAM_RS) b->music = 457;           /* MUS_VS_WILD (Hoenn legendaries: M7) */
     b->no_blackout = g->battle_kind == BK_FIRST;                        /* CB2_EndFirstBattle goes back to the script */

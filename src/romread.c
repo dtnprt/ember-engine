@@ -578,6 +578,37 @@ static void rom_text_table(const World *w, GameData *d, const char *key, const c
         for (k = 0; k < per; k++) rom_text_into(r, l, first + i * per + k, ptr8(r, t + (uint32_t)(i * stride + k * 4)));
 }
 
+/* Ruby/Sapphire's battle texts in FireRed's numbering: the FD placeholder codes of pokeruby's battle_message.h
+   (no COPY_VAR_1..3 or TRAINER1_WIN_TEXT) become pokefirered's, and the string ids after 362 move to their
+   FireRed names; the Hoenn-only ones (battle tower, referee) go to 400 + their Ruby id. */
+static void rs_battle_fixup(TextList *l)
+{
+    static const uint8_t fd[0x2B] = {
+        0x00, 0x01, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14,
+        0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x13, 0x27,
+        0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x30 };
+    static const struct { uint16_t rs, fr; } ids[] = {
+        { 364, 375 }, { 375, 367 }, { 376, 368 }, { 377, 369 }, { 378, 370 }, { 379, 383 }, { 380, 376 } };
+    uint8_t *s[512] = { 0 };
+    int len[512] = { 0 };
+    int i, k;
+    if (!l || l->n < 512) return;
+    for (i = 0; i < l->n && i < 512; i++) {
+        uint8_t *t = l->s[i];
+        for (k = 0; t && k + 1 < l->len[i] && t[k] != 0xFF; k++) {
+            if (t[k] == 0xFD) { k++; if (t[k] < sizeof fd) t[k] = fd[t[k]]; }
+            else if (t[k] == 0xFC) { k++; if (t[k] < 25) k += (int)"\0\1\1\1\3\1\1\0\1\0\0\2\1\1\1\0\2\1\1\1\1\0\0\0\0"[t[k]]; }
+        }
+    }
+    for (i = 363; i < 512; i++) { s[i] = l->s[i]; len[i] = l->len[i]; l->s[i] = NULL; l->len[i] = 0; }
+    for (i = 363; i < 400; i++) {
+        int to = 400 + i;
+        for (k = 0; k < (int)(sizeof ids / sizeof *ids); k++) if (ids[k].rs == i) to = ids[k].fr;
+        if (to < 512 && s[i]) { free(l->s[to]); l->s[to] = s[i]; l->len[to] = len[i]; s[i] = NULL; }
+    }
+    for (i = 363; i < 512; i++) free(s[i]);
+}
+
 static void texts_from_rom(const World *w, GameData *d)
 {
     static const char *const singles[] = {
@@ -599,8 +630,11 @@ static void texts_from_rom(const World *w, GameData *d)
         if (r->data[o] == 0xFF && r->data[o + 1] != 0xFF) o++;     /* the symbol map hit the previous text's end */
         if (r->data[o] != 0xFF) rom_text_into(r, gamedata_text_list(d, nm, 1), 0, o);
     }
-    rom_text_table(w, d, "battle", "gBattleStringsTable", 12, fam == FAM_FRLG ? 374 : 351, 4, 1);
+    if (fam == FAM_RS) gamedata_text_list(d, "battle", 512);
+    rom_text_table(w, d, "battle", "gBattleStringsTable", 12, fam == FAM_FRLG ? 374 : 351, 4, 1);   /* Ruby: ids up to 362 */
+    if (fam == FAM_RS) rs_battle_fixup(gamedata_text_list(d, "battle", 0));
     rom_text_table(w, d, "stat_names", "gStatNamesTable", 0, 8, 4, 1);
+    if (fam == FAM_RS) rom_text_table(w, d, "stat_names", "gUnknown_08400F58", 0, 8, 4, 1);
     rom_text_table(w, d, "credits", "sCreditsTexts", 0, 40, 12, 2);
     rom_text_table(w, d, "elevator_floors", "sFloorNamePointers", 0, 15, 4, 1);
     rom_text_table(w, d, "seagallop_destinations", "sSeagallopDestStrings", 0, 8, 4, 1);

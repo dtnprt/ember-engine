@@ -1,0 +1,16 @@
+# Route 103: the first rival battle -> back to the lab for the Pokédex -> Mom's running shoes
+goto MAP_ROUTE103
+talk 2
+wait 4000
+expect flag FLAG_DEFEATED_RIVAL_ROUTE103
+shot rival
+goto MAP_LITTLEROOT_TOWN_PROFESSOR_BIRCHS_LAB
+wait 3000
+expect flag FLAG_SYS_POKEDEX_GET
+expect item ITEM_POKE_BALL 5
+shot pokedex
+goto MAP_LITTLEROOT_TOWN
+trigger MAP_LITTLEROOT_TOWN 10 9
+wait 2000
+expect flag FLAG_SYS_B_DASH
+save build/story/rs02.esav
