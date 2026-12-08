@@ -7,6 +7,7 @@
 #include "mod.h"
 #include "debug.h"
 #include "movement_rs.inc"
+#include "movement_e.inc"
 #include "romread.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -969,6 +970,7 @@ static void mv_update(Game *g, int idx)
         unsigned a = g->world->code->data[s->mv_pc++];
         int frames = 0, d = -1;
         if (rom_family(g->world->rom) == FAM_RS) a = mv_rs_to_frlg[a];       /* the engine speaks FireRed's ids */
+        else if (rom_family(g->world->rom) == FAM_E) a = mv_e_to_frlg[a];
         if (a == 0xFE || s->mv_pc >= g->world->code->size) { s->mv_pc = 0; return; }
         if (a <= 7) d = dir4[a & 3];                                               /* face (fast) */
         else if (a >= 0x08 && a <= 0x0B) { d = dir4[a - 0x08]; frames = 64; }      /* walk slower */

@@ -11,6 +11,7 @@ ROM_US  ?= $(ROMS)/Pokemon - FireRed Version (USA).gba
 ROM_LG  ?= $(ROMS)/Pokemon Blattgrune (G).gba
 ROM_RUBY ?= $(ROMS)/Pokemon - Rubin-Edition (Germany).gba
 ROM_SAPPHIRE ?= $(ROMS)/Pokemon - Saphir-Edition (Germany) (Rev 1).gba
+ROM_EMERALD ?= $(ROMS)/Pokemon - Smaragd-Edition (Germany).gba
 
 all: build/romid build/dumpnames build/dumpmons build/mapimg build/mapcheck build/songrender build/songplay build/ember build/ember-edit
 
@@ -99,6 +100,8 @@ story-rs: build/storybot
 
 story-sa: build/storybot
 	DIR=tests/story_rs PFX=sa tests/story/run_all.sh "$(ROM_SAPPHIRE)" data/sapphire_de_rev1.map
+story-e: build/storybot
+	DIR=tests/story_e PFX=e tests/story/run_all.sh "$(ROM_EMERALD)" data/emerald_de_rev0.map
 
 story-asan: $(LUALIB)
 	@mkdir -p build
@@ -114,7 +117,7 @@ switch:
 
 clean:
 	rm -rf build build-switch
-.PHONY: all test asan clean switch story story-lg story-rs story-sa story-asan
+.PHONY: all test asan clean switch story story-lg story-rs story-sa story-e story-asan
 
 # Lua 5.4 (third_party/lua, MIT licence) as a static library
 $(LUALIB): $(LUA_SRC) third_party/lua/*.h

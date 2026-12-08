@@ -12,6 +12,9 @@ static const PCmd pcmds_frlg[] = {
 static const PCmd pcmds_rs[] = {
 #include "../../src/scriptcmds_rs.inc"
 };
+static const PCmd pcmds_e[] = {
+#include "../../src/scriptcmds_e.inc"
+};
 static const PCmd *pcmd = pcmds_frlg;
 static int npcmd = (int)(sizeof pcmds_frlg / sizeof pcmds_frlg[0]);
 
@@ -37,7 +40,7 @@ static int valid_ptr(uint32_t p) { return (p >> 24) == 8 && (p & 0xFFFFFF) < rom
 
 static int decode_ins(uint32_t off, Ins *in)
 {
-    static const uint8_t tb_ptrs[10] = {2, 3, 3, 1, 3, 2, 4, 3, 4, 2};
+    static const uint8_t tb_ptrs[13] = {2, 3, 3, 1, 3, 2, 4, 3, 4, 2, 2, 2, 2};
     const char *sz;
     uint32_t p = off + 1;
     int k;
@@ -50,7 +53,7 @@ static int decode_ins(uint32_t off, Ins *in)
         in->sz[1] = 2; in->v[1] = rom_u16(&rom, p + 1);
         in->sz[2] = 2; in->v[2] = rom_u16(&rom, p + 3);
         in->n = 3; p += 5;
-        if (in->v[0] >= 10) return -1;
+        if (in->v[0] >= 13) return -1;
         for (k = 0; k < tb_ptrs[in->v[0]]; k++, p += 4) {
             if (p + 4 > rom.size) return -1;
             in->sz[in->n] = 4; in->v[in->n++] = rom_u32(&rom, p);
@@ -169,8 +172,11 @@ static int looks_like_script(uint32_t off)
 static const char *const specials_frlg_n[] = {
 #include "../../src/specials.inc"
 };
-static const char *const specials_rs_n[] = {
+static const char *const specials_h_rs[] = {
 #include "../../src/specials_rs.inc"
+};
+static const char *const specials_h_e[] = {
+#include "../../src/specials_e.inc"
 };
 static const char *const dsl_words[] = {"label", "msgbox", "mart", "native", "pointers", "mapscripts", "end", "return",
     "goto", "and", "or", "not", "if", "then", "else", "elseif", "for", "while", "do", "break", "in", "local", "nil",
@@ -183,7 +189,7 @@ static int name_taken(const char *n)
     for (k = 0; k < sizeof dsl_words / sizeof *dsl_words; k++) if (!strcmp(n, dsl_words[k])) return 1;
     for (i = 0; i < npcmd; i++) if (!strcmp(n, pcmd[i].name)) return 1;
     for (k = 0; k < sizeof specials_frlg_n / sizeof *specials_frlg_n; k++) if (specials_frlg_n[k] && !strcmp(n, specials_frlg_n[k])) return 1;
-    for (k = 0; k < sizeof specials_rs_n / sizeof *specials_rs_n; k++) if (specials_rs_n[k] && !strcmp(n, specials_rs_n[k])) return 1;
+    for (k = 0; k < HN(specials_h); k++) if (HT(specials_h)[k] && !strcmp(n, HT(specials_h)[k])) return 1;
     return 0;
 }
 
@@ -238,12 +244,14 @@ static const char *script_label(uint32_t ptr)                      /* a script p
     return i >= 0 && (sflags[slab[i].off] & F_CODE) ? slab[i].name : NULL;
 }
 
+static unsigned nstd(void);
 static void scripts_discover(void)
 {
     int i, k;
     size_t si;
     uint32_t std;
     if (rom_family(&rom) == FAM_RS) { pcmd = pcmds_rs; npcmd = (int)(sizeof pcmds_rs / sizeof pcmds_rs[0]); }
+    if (rom_family(&rom) == FAM_E) { pcmd = pcmds_e; npcmd = (int)(sizeof pcmds_e / sizeof pcmds_e[0]); }
     if (!(sflags = calloc(rom.size, 1))) die("out of memory");
     for (i = 0; i < nsmaps; i++) {
         Map m;
@@ -270,7 +278,7 @@ static void scripts_discover(void)
         map_free(&m);
     }
     if (!symmap_lookup(sym, "gStdScripts", &std))
-        for (k = 0; k < 10; k++) reach(rom_u32(&rom, std + (uint32_t)k * 4), -1);
+        for (k = 0; k < (int)nstd(); k++) reach(rom_u32(&rom, std + (uint32_t)k * 4), -1);
     {                                                       /* the scripts the engine starts by label */
         static const char *const engine_labels[] = {
 #include "../../src/script_labels.inc"
@@ -310,24 +318,30 @@ static void scripts_discover(void)
 
 static const char *const std_n[] = { "STD_OBTAIN_ITEM", "STD_FIND_ITEM", "MSGBOX_NPC", "MSGBOX_SIGN", "MSGBOX_DEFAULT",
     "MSGBOX_YESNO", "MSGBOX_AUTOCLOSE", "STD_OBTAIN_DECORATION", "STD_PUT_ITEM_AWAY", "STD_RECEIVED_ITEM" };
+static const char *const std_e_n[] = { "STD_OBTAIN_ITEM", "STD_FIND_ITEM", "MSGBOX_NPC", "MSGBOX_SIGN", "MSGBOX_DEFAULT",
+    "MSGBOX_YESNO", "MSGBOX_AUTOCLOSE", "STD_OBTAIN_DECORATION", "STD_REGISTER_MATCH_CALL", "MSGBOX_GETPOINTS", "MSGBOX_POKENAV" };
+static unsigned nstd(void) { return rom_family(&rom) == FAM_E ? 11u : 10u; }
+static const char *std_nm(unsigned v) { return v >= nstd() ? NULL : rom_family(&rom) == FAM_E ? std_e_n[v] : std_n[v]; }
 static const char *const cond_n[] = { "LT", "EQ", "GT", "LE", "GE", "NE" };   /* goto_if conditions (pret goto_if_eq ...) */
 
 #define LOOKUP(tab, v, out) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) if (tab[i_].id == (int)(v)) { out = tab[i_].name; break; } } while (0)
 #define IDNAME(tab, v) ((size_t)(v) < sizeof tab / sizeof *tab ? tab[v] : NULL)
-static const char *flag_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(flag_names_rs, v, r); else LOOKUP(flag_names, v, r); return r; }
-static const char *var_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(var_names_rs, v, r); else LOOKUP(var_names, v, r); return r; }
-static const char *mvt_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(movement_names_rs, v, r); else LOOKUP(movement_names, v, r); return r; }
-static const char *song_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(song_names_rs, v, r); else LOOKUP(song_names, v, r); return r; }
-static const char *mapscript_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(map_script_names_rs, v, r); else LOOKUP(map_script_names, v, r); return r; }
-static const char *fade_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(fade_names_rs, v, r); else LOOKUP(fade_names, v, r); return r; }
-static const char *mvtype_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(movement_type_names_rs, v, r); else LOOKUP(movement_type_names, v, r); return r; }
-static const char *textcolor_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUP(text_color_names_rs, v, r); else LOOKUP(text_color_names, v, r); return r; }
-static const char *special_nm(unsigned v) { return fam_rs() ? IDNAME(specials_rs_n, v) : IDNAME(specials_frlg_n, v); }
-static const char *species_nm(unsigned v) { return fam_rs() ? IDNAME(species_ids_rs, v) : IDNAME(species_ids, v); }
-static const char *item_nm(unsigned v) { return fam_rs() ? IDNAME(item_ids_rs, v) : IDNAME(item_ids, v); }
-static const char *move_nm(unsigned v) { return fam_rs() ? IDNAME(move_ids_rs, v) : IDNAME(move_ids, v); }
-static const char *trainer_nm(unsigned v) { return fam_rs() ? IDNAME(trainer_ids_rs, v) : IDNAME(trainer_ids, v); }
-static const char *multi_nm(unsigned v) { return fam_rs() ? IDNAME(multichoice_ids_rs, v) : IDNAME(multichoice_ids, v); }
+#define LOOKUPH(tab, v, out) do { size_t i_; for (i_ = 0; i_ < HN(tab); i_++) if (HT(tab)[i_].id == (int)(v)) { out = HT(tab)[i_].name; break; } } while (0)
+#define IDNAMEH(tab, v) ((size_t)(v) < HN(tab) ? HT(tab)[v] : NULL)
+static const char *flag_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(flag_names, v, r); else LOOKUP(flag_names, v, r); return r; }
+static const char *var_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(var_names, v, r); else LOOKUP(var_names, v, r); return r; }
+static const char *mvt_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(movement_names, v, r); else LOOKUP(movement_names, v, r); return r; }
+static const char *song_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(song_names, v, r); else LOOKUP(song_names, v, r); return r; }
+static const char *mapscript_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(map_script_names, v, r); else LOOKUP(map_script_names, v, r); return r; }
+static const char *fade_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(fade_names, v, r); else LOOKUP(fade_names, v, r); return r; }
+static const char *mvtype_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(movement_type_names, v, r); else LOOKUP(movement_type_names, v, r); return r; }
+static const char *textcolor_nm(unsigned v) { const char *r = NULL; if (fam_rs()) LOOKUPH(text_color_names, v, r); else LOOKUP(text_color_names, v, r); return r; }
+static const char *special_nm(unsigned v) { return fam_rs() ? IDNAMEH(specials_h, v) : IDNAME(specials_frlg_n, v); }
+static const char *species_nm(unsigned v) { return fam_rs() ? IDNAMEH(species_ids, v) : IDNAME(species_ids, v); }
+static const char *item_nm(unsigned v) { return fam_rs() ? IDNAMEH(item_ids, v) : IDNAME(item_ids, v); }
+static const char *move_nm(unsigned v) { return fam_rs() ? IDNAMEH(move_ids, v) : IDNAME(move_ids, v); }
+static const char *trainer_nm(unsigned v) { return fam_rs() ? IDNAMEH(trainer_ids, v) : IDNAME(trainer_ids, v); }
+static const char *multi_nm(unsigned v) { return fam_rs() ? IDNAMEH(multichoice_ids, v) : IDNAME(multichoice_ids, v); }
 
 enum { N_NONE, N_FLAG, N_ITEM, N_SPECIES, N_MOVE, N_TRAINER, N_SONG, N_SPECIAL, N_MULTI, N_COND, N_STD, N_FADE,
        N_MVTYPE, N_TEXTCOLOR };
@@ -365,7 +379,7 @@ static const char *arg_name(const Ins *in, int i)
     if (kind == N_MULTI) return multi_nm(v);
     if (kind == N_FLAG) return flag_nm(v);
     if (kind == N_COND) return v < 6 ? cond_n[v] : NULL;
-    if (kind == N_STD) return v < 10 ? std_n[v] : NULL;
+    if (kind == N_STD) return std_nm(v);
     if (kind == N_FADE) return fade_nm(v);
     if (kind == N_MVTYPE) return mvtype_nm(v);
     if (kind == N_TEXTCOLOR) return textcolor_nm(v);
@@ -393,22 +407,24 @@ static int nconst;
 static void const_line(Out *f, const char *n, unsigned v) { if (n && ident_ok(n)) { oprintf(f, "  %s = 0x%X,\n", n, v); nconst++; } }
 #define CONST_PAIRS(tab) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) const_line(f, tab[i_].name, (unsigned)tab[i_].id); } while (0)
 #define CONST_IDS(tab) do { size_t i_; for (i_ = 0; i_ < sizeof tab / sizeof *tab; i_++) const_line(f, tab[i_], (unsigned)i_); } while (0)
+#define CONST_PAIRSH(tab) do { size_t i_; for (i_ = 0; i_ < HN(tab); i_++) const_line(f, HT(tab)[i_].name, (unsigned)HT(tab)[i_].id); } while (0)
+#define CONST_IDSH(tab) do { size_t i_; for (i_ = 0; i_ < HN(tab); i_++) const_line(f, HT(tab)[i_], (unsigned)i_); } while (0)
 
 static void write_constants(void)
 {
     Out *f = open_out("scripts/constants.lua");
     unsigned k;
     oprintf(f, "-- the names scripts use (ember-pack, from the decompilations' constants)\nreturn {\n");
-    for (k = 0; k < sizeof std_n / sizeof *std_n; k++) const_line(f, std_n[k], k);
+    for (k = 0; k < nstd(); k++) const_line(f, std_nm(k), k);
     for (k = 0; k < sizeof cond_n / sizeof *cond_n; k++) const_line(f, cond_n[k], k);
     const_line(f, "LOCALID_PLAYER", 0xFF); const_line(f, "LOCALID_CAMERA", 0x7F);
     for (k = 0; k < (unsigned)nsmaps; k++) if (map_known(smaps[k].group, smaps[k].num))
         const_line(f, map_name(smaps[k].group, smaps[k].num), (unsigned)(smaps[k].group << 8 | smaps[k].num));
     if (fam_rs()) {
-        CONST_PAIRS(map_script_names_rs); CONST_PAIRS(fade_names_rs); CONST_PAIRS(movement_type_names_rs); CONST_PAIRS(text_color_names_rs);
-        CONST_PAIRS(flag_names_rs); CONST_PAIRS(var_names_rs); CONST_PAIRS(movement_names_rs); CONST_PAIRS(song_names_rs);
-        CONST_IDS(specials_rs_n); CONST_IDS(species_ids_rs); CONST_IDS(item_ids_rs); CONST_IDS(move_ids_rs);
-        CONST_IDS(trainer_ids_rs); CONST_IDS(multichoice_ids_rs);
+        CONST_PAIRSH(map_script_names); CONST_PAIRSH(fade_names); CONST_PAIRSH(movement_type_names); CONST_PAIRSH(text_color_names);
+        CONST_PAIRSH(flag_names); CONST_PAIRSH(var_names); CONST_PAIRSH(movement_names); CONST_PAIRSH(song_names);
+        CONST_IDSH(specials_h); CONST_IDSH(species_ids); CONST_IDSH(item_ids); CONST_IDSH(move_ids);
+        CONST_IDSH(trainer_ids); CONST_IDSH(multichoice_ids);
     } else {
         CONST_PAIRS(map_script_names); CONST_PAIRS(fade_names); CONST_PAIRS(movement_type_names); CONST_PAIRS(text_color_names);
         CONST_PAIRS(flag_names); CONST_PAIRS(var_names); CONST_PAIRS(movement_names); CONST_PAIRS(song_names);
@@ -485,7 +501,7 @@ static void write_run(Out *f, uint32_t off)
             !decode_ins(off + (uint32_t)in.len, &nx) && is_cmd(pcmd[nx.op].name, "callstd")) {
             oprintf(f, "msgbox(");
             out_text(f, in.v[1] & 0xFFFFFF);
-            if (nx.v[0] < sizeof std_n / sizeof *std_n) oprintf(f, ", %s)\n", std_n[nx.v[0]]);
+            if (nx.v[0] < nstd()) oprintf(f, ", %s)\n", std_nm(nx.v[0]));
             else oprintf(f, ", %u)\n", (unsigned)nx.v[0]);
             sflags[off + (uint32_t)in.len] |= F_DONE;
             off += (uint32_t)(in.len + nx.len);
@@ -590,7 +606,7 @@ static void write_scripts(void)
         if (k < 0 && !symmap_lookup(sym, "gStdScripts", &std)) {
             if (!f) { snprintf(rel, sizeof rel, "scripts/common.lua"); f = open_out(rel); }
             oprintf(f, "\npointers(\"gStdScripts\", {");
-            for (i = 0; i < 10; i++) { const char *l = script_label(rom_u32(&rom, std + (uint32_t)i * 4)); oprintf(f, "%s%s", i ? ", " : "", l ? l : "0"); }
+            for (i = 0; i < (int)nstd(); i++) { const char *l = script_label(rom_u32(&rom, std + (uint32_t)i * 4)); oprintf(f, "%s%s", i ? ", " : "", l ? l : "0"); }
             oprintf(f, "})\n");
         }
         if (k < 0) {                                        /* tables shared by several maps */

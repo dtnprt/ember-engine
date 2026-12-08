@@ -31,6 +31,9 @@ static const char *const behavior_names[512] __attribute__((unused)) = {
 #include "../src/behavior_names.inc"
 };
 
+/* name tables per family: FireRed/LeafGreen plain, Ruby/Sapphire *_rs, Emerald *_e; HT/HN pick the Hoenn one at run time */
+typedef struct { int id; const char *name; } IdName;
+typedef struct { int group, num; const char *name; } MapName;
 #include "pack/names_frlg.inc"
 #define map_names map_names_rs
 #define song_names song_names_rs
@@ -73,6 +76,50 @@ static const char *const behavior_names[512] __attribute__((unused)) = {
 #undef trainer_pic_ids
 #undef trainer_class_ids
 #undef trainer_ids
+#define map_names map_names_e
+#define song_names song_names_e
+#define obj_gfx_names obj_gfx_names_e
+#define species_ids species_ids_e
+#define move_ids move_ids_e
+#define item_ids item_ids_e
+#define ability_ids ability_ids_e
+#define multichoice_ids multichoice_ids_e
+#define heal_ids heal_ids_e
+#define mapsec_ids mapsec_ids_e
+#define trainer_pic_ids trainer_pic_ids_e
+#define trainer_class_ids trainer_class_ids_e
+#define trainer_ids trainer_ids_e
+#define flag_names flag_names_e
+#define var_names var_names_e
+#define movement_names movement_names_e
+#define map_script_names map_script_names_e
+#define fade_names fade_names_e
+#define movement_type_names movement_type_names_e
+#define text_color_names text_color_names_e
+#include "pack/names_e.inc"
+#undef flag_names
+#undef var_names
+#undef movement_names
+#undef map_script_names
+#undef fade_names
+#undef movement_type_names
+#undef text_color_names
+#undef map_names
+#undef song_names
+#undef obj_gfx_names
+#undef species_ids
+#undef move_ids
+#undef item_ids
+#undef ability_ids
+#undef multichoice_ids
+#undef heal_ids
+#undef mapsec_ids
+#undef trainer_pic_ids
+#undef trainer_class_ids
+#undef trainer_ids
+#define N(a) (sizeof (a) / sizeof *(a))
+#define HT(x) (rom_family(&rom) == FAM_E ? x##_e : x##_rs)
+#define HN(x) (rom_family(&rom) == FAM_E ? N(x##_e) : N(x##_rs))
 #include "../src/data_names.inc"
 
 /* text.c's drawing code refers to the engine's screen; the converter never draws */
@@ -171,9 +218,9 @@ static const char *map_name(int group, int num)
     static char buf[8][32];
     static int k;
     size_t i;
-    if (rom_family(&rom) == FAM_RS) {
-        for (i = 0; i < sizeof map_names_rs / sizeof *map_names_rs; i++)
-            if (map_names_rs[i].group == group && map_names_rs[i].num == num) return map_names_rs[i].name;
+    if (rom_family(&rom) != FAM_FRLG) {
+        for (i = 0; i < HN(map_names); i++)
+            if (HT(map_names)[i].group == group && HT(map_names)[i].num == num) return HT(map_names)[i].name;
     } else {
         for (i = 0; i < sizeof map_names / sizeof *map_names; i++)
             if (map_names[i].group == group && map_names[i].num == num) return map_names[i].name;
@@ -187,8 +234,8 @@ static const char *song_name(int id)
 {
     static char buf[24];
     size_t i;
-    if (rom_family(&rom) == FAM_RS) {
-        for (i = 0; i < sizeof song_names_rs / sizeof *song_names_rs; i++) if (song_names_rs[i].id == id) return song_names_rs[i].name;
+    if (rom_family(&rom) != FAM_FRLG) {
+        for (i = 0; i < HN(song_names); i++) if (HT(song_names)[i].id == id) return HT(song_names)[i].name;
     } else {
         for (i = 0; i < sizeof song_names / sizeof *song_names; i++) if (song_names[i].id == id) return song_names[i].name;
     }
@@ -263,6 +310,44 @@ static const AnimSpec rs_anims[] = {
     { "TilesetCB_BikeShop", "gTilesetAnims_BikeShop0", NULL, "blinking_lights", 1008 - 512, 9, 4, 0, 256, 2, 0, 0, 0, 0, 0 },
 };
 
+/* Emerald (pret pokeemerald src/tileset_anims.c): Ruby's sets under new names, plus Dewford, Slateport, Sootopolis,
+   the Battle Frontier flags and the Battle Pyramid */
+#define E_(x) "InitTilesetAnim_" x
+static const AnimSpec e_anims[] = {
+    { E_("General"), "gTilesetAnims_General_Flower", NULL, "flower", 508, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("General"), "gTilesetAnims_General_Water", NULL, "water", 432, 30, 16, 1, 256, 8, 0, 0, 0, 0, 0 },
+    { E_("General"), "gTilesetAnims_General_SandWaterEdge", NULL, "sand_water_edge", 464, 10, 16, 2, 256, 8, 0, 0, 0, 0, 0 },
+    { E_("General"), "gTilesetAnims_General_Waterfall", NULL, "waterfall", 496, 6, 16, 3, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("General"), "gTilesetAnims_General_LandWaterEdge", NULL, "land_water_edge", 480, 10, 16, 4, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("Building"), "gTilesetAnims_Building_TvTurnedOn", NULL, "tv", 496, 4, 8, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { E_("Rustboro"), "gTilesetAnims_Rustboro_WindyWater", NULL, "windy_water", 128, 4, 8, 0, 256, 8, 0, 8, AK_TABLE, 0, 0 },
+    { E_("Rustboro"), "gTilesetAnims_Rustboro_Fountain", NULL, "fountain", 448, 4, 8, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { E_("Dewford"), "gTilesetAnims_Dewford_Flag", NULL, "flag", 170, 6, 8, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("Slateport"), "gTilesetAnims_Slateport_Balloons", NULL, "balloons", 224, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("Mauville"), "gTilesetAnims_Mauville_Flower1", "gTilesetAnims_Mauville_Flower1_B", "flower_a", 96, 4, 8, 0, 256, 12, 4, 8, AK_MAUVILLE, 1, 0 },
+    { E_("Mauville"), "gTilesetAnims_Mauville_Flower2", "gTilesetAnims_Mauville_Flower2_B", "flower_b", 128, 4, 8, 0, 256, 12, 4, 8, AK_MAUVILLE, 1, 0 },
+    { E_("Lavaridge"), "gTilesetAnims_Lavaridge_Steam", NULL, "steam_a", 288, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("Lavaridge"), "gTilesetAnims_Lavaridge_Steam", NULL, "steam_b", 292, 4, 16, 0, 256, 4, 0, 0, 0, 0, 2 },
+    { E_("Lavaridge"), "gTilesetAnims_Lavaridge_Cave_Lava", NULL, "lava", 160, 4, 16, 1, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("EverGrande"), "gTilesetAnims_EverGrande_Flowers", NULL, "flowers", 224, 4, 8, 0, 256, 8, 0, 8, AK_TABLE, 0, 0 },
+    { E_("Pacifidlog"), "gTilesetAnims_Pacifidlog_LogBridges", NULL, "log_bridges", 464, 30, 16, 0, 256, 4, 0, 0, 0, 1, 0 },
+    { E_("Pacifidlog"), "gTilesetAnims_Pacifidlog_WaterCurrents", NULL, "water_currents", 496, 8, 16, 1, 256, 8, 0, 0, 0, 1, 0 },
+    { E_("Sootopolis"), "gTilesetAnims_Sootopolis_StormyWater", NULL, "stormy_water", 240, 96, 16, 0, 256, 8, 0, 0, 0, 0, 0 },
+    { E_("BattleFrontierOutsideWest"), "gTilesetAnims_BattleFrontierOutsideWest_Flag", NULL, "flag", 218, 6, 8, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("BattleFrontierOutsideEast"), "gTilesetAnims_BattleFrontierOutsideEast_Flag", NULL, "flag", 218, 6, 8, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("Underwater"), "gTilesetAnims_Underwater_Seaweed", NULL, "seaweed", 496, 4, 16, 0, 128, 4, 0, 0, 0, 0, 0 },
+    { E_("SootopolisGym"), "gTilesetAnims_SootopolisGym_SideWaterfall", NULL, "side_waterfall", 496, 12, 8, 0, 240, 3, 0, 0, 0, 0, 0 },
+    { E_("SootopolisGym"), "gTilesetAnims_SootopolisGym_FrontWaterfall", NULL, "front_waterfall", 464, 20, 8, 0, 240, 3, 0, 0, 0, 0, 0 },
+    { E_("Cave"), "gTilesetAnims_Lavaridge_Cave_Lava", NULL, "lava", 416, 4, 16, 1, 256, 4, 0, 0, 0, 0, 0 },
+    { E_("EliteFour"), "gTilesetAnims_EliteFour_FloorLight", NULL, "floor_light", 480, 4, 64, 1, 128, 2, 0, 0, 0, 0, 0 },
+    { E_("EliteFour"), "gTilesetAnims_EliteFour_WallLights", NULL, "wall_lights", 504, 1, 8, 1, 128, 4, 0, 0, 0, 0, 0 },
+    { E_("MauvilleGym"), "gTilesetAnims_MauvilleGym_ElectricGates", NULL, "electric_gates", 144, 16, 2, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { E_("BikeShop"), "gTilesetAnims_BikeShop_BlinkingLights", NULL, "blinking_lights", 496, 9, 4, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { E_("BattlePyramid"), "gTilesetAnims_BattlePyramid_Torch", NULL, "torch", 151, 8, 8, 0, 256, 3, 0, 0, 0, 0, 0 },
+    { E_("BattlePyramid"), "gTilesetAnims_BattlePyramid_StatueShadow", NULL, "statue_shadow", 135, 8, 8, 0, 256, 3, 0, 0, 0, 0, 0 },
+};
+#undef E_
+
 /* the frame pointers of a table of n entries */
 static void anim_table(const char *name, unsigned n, uint32_t *out)
 {
@@ -307,6 +392,7 @@ static void tileset_anims(uint32_t off, Tileset *t)
     uint32_t cb1 = off + 0x14 <= rom.size ? rom_u32(&rom, off + 0x10) : 0, cb2 = off + 0x18 <= rom.size ? rom_u32(&rom, off + 0x14) : 0;
     if (!sym) return;
     if (rom_family(&rom) == FAM_RS) { spec = rs_anims; nspec = sizeof rs_anims / sizeof *rs_anims; }
+    else if (rom_family(&rom) == FAM_E) { spec = e_anims; nspec = sizeof e_anims / sizeof *e_anims; }
     else { spec = frlg_anims; nspec = sizeof frlg_anims / sizeof *frlg_anims; }
     for (i = 0; i < nspec; i++) {
         const AnimSpec *sp = &spec[i];
@@ -467,8 +553,8 @@ static const char *obj_name(unsigned id)
 {
     static char buf[32];
     size_t i;
-    if (rom_family(&rom) == FAM_RS) {
-        for (i = 0; i < sizeof obj_gfx_names_rs / sizeof *obj_gfx_names_rs; i++) if (obj_gfx_names_rs[i].id == (int)id) return obj_gfx_names_rs[i].name;
+    if (rom_family(&rom) != FAM_FRLG) {
+        for (i = 0; i < HN(obj_gfx_names); i++) if (HT(obj_gfx_names)[i].id == (int)id) return HT(obj_gfx_names)[i].name;
     } else {
         for (i = 0; i < sizeof obj_gfx_names / sizeof *obj_gfx_names; i++) if (obj_gfx_names[i].id == (int)id) return obj_gfx_names[i].name;
     }
@@ -572,7 +658,6 @@ static void write_text(void)
 
 /* ---- data tables ---------------------------------------------------------------------- */
 
-#define N(a) (sizeof (a) / sizeof *(a))
 static const char *idn(const char *const *tab, size_t n, unsigned i, const char *prefix)
 {
     static char buf[8][40];
@@ -583,15 +668,15 @@ static const char *idn(const char *const *tab, size_t n, unsigned i, const char 
     return buf[k];
 }
 static int fam_rs(void) { return rom_family(&rom) != FAM_FRLG; }
-static const char *species_id(unsigned i) { return fam_rs() ? idn(species_ids_rs, N(species_ids_rs), i, "SPECIES_") : idn(species_ids, N(species_ids), i, "SPECIES_"); }
-static const char *move_id(unsigned i) { return fam_rs() ? idn(move_ids_rs, N(move_ids_rs), i, "MOVE_") : idn(move_ids, N(move_ids), i, "MOVE_"); }
-static const char *item_id(unsigned i) { return fam_rs() ? idn(item_ids_rs, N(item_ids_rs), i, "ITEM_") : idn(item_ids, N(item_ids), i, "ITEM_"); }
-static const char *ability_id(unsigned i) { return fam_rs() ? idn(ability_ids_rs, N(ability_ids_rs), i, "ABILITY_") : idn(ability_ids, N(ability_ids), i, "ABILITY_"); }
-static const char *trainer_id(unsigned i) { return fam_rs() ? idn(trainer_ids_rs, N(trainer_ids_rs), i, "TRAINER_") : idn(trainer_ids, N(trainer_ids), i, "TRAINER_"); }
-static const char *class_id(unsigned i) { return fam_rs() ? idn(trainer_class_ids_rs, N(trainer_class_ids_rs), i, "TRAINER_CLASS_") : idn(trainer_class_ids, N(trainer_class_ids), i, "TRAINER_CLASS_"); }
-static const char *pic_id(unsigned i) { return fam_rs() ? idn(trainer_pic_ids_rs, N(trainer_pic_ids_rs), i, "TRAINER_PIC_") : idn(trainer_pic_ids, N(trainer_pic_ids), i, "TRAINER_PIC_"); }
-static const char *mapsec_id(unsigned i) { return fam_rs() ? idn(mapsec_ids_rs, N(mapsec_ids_rs), i, "MAPSEC_") : idn(mapsec_ids, N(mapsec_ids), i, "MAPSEC_"); }
-static const char *heal_id(unsigned i) { return fam_rs() ? idn(heal_ids_rs, N(heal_ids_rs), i, "HEAL_LOCATION_") : idn(heal_ids, N(heal_ids), i, "HEAL_LOCATION_"); }
+static const char *species_id(unsigned i) { return fam_rs() ? idn(HT(species_ids), HN(species_ids), i, "SPECIES_") : idn(species_ids, N(species_ids), i, "SPECIES_"); }
+static const char *move_id(unsigned i) { return fam_rs() ? idn(HT(move_ids), HN(move_ids), i, "MOVE_") : idn(move_ids, N(move_ids), i, "MOVE_"); }
+static const char *item_id(unsigned i) { return fam_rs() ? idn(HT(item_ids), HN(item_ids), i, "ITEM_") : idn(item_ids, N(item_ids), i, "ITEM_"); }
+static const char *ability_id(unsigned i) { return fam_rs() ? idn(HT(ability_ids), HN(ability_ids), i, "ABILITY_") : idn(ability_ids, N(ability_ids), i, "ABILITY_"); }
+static const char *trainer_id(unsigned i) { return fam_rs() ? idn(HT(trainer_ids), HN(trainer_ids), i, "TRAINER_") : idn(trainer_ids, N(trainer_ids), i, "TRAINER_"); }
+static const char *class_id(unsigned i) { return fam_rs() ? idn(HT(trainer_class_ids), HN(trainer_class_ids), i, "TRAINER_CLASS_") : idn(trainer_class_ids, N(trainer_class_ids), i, "TRAINER_CLASS_"); }
+static const char *pic_id(unsigned i) { return fam_rs() ? idn(HT(trainer_pic_ids), HN(trainer_pic_ids), i, "TRAINER_PIC_") : idn(trainer_pic_ids, N(trainer_pic_ids), i, "TRAINER_PIC_"); }
+static const char *mapsec_id(unsigned i) { return fam_rs() ? idn(HT(mapsec_ids), HN(mapsec_ids), i, "MAPSEC_") : idn(mapsec_ids, N(mapsec_ids), i, "MAPSEC_"); }
+static const char *heal_id(unsigned i) { return fam_rs() ? idn(HT(heal_ids), HN(heal_ids), i, "HEAL_LOCATION_") : idn(heal_ids, N(heal_ids), i, "HEAL_LOCATION_"); }
 static const char *type_id(unsigned i) { return idn(type_names, N(type_names), i, "TYPE_"); }
 
 static int ostr_battle;
@@ -668,7 +753,7 @@ static void write_texts(GameData *d)
     oprintf(f, "-- multichoice menus in id order: their texts\nreturn {\n");
     for (k = 0; k <= top; k++) {
         char key[32];
-        const char *mid = fam_rs() ? idn(multichoice_ids_rs, N(multichoice_ids_rs), (unsigned)k, "MULTICHOICE_") : idn(multichoice_ids, N(multichoice_ids), (unsigned)k, "MULTICHOICE_");
+        const char *mid = fam_rs() ? idn(HT(multichoice_ids), HN(multichoice_ids), (unsigned)k, "MULTICHOICE_") : idn(multichoice_ids, N(multichoice_ids), (unsigned)k, "MULTICHOICE_");
         snprintf(key, sizeof key, "multichoice/%d", k);
         oprintf(f, "  { id = \"%s\"", mid);
         for (i = 0; i < d->ntexts; i++) {
@@ -727,7 +812,7 @@ static void write_data(void)
 
     f = open_out("data/trainer_pics.lua");
     {
-        int npics = fam_rs() ? (int)N(trainer_pic_ids_rs) : (int)N(trainer_pic_ids);
+        int npics = fam_rs() ? (int)HN(trainer_pic_ids) : (int)N(trainer_pic_ids);
         for (i = 0; i < d.ntrainers; i++) if (d.trainers[i].pic + 1 > npics) npics = d.trainers[i].pic + 1;
         oprintf(f, "-- trainer pictures in id order (the images follow with the battle graphics)\nreturn {\n");
         for (i = 0; i < npics; i++) oprintf(f, "  \"%s\",\n", pic_id((unsigned)i));

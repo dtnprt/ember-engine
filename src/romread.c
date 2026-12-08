@@ -859,21 +859,24 @@ int textres_rom(TextRes *t, const World *w)
     int i, k, c;
     uint32_t gfx, pals, glyphs, widths;
     uint8_t tiles[20][64];
-    if (rom_family(r) == FAM_RS) {                          /* Ruby/Sapphire text system */
+    if (rom_family(r) == FAM_RS || rom_family(r) == FAM_E) {   /* Ruby/Sapphire's dialogue frame (Emerald: the same, FRLG's glyphs) */
+        int em = rom_family(r) == FAM_E;
         uint32_t fpal[16];
         static const uint16_t map[5][7] = {                 /* sDialogueFrameTilemap */
             {1, 3, 4, 4, 5, 6, 9}, {11, 9, 9, 9, 9, 0x040B, 9}, {7, 9, 9, 9, 9, 10, 9},
             {0x080B, 9, 9, 9, 9, 0x0C0B, 9}, {0x0801, 0x0803, 0x0804, 0x0804, 0x0805, 0x0806, 9} };
         int tx, ty, W = 26, H = 4;
-        if (symmap_lookup(w->sym, "gFont3LatinGlyphs", &glyphs) || symmap_lookup(w->sym, "sFont3Widths", &widths) ||
-            symmap_lookup(w->sym, "gDialogueFrame_Gfx", &gfx) || symmap_lookup(w->sym, "gFontDefaultPalette", &pals)) return -1;
+        if (em ? symmap_lookup(w->sym, "gFontNormalLatinGlyphs", &glyphs) || symmap_lookup(w->sym, "gFontNormalLatinGlyphWidths", &widths) ||
+                 symmap_lookup(w->sym, "gMessageBox_Gfx", &gfx) || symmap_lookup(w->sym, "gMessageBox_Pal", &pals)
+               : symmap_lookup(w->sym, "gFont3LatinGlyphs", &glyphs) || symmap_lookup(w->sym, "sFont3Widths", &widths) ||
+                 symmap_lookup(w->sym, "gDialogueFrame_Gfx", &gfx) || symmap_lookup(w->sym, "gFontDefaultPalette", &pals)) return -1;
         if (gfx + 14 * 32 > r->size || pals + 32 > r->size || glyphs + 256 * 64 > r->size || widths + 256 > r->size) return -1;
         for (i = 0; i < 14; i++) untile4(r->data + gfx + i * 32, tiles[i]);
         for (i = 0; i < 16; i++) fpal[i] = bgr555(r->data[pals + i * 2] | r->data[pals + i * 2 + 1] << 8);
         memcpy(t->frame_pal, fpal, sizeof fpal);
         /* the engine's text colours (FireRed window palette 0): 1 white, 2 dark grey text, 3 light grey shadow */
         memcpy(t->pal, fpal, sizeof fpal);
-        t->pal[1] = fpal[15]; t->pal[2] = fpal[1]; t->pal[3] = fpal[8];
+        if (!em) { t->pal[1] = fpal[15]; t->pal[2] = fpal[1]; t->pal[3] = fpal[8]; }
         for (ty = 0; ty < H + 2; ty++)                      /* DrawDialogueFrame(left 0, top 14, width 26, height 4) */
             for (tx = 0; tx < 30; tx++) {
                 int mx = tx, my = ty;
@@ -881,9 +884,11 @@ int textres_rom(TextRes *t, const World *w)
                 if (my >= H) my = my - H + 3; else if (my > 1) my = 2;
                 if (mx >= W + 2) mx = mx - (W + 2) + 4; else if (mx > 2) mx = 3;
                 e = (mx < 7 && my < 5) ? map[my][mx] : 9;
+                if (em && (my == 1 || my == 3)) e = mx == 0 ? 7 : mx == 5 ? 10 : 9;   /* Emerald: plain sides */
                 if ((e & 0x3FF) >= 14) continue;
                 frame_tile(t, tiles[e & 0x3FF], tx, 14 + ty, (e & 0x400) != 0, (e & 0x800) != 0);
             }
+        if (em) goto glyphs2bpp;
         for (c = 0; c < 256; c++) {                         /* 4bpp 8x16 glyphs: 15 text, 14 shadow, one empty top row */
             const uint8_t *g = r->data + glyphs + (size_t)c * 64;
             int wd = r->data[widths + c], row, col;
@@ -917,6 +922,7 @@ int textres_rom(TextRes *t, const World *w)
             frame_tile(t, tiles[rows[i].tile[3]], left + wd + 1, ty, 0, f);
         }
     }
+glyphs2bpp:
     for (c = 0; c < 256; c++) {                             /* 2bpp 16x16 glyphs in four 8x8 quads: 1 text, 2 shadow */
         const uint8_t *g = r->data + glyphs + (size_t)c * 64;
         int wd = r->data[widths + c], tile, row, col;

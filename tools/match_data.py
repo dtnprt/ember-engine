@@ -16,7 +16,7 @@ def main(ref_rom, tgt_rom, symfile, matchfile, out):
     votes = defaultdict(Counter)
     for l in open(matchfile):
         name, roff, size, toff, score, p = l.split()
-        if toff == '-' or float(score) < 0.8:
+        if toff == '-' or float(score) < 0.6:   # the ldr itself must match as well
             continue
         roff, size, toff = int(roff, 16), int(size), int(toff, 16)
         for i in range(0, size - 1, 2):
@@ -43,7 +43,7 @@ def main(ref_rom, tgt_rom, symfile, matchfile, out):
             c = votes[r]
             t, v = c.most_common(1)[0]
             total = sum(c.values())
-            if r in names and r & 1:          # a byte-aligned data label (event script, text) at an odd address
+            if (r in names and r & 1) or not r & 1:   # a data label (event script, text): the target may be odd
                 rr, tt = r, t
             else:                             # bit 0 marks a Thumb function pointer
                 rr, tt = r & ~1, t & ~1

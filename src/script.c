@@ -13,6 +13,9 @@ static const CmdInfo cmds_frlg[] = {
 static const CmdInfo cmds_rs[] = {                         /* Ruby/Sapphire: names normalised to FireRed's */
 #include "scriptcmds_rs.inc"
 };
+static const CmdInfo cmds_e[] = {                          /* Emerald */
+#include "scriptcmds_e.inc"
+};
 static const CmdInfo *cmd_info = cmds_frlg;                /* the table of the running game's family */
 static int ncmds = (int)(sizeof cmds_frlg / sizeof cmds_frlg[0]);
 static int fam_inited = -1;
@@ -24,6 +27,9 @@ static const char *const specials_frlg[] = {
 };
 static const char *const specials_rs[] = {
 #include "specials_rs.inc"
+};
+static const char *const specials_e[] = {
+#include "specials_e.inc"
 };
 static const char *const *special_names = specials_frlg;
 static unsigned nspecials = (unsigned)(sizeof specials_frlg / sizeof *specials_frlg);
@@ -197,7 +203,7 @@ static void call(Script *s, uint32_t w)
 static uint32_t std_script(Game *g, unsigned n)
 {
     uint32_t tbl = world_script(g->world, "gStdScripts") & 0xFFFFFF;
-    if (!tbl || n >= 10) return 0;
+    if (!tbl || n >= (rom_family(g->world->rom) == FAM_E ? 11u : 10u)) return 0;
     return rom_u32(g->world->code, tbl + n * 4);
 }
 
@@ -208,6 +214,9 @@ void script_set_family(int fam)
     if (fam == FAM_RS) {
         cmd_info = cmds_rs; ncmds = (int)(sizeof cmds_rs / sizeof cmds_rs[0]);
         special_names = specials_rs; nspecials = (unsigned)(sizeof specials_rs / sizeof *specials_rs);
+    } else if (fam == FAM_E) {
+        cmd_info = cmds_e; ncmds = (int)(sizeof cmds_e / sizeof cmds_e[0]);
+        special_names = specials_e; nspecials = (unsigned)(sizeof specials_e / sizeof *specials_e);
     } else {
         cmd_info = cmds_frlg; ncmds = (int)(sizeof cmds_frlg / sizeof cmds_frlg[0]);
         special_names = specials_frlg; nspecials = (unsigned)(sizeof specials_frlg / sizeof *specials_frlg);
@@ -484,8 +493,8 @@ void script_run(Game *g)
             break; }
         case C_GETPLAYERXY: { unsigned a = rh(s), b = rh(s); *var_ptr(g, a) = (uint16_t)g->x; *var_ptr(g, b) = (uint16_t)g->y; break; }
         case C_TRAINERBATTLE: {
-            static const uint8_t ptrs[10] = {2, 3, 3, 1, 3, 2, 4, 3, 4, 2};
-            unsigned type = rb(s), tid = rh(s), lid = rh(s), np = type < 10 ? ptrs[type] : 0;
+            static const uint8_t ptrs[13] = {2, 3, 3, 1, 3, 2, 4, 3, 4, 2, 2, 2, 2};   /* 9..12: Emerald's Pyramid, Frontier, Trainer Hill */
+            unsigned type = rb(s), tid = rh(s), lid = rh(s), np = type < 13 ? ptrs[type] : 0;
             uint32_t p[4] = {0, 0, 0, 0};
             for (i = 0; i < np; i++) { uint32_t w = rw(s); if (i < 4) p[i] = w; }
             (void)lid;

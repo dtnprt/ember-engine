@@ -1492,6 +1492,7 @@ int main(int argc, char **argv)
     if (tool_world(&W, &rom, pack_dir ? pack_dir : argv[1], argv[2], &err)) { fprintf(stderr, "%s\n", err); return 2; }
     steps = argv[3];
     if (rom_family(W.rom) == FAM_RS) load_consts("src/rsconst.h");   /* Ruby/Sapphire: flags, vars, map ids by name */
+    else if (rom_family(W.rom) == FAM_E) load_consts("src/econst.h");
     else { load_consts("src/frconst.h"); load_consts("src/mapids.h"); }
     hoenn = rom_family(W.rom) != FAM_FRLG;
     srand(1);

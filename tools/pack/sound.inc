@@ -330,7 +330,7 @@ static void write_sound(void)
     Out *f;
     size_t si;
     if (!st) return;
-    if (rom_family(&rom) == FAM_RS) { for (si = 0; si < sizeof song_names_rs / sizeof *song_names_rs; si++) if (song_names_rs[si].id < 0x1000 && song_names_rs[si].id > maxid) maxid = song_names_rs[si].id; }
+    if (rom_family(&rom) != FAM_FRLG) { for (si = 0; si < HN(song_names); si++) if (HT(song_names)[si].id < 0x1000 && HT(song_names)[si].id > maxid) maxid = HT(song_names)[si].id; }
     else for (si = 0; si < sizeof song_names / sizeof *song_names; si++) if (song_names[si].id < 0x1000 && song_names[si].id > maxid) maxid = song_names[si].id;
     nsongs = maxid + 1;
     if (!(sndf = calloc(rom.size, 1)) || !(hdr = calloc((size_t)nsongs, sizeof *hdr)) || !(sname = calloc((size_t)nsongs, sizeof *sname))) die("out of memory");

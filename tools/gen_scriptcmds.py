@@ -19,7 +19,7 @@ OVER = {  # by (normalised) name
     'resetobjectsubpriority': '211', 'resetobjectpriority': '211', 'warpmossdeepgym': W, 'warpteleport2': W,
     'setwildbattle': '212', 'bufferstring': '14', 'vbufferstring': '14', 'turnvobject': '11', 'turnobject': '21',
     'textcolor': '1', 'signmsg': '', 'normalmsg': '', 'comparestat': '14', 'setworldmapflag': '2',
-    'setmonmetlocation': '21', 'unloadhelp': '', 'loadhelp': '4',
+    'setmonmetlocation': '21', 'unloadhelp': '', 'loadhelp': '4', 'warpwhitefade': W,
     'bufferspeciesname': '12', 'bufferleadmonspeciesname': '1', 'bufferpartymonnick': '12', 'bufferitemname': '12',
     'bufferdecorationname': '12', 'buffermovename': '12', 'buffernumberstring': '12', 'bufferstdstring': '12',
     'bufferboxname': '12', 'addelevmenuitem': '1222', 'nop': '', 'nop1': '', 'bufferpokeblockname': '12', 'buffercontesttype': '12', 'buffercontestname': '12',
@@ -38,17 +38,25 @@ ALIAS = {  # RS / Emerald name -> pokefirered name
 def gen(pret, macros, out):
     tab = open(pret + '/data/script_cmd_table.inc').read()      # keeps the nop after the end label (the game runs it too)
     names = re.findall(r'\.4byte ScrCmd_(\w+)', tab)
+    opnum = {}                                               # newer pokeemerald: script_cmd_table_entry SCR_OP_X ScrCmd_x
+    for i, (const, fn) in enumerate(re.findall(r'^\s*script_cmd_table_entry\s+(\w+)\s+ScrCmd_(\w+)', tab, re.M)):
+        opnum[const] = i
+    if opnum:
+        names = [n for _, n in re.findall(r'^\s*script_cmd_table_entry\s+(\w+)\s+ScrCmd_(\w+)', tab, re.M)]
     src = open(macros).read()
     sizes = {}
     for name, params, body in re.findall(r'\.macro\s+(\w+)([^\n]*)\n(.*?)\.endm', src, re.S):
         lines = [l.split('@')[0].strip() for l in body.splitlines()]
-        lines = [l for l in lines if l]
+        lines = [l for l in lines if l and not l.startswith(('.if', '.endif', '.else', '.warning'))]
         if not lines or not re.match(r'\.byte\s+(0x[0-9a-fA-F]+|SCR_OP_)', lines[0]): continue
-        m = re.match(r'\.byte\s+(0x[0-9a-fA-F]+)', lines[0])
+        m = re.match(r'\.byte\s+(0x[0-9a-fA-F]+|SCR_OP_\w+)', lines[0])
         if not m: continue
-        op = int(m.group(1), 16)
+        op = int(m.group(1), 16) if m.group(1).startswith('0x') else opnum.get(m.group(1), -1)
+        if op < 0: continue
         s, ok = '', True
         for l in lines[1:]:
+            if l.startswith(('.if', '.endif', '.else', '.warning', 'waitstate')): continue   # checks / an implied next command
+            if l.startswith('stringvar'): s += '1'; continue
             s += '1' if l.startswith('.byte') else '2' if l.startswith('.2byte') else '4' if l.startswith('.4byte') else ''
             if not l.startswith(('.byte', '.2byte', '.4byte')): ok = False
         if ok: sizes.setdefault(op, s)

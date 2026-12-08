@@ -18,6 +18,8 @@ static const RomProfile profiles[] = {
     { "Ruby (USA) Rev 0",       "AXVE", 0, GAME_RUBY,      LANG_EN, "f28b6ffc97847e94a6c21a63cacf633ee5c8df1e", "ruby_us_rev0.map", 1 },
     { "Rubin (DE) Rev 0",       "AXVD", 0, GAME_RUBY,      LANG_DE, "1c2a53332382e14dab8815e3a6dd81ad89534050", "ruby_de_rev0.map", 1 },
     { "Saphir (DE) Rev 1",      "AXPD", 1, GAME_SAPPHIRE,  LANG_DE, "7e6e034f9cdca6d2c4a270fdb50a94def5883d17", "sapphire_de_rev1.map", 1 },
+    { "Emerald (USA)",          "BPEE", 0, GAME_EMERALD,   LANG_EN, "f3ae088181bf583e55daf962a92bb46f4f1d07b7", "emerald_de_rev0.map", 0 },
+    { "Smaragd (DE) Rev 0",     "BPED", 0, GAME_EMERALD,   LANG_DE, "61c2eb2b380b1a75f0c94b767a2d4c26cd7ce4e3", "emerald_de_rev0.map", 1 },
 };
 
 const RomProfile *rom_profiles(size_t *count)

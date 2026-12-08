@@ -1,0 +1,28 @@
+# New game (Emerald, boy): truck -> Mom -> set the clock -> May's house -> Route 101: Birch -> starter -> lab
+wait 1500
+goto MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_2F
+use 5 1
+wait 1200
+goto MAP_LITTLEROOT_TOWN
+wait 600
+expect var VAR_LITTLEROOT_INTRO_STATE 7
+goto MAP_LITTLEROOT_TOWN_MAYS_HOUSE_2F
+wait 300
+talk 16
+wait 2000
+shot may
+expect var VAR_LITTLEROOT_RIVAL_STATE 3
+goto MAP_ROUTE101
+trigger MAP_ROUTE101 10 19
+wait 1500
+shot birch
+talk 3
+answer yes
+wait 3000
+shot starter
+expect flag FLAG_SYS_POKEMON_GET
+expect party 1
+wait 2000
+expect map MAP_LITTLEROOT_TOWN_PROFESSOR_BIRCHS_LAB
+shot lab
+save @01
