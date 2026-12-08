@@ -21,38 +21,38 @@ build/dumpnames: tools/dumpnames.c $(SRC) $(LUALIB) src/rom.h src/gen3text.h src
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/dumpnames.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/dumpmons: tools/dumpmons.c $(SRC) $(LUALIB) src/*.h src/charmap.inc
+build/dumpmons: tools/dumpmons.c $(SRC) $(LUALIB) src/*.h src/*.inc src/charmap.inc
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/dumpmons.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/mapimg: tools/mapimg.c $(SRC) $(LUALIB) src/*.h
+build/mapimg: tools/mapimg.c $(SRC) $(LUALIB) src/*.h src/*.inc
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/mapimg.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/mapcheck: tools/mapcheck.c $(SRC) $(LUALIB) src/*.h
+build/mapcheck: tools/mapcheck.c $(SRC) $(LUALIB) src/*.h src/*.inc
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/mapcheck.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/songrender: tools/songrender.c $(SRC) $(LUALIB) src/*.h src/noise_table.inc
+build/songrender: tools/songrender.c $(SRC) $(LUALIB) src/*.h src/*.inc src/noise_table.inc
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/songrender.c $(SRC) $(LUALIB) $(LDLIBS)
 
-build/songplay: tools/songplay.c $(SRC) $(LUALIB) src/*.h src/noise_table.inc
+build/songplay: tools/songplay.c $(SRC) $(LUALIB) src/*.h src/*.inc src/noise_table.inc
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/songplay.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
 
-build/ember-edit: tools/ember_edit.c tools/toolboot.h $(SRC) src/*.h src/*.inc $(LUALIB)
+build/ember-edit: tools/ember_edit.c tools/toolboot.h $(SRC) src/*.h src/*.inc src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/ember_edit.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
 
-build/ember: src/main.c $(SRC) src/*.h src/*.inc $(LUALIB)
+build/ember: src/main.c $(SRC) src/*.h src/*.inc src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ src/main.c $(SRC) $(LUALIB) $(LDLIBS) `sdl2-config --cflags --libs`
 
 test: build/romid
 	./build/romid "$(ROMS)"/*.gba
 
-asan: tools/worldtest.c $(SRC) src/*.h $(LUALIB)
+asan: tools/worldtest.c $(SRC) src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/worldtest_asan tools/worldtest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/ppu.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
 	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/battletest_asan tools/battletest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/ppu.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
@@ -62,28 +62,28 @@ asan: tools/worldtest.c $(SRC) src/*.h $(LUALIB)
 
 # Story bot: plays the whole game headless from tests/story/*.txt (new game -> credits)
 CORE_SRC = src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c src/debug.c src/dbgfont.c src/ppu.c
-build/scenecheck: tools/scenecheck.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+build/scenecheck: tools/scenecheck.c $(CORE_SRC) src/png.c src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/scenecheck.c $(CORE_SRC) src/packbuild.c src/png.c src/scene.c src/intro.c src/title.c src/oak.c src/birch.c $(LUALIB) -lm
 
-build/launchertest: tools/launchertest.c $(CORE_SRC) src/png.c src/launcher.c src/*.h $(LUALIB)
+build/launchertest: tools/launchertest.c $(CORE_SRC) src/png.c src/launcher.c src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/launchertest.c $(CORE_SRC) src/launcher.c src/packbuild.c src/png.c $(LUALIB) -lm
 
-build/animtest: tools/animtest.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+build/animtest: tools/animtest.c $(CORE_SRC) src/png.c src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/animtest.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm
 
-build/debugtest: tools/debugtest.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+build/debugtest: tools/debugtest.c $(CORE_SRC) src/png.c src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/debugtest.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm
 
-build/storybot: tools/storybot.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+build/storybot: tools/storybot.c $(CORE_SRC) src/png.c src/*.h src/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/storybot.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm
 
 # ember-pack: ROM -> game pack (docs/pack-format.md)
-build/ember-pack: tools/ember_pack.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/text.c src/png.c src/deflate.c src/zip.c src/gen3text.c src/pack.c src/gamedata.c src/*.h src/*.inc tools/pack/*.inc $(LUALIB)
+build/ember-pack: tools/ember_pack.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/text.c src/png.c src/deflate.c src/zip.c src/gen3text.c src/pack.c src/gamedata.c src/*.h src/*.inc src/*.inc tools/pack/*.inc $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/ember_pack.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/text.c src/png.c src/deflate.c src/zip.c src/gen3text.c src/pack.c src/gamedata.c $(LUALIB) -lm
 

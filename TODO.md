@@ -101,6 +101,7 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [x] 10 cable car (CableCar special warps; the ride scene is still missing), Maxie on Mt. Chimney, Jagged Pass,
         Lavaridge gym (buried trainers look every way; bot skips warps someone stands on), Heat Badge;
         setweather/resetweather/doweather; objects out of view follow setflag/clearflag
+  - [x] 11 Petalburg gym (sliding doors: PetalburgGymOpenDoorsInstantly / SlideOpenDoors, instant), Balance Badge, HM Surf
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

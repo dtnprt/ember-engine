@@ -627,6 +627,20 @@ static unsigned mt_at(const Game *g, int x, int y)
 {
     return x >= 0 && y >= 0 && x < g->map.w && y < g->map.h ? g->map.grid[y * g->map.w + x] & 0x3FFu : 0;
 }
+/* Petalburg gym: the sliding doors of room VAR_0x8004 (SetPetalburgGymDoorTiles); the slide is instant here */
+static void petalburg_gym_doors(Game *g, unsigned room, unsigned mt)
+{
+    static const uint8_t door[9][4] = { {0}, {1, 104, 7, 104}, {1, 78, 7, 78}, {1, 91, 7, 91}, {7, 39, 0, 0},
+                                        {1, 52, 7, 52}, {1, 65, 0, 0}, {7, 13, 0, 0}, {1, 26, 0, 0} };
+    static const uint8_t two[9] = { 0, 1, 1, 1, 0, 1, 0, 0, 0 };
+    int i;
+    if (room < 1 || room > 8) return;
+    for (i = 0; i <= two[room]; i++) {
+        put_mt(g, door[room][i * 2], door[room][i * 2 + 1], mt, 1);
+        put_mt(g, door[room][i * 2], door[room][i * 2 + 1] + 1, mt + 8, 1);
+    }
+}
+
 static void mauville_gym(Game *g, int which)
 {
     static const uint8_t sw[3][2] = { { 0, 9 }, { 8, 11 }, { 4, 15 } };
@@ -1086,6 +1100,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         game_warp(g, 19, down ? 0 : 1, -1, 6, 4);                /* MAP_ROUTE112_CABLE_CAR_STATION 0x1300 / MAP_MT_CHIMNEY_CABLE_CAR_STATION 0x1301 */
         *ret = 0; return 1;
     }
+    if (IS("PetalburgGymOpenDoorsInstantly") || IS("PetalburgGymSlideOpenDoors")) { petalburg_gym_doors(g, g->save.svars[4], 0x21C); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial2")) { mauville_gym(g, 2); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial3")) { mauville_gym(g, 3); *ret = 0; return 1; }
