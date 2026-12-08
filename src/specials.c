@@ -1143,6 +1143,10 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         *ret = 0; return 1;
     }
     if (IS("ScrSpecial_ChooseStarter")) { starter_open(g); return 1; }
+    /* Emerald's Match Call tutorial in Rustboro: the start menu with POKéNAV picked (its index 3), then the
+       PokéNav, closed at once (no PokéNav screens yet) */
+    if (IS("ScriptMenu_CreateStartMenuForPokenavTutorial")) { g->save.svars[0xD] = 3; *ret = 3; return 1; }
+    if (IS("OpenPokenavForTutorial")) { *ret = 0; return 1; }
     if (IS("StartWallClock")) { clock_open(g, 1); return 1; }
     if (IS("ScrSpecial_ViewWallClock")) { clock_open(g, 0); return 1; }
     if (IS("CompareMagikarpSize")) { *ret = compare_size(g, 129, 0x4040); return 1; }

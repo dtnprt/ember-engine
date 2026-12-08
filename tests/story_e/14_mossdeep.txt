@@ -1,0 +1,12 @@
+# Route 124 to Mossdeep: Tate and Liza's Mind Badge, Steven hands over Dive
+cheat autoheal on
+cheat level 56
+goto MAP_MOSSDEEP_CITY_GYM
+talk 1
+wait 4000
+expect flag FLAG_BADGE07_GET
+shot tateliza
+goto MAP_MOSSDEEP_CITY_STEVENS_HOUSE
+wait 4000
+expect flag FLAG_RECEIVED_HM08
+save @14

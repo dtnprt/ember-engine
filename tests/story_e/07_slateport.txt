@@ -1,0 +1,23 @@
+# Briney's boat to Slateport, Stern's shipyard, the Oceanic Museum: Team Magma's grunts, the Devon goods handed over
+goto MAP_DEWFORD_TOWN
+answer 1
+talk 2
+wait 4000
+expect map MAP_ROUTE109
+shot route109
+goto MAP_SLATEPORT_CITY_STERNS_SHIPYARD_1F
+talk 1
+wait 2000
+expect flag FLAG_DOCK_REJECTED_DEVON_GOODS
+goto MAP_SLATEPORT_CITY_OCEANIC_MUSEUM_1F
+answer yes
+trigger MAP_SLATEPORT_CITY_OCEANIC_MUSEUM_1F 9 7
+wait 1500
+expect var VAR_SLATEPORT_MUSEUM_1F_STATE 1
+goto MAP_SLATEPORT_CITY_OCEANIC_MUSEUM_2F
+talk 1
+wait 8000
+expect flag FLAG_HIDE_EVIL_TEAM_OCEANIC_MUSEUM
+expect item ITEM_DEVON_GOODS 0
+shot museum
+save @07

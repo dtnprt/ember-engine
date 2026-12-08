@@ -1,0 +1,21 @@
+# Norman's gym in Petalburg (the Balance Badge), Surf from Wally's father
+cheat autoheal on
+cheat level 45
+goto MAP_PETALBURG_CITY_GYM
+# each room's doors open once its trainer is beaten
+talk 2
+talk 3
+talk 6
+talk 5
+talk 4
+talk 8
+talk 7
+talk 1
+wait 4000
+expect flag FLAG_BADGE05_GET
+shot norman
+goto MAP_PETALBURG_CITY_WALLYS_HOUSE
+talk 1
+wait 3000
+expect flag FLAG_RECEIVED_HM_SURF
+save @11

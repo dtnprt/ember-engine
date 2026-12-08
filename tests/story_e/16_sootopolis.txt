@@ -1,0 +1,15 @@
+# Dive under Route 126 into Sootopolis, Steven and Wallace, Groudon in the Cave of Origin
+cheat autoheal on
+goto MAP_ROUTE126
+dive 45 66
+goto MAP_UNDERWATER_SOOTOPOLIS_CITY
+emerge
+expect map MAP_SOOTOPOLIS_CITY
+shot sootopolis
+trigger MAP_SOOTOPOLIS_CITY 25 6
+goto MAP_CAVE_OF_ORIGIN_B4F
+trigger MAP_CAVE_OF_ORIGIN_B4F 9 13
+wait 3000
+expect flag FLAG_LEGENDARY_BATTLE_COMPLETED
+shot groudon
+save @16

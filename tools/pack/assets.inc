@@ -108,7 +108,43 @@ static void as_mark(const char *name, uint32_t off)
     nas_done++;
 }
 
-static uint32_t sym_off_of(const char *name) { uint32_t o; return symmap_lookup(sym, name, &o) ? 0 : o; }
+/* Emerald calls some of Ruby's assets differently (pret pokeemerald / pokeruby; matched by content) */
+static const char *const e_asset_alias[][2] = {
+    {"gBirchIntroShadowGfx", "sBirchSpeechShadowGfx"}, {"gUnknown_081E7834", "sBirchSpeechBgMap"},
+    {"gUnknown_081E764C", "sBirchSpeechBgPals"}, {"gUnknown_081E795C", "sBirchSpeechBgGradientPal"},
+    {"gBirchPalette", "sNewGameBirch_Pal"}, {"gBirchSpeech_Welcome", "gText_Birch_Welcome"},
+    {"gBirchSpeech_ThisIsPokemon", "gText_Birch_Pokemon"}, {"gBirchSpeech_WorldInhabitedByPokemon", "gText_Birch_MainSpeech"},
+    {"gBirchSpeech_AndYouAre", "gText_Birch_AndYouAre"}, {"gBirchSpeech_AreYouBoyOrGirl", "gText_Birch_BoyOrGirl"},
+    {"gBirchSpeech_WhatsYourName", "gText_Birch_WhatsYourName"}, {"gBirchSpeech_SoItsPlayer", "gText_Birch_SoItsPlayer"},
+    {"gBirchSpeech_AhOkayYouArePlayer", "gText_Birch_YourePlayer"}, {"gBirchSpeech_AreYouReady", "gText_Birch_AreYouReady"},
+    {"gBirchText_Boy", "gText_BirchBoy"}, {"gBirchText_Girl", "gText_BirchGirl"},
+    {"gDefaultBoyName1", "gText_DefaultNameStu"}, {"gDefaultBoyName2", "gText_DefaultNameMilton"},
+    {"gDefaultBoyName3", "gText_DefaultNameTom"}, {"gDefaultBoyName4", "gText_DefaultNameKenny"},
+    {"gDefaultGirlName1", "gText_DefaultNameKimmy"}, {"gDefaultGirlName2", "gText_DefaultNameTiara"},
+    {"gDefaultGirlName3", "gText_DefaultNameBella"}, {"gDefaultGirlName4", "gText_DefaultNameJayla"},
+    {"gOtherText_BigGuy", "gText_BigGuy"}, {"gOtherText_BigGirl", "gText_BigGirl"},
+    {"gOtherText_Son", "gText_Son"}, {"gOtherText_Daughter", "gText_Daughter"},
+    {"gMiscClock_Gfx", "gWallClock_Gfx"}, {"gUnknown_08E954B0", "gWallClockStart_Tilemap"},
+    {"gUnknown_08E95774", "gWallClockView_Tilemap"}, {"gMiscClockMale_Pal", "gWallClockMale_Pal"},
+    {"gMiscClockFemale_Pal", "gWallClockFemale_Pal"}, {"ClockGfx_Misc", "sHand_Gfx"},
+    {"gOtherText_CorrectTimePrompt", "gText_IsThisTheCorrectTime"}, {"gBirchHelpGfx", "gBirchBagGrass_Gfx"},
+    {"gBirchBagGrassPal", "gBirchBagGrass_Pal"}, {"gBirchBallarrow_Gfx", "gPokeballSelection_Gfx"},
+    {"gBirchBallarrow_Pal", "sPokeballSelection_Pal"}, {"gBirchCircle_Gfx", "sStarterCircle_Gfx"},
+    {"gBirchCircle_Pal", "sStarterCircle_Pal"}, {"sStarterMons", "sStarterMon"},
+    {"gStarterChoose_PokeballCoords", "sPokeballCoords"}, {"gStarterChoose_LabelCoords", "sStarterLabelCoords"},
+    {"gUnknown_083F76E4", "sCursorCoords"}, {"gOtherText_BirchInTrouble", "gText_BirchInTrouble"},
+    {"gOtherText_DoYouChoosePoke", "gText_ConfirmStarterChoice"},
+};
+static uint32_t sym_off_of(const char *name)
+{
+    uint32_t o;
+    size_t k;
+    if (!symmap_lookup(sym, name, &o)) return o;
+    if (rom_family(&rom) == FAM_E)
+        for (k = 0; k < sizeof e_asset_alias / sizeof *e_asset_alias; k++)
+            if (!strcmp(e_asset_alias[k][0], name)) return symmap_lookup(sym, e_asset_alias[k][1], &o) ? 0 : o;
+    return 0;
+}
 
 /* kind: "tiles[:W]", "tiles8[:W]", "map", "pal", "text", "bytes" (without @preview) */
 static void as_write_one(const char *name, uint32_t off, const char *kind, uint32_t size, uint32_t pal_off)

@@ -1,0 +1,37 @@
+# Rustboro: the stolen Devon goods -> Rusturf Tunnel grunt -> Devon's president (PokéNav, letter) -> May -> Briney's house
+cheat autoheal on
+cheat level 18
+trigger MAP_RUSTBORO_CITY 23 22
+wait 3000
+expect flag FLAG_DEVON_GOODS_STOLEN
+goto MAP_RUSTURF_TUNNEL
+trigger MAP_RUSTURF_TUNNEL 9 5
+wait 1000
+expect var VAR_RUSTURF_TUNNEL_STATE 3
+talk 6
+wait 4000
+expect flag FLAG_RECOVERED_DEVON_GOODS
+expect item ITEM_DEVON_GOODS 1
+shot grunt
+goto MAP_RUSTBORO_CITY
+trigger MAP_RUSTBORO_CITY 30 11
+wait 3000
+expect var VAR_RUSTBORO_CITY_STATE 6
+goto MAP_RUSTBORO_CITY_DEVON_CORP_3F
+wait 4000
+expect flag FLAG_SYS_POKENAV_GET
+expect item ITEM_LETTER 1
+shot president
+goto MAP_RUSTBORO_CITY
+trigger MAP_RUSTBORO_CITY 16 53
+wait 6000
+expect var VAR_RUSTBORO_CITY_STATE 8
+shot may
+goto MAP_ROUTE104_MR_BRINEYS_HOUSE
+talk 1
+answer yes
+wait 6000
+expect map MAP_DEWFORD_TOWN
+expect var VAR_BOARD_BRINEY_BOAT_STATE 0
+shot dewford
+save @05

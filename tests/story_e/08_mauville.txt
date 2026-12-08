@@ -1,0 +1,30 @@
+# Route 110 (the rival's second battle), Mauville: Rydel's bike, Wally at the gym door, Wattson's gym and the Dynamo Badge
+cheat autoheal on
+cheat level 26
+goto MAP_ROUTE110
+trigger MAP_ROUTE110 34 56
+wait 4000
+expect var VAR_ROUTE110_STATE 1
+shot rival
+goto MAP_MAUVILLE_CITY_BIKE_SHOP
+answer yes 0
+talk 1
+wait 2000
+expect flag FLAG_RECEIVED_BIKE
+expect item ITEM_MACH_BIKE 1
+goto MAP_MAUVILLE_CITY
+answer yes
+talk 6
+wait 4000
+expect flag FLAG_DEFEATED_WALLY_MAUVILLE
+shot wally
+cheat level 34
+goto MAP_MAUVILLE_CITY_GYM
+trigger MAP_MAUVILLE_CITY_GYM 0 9
+wait 200
+expect var VAR_MAUVILLE_GYM_STATE 1
+talk 1
+wait 4000
+expect flag FLAG_BADGE03_GET
+shot wattson
+save @08
