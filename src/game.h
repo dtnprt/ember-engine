@@ -34,7 +34,7 @@ typedef struct {
     ItemSlot pc_items[30];         /* the player's PC */
     uint8_t  box_names[14][9];
     int      escape_group, escape_num, escape_x, escape_y;   /* Dig / Escape Rope target (-1 none) */
-    int      avatar;               /* 0 walking, 1 bike, 2 surfing */
+    int      avatar;               /* 0 walking, 1 bike, 2 surfing, 3 under water (Dive) */
     /* day cares */
     Mon      daycare[2], route5;
     uint32_t dc_steps[2], route5_steps;
@@ -227,6 +227,7 @@ typedef struct Game {
     int          step_cb;                    /* setstepcallback: 4 = Icefall Cave ice */
     int      weather_now, weather_next;                        /* field: setweather/doweather (-1 = the map's weather) */
     int          flash_level;                /* dark caves: 0 lit .. max (Ruby 4, FireRed 7), see field_flash_radius */
+    int          dive_group, dive_num, dive_x, dive_y, dive_set;   /* setdivewarp (ON_DIVE_WARP scripts) and the dive under way */
     int          hole_group, hole_num;       /* setholewarp: where warphole MAP_UNDEFINED drops the player */
     SaveState    save;
     Script       script;
@@ -309,7 +310,8 @@ int  field_forced_dir(Game *g);                 /* direction of a forced step th
 void field_arrived(Game *g);                    /* after each step: elevation, spin state */
 int  field_truck_update(Game *g);              /* 1 while the truck ride holds the controls */
 void specials_field_update(Game *g);           /* Hoenn PC blink and the like */
-uint32_t field_water_script(Game *g);           /* script when pressing A at water, 0 none */
+uint32_t field_water_script(Game *g);
+uint32_t field_dive_script(Game *g, int emerge);   /* A on deep water / B under water: the Dive prompt, or 0 */           /* script when pressing A at water, 0 none */
 void field_effect(Game *g, int id);             /* dofieldeffect */
 int  field_flash_radius(const Game *g);       /* pixels of light around the player, 0 = no darkness */
 void field_default_flash(Game *g);           /* SetDefaultFlashLevel: on entering a map */
@@ -318,6 +320,7 @@ enum { SF_POKEMON_GET, SF_POKEDEX_GET, SF_SAFARI_MODE, SF_GAME_CLEAR, SF_NATIONA
 unsigned sys_flag(const Game *g, int sf);
 void game_flag_changed(Game *g, unsigned flag);
 extern int script_quiet;
+void game_run_map_script(Game *g, int type);     /* run a map script of the current map now (MAP_SCRIPT_ON_DIVE_WARP) */
 int  game_preview_map(const Game *g, int grp, int num, Map *out);   /* the map after its ON_LOAD scripts */       /* setflag/clearflag: objects out of view follow their flag */
 /* object graphics the engine treats specially: FireRed cut tree 95, rock 96, boulder 97, item ball 92; Ruby 82 86 87 59 */
 enum { OG_TREE, OG_ROCK, OG_BOULDER, OG_ITEM_BALL };

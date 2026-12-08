@@ -52,6 +52,7 @@ typedef struct {
     uint16_t    border[16]; int bw, bh;
     Tileset     pri, sec;
     int         nconn;  Connection conn[8];
+    int         dive_group, dive_num, emerge_group, emerge_num;   /* Hoenn: the map below / above (-1 none) */
     int         nobj;   ObjectEvent obj[64];
     int         nwarp;  WarpEvent warp[64];      /* Saffron gym: 33 */
     int         ncoord; struct { int16_t x, y; uint16_t var, value; uint32_t script; } coord[64];   /* Route 23: 42 */

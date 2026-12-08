@@ -628,13 +628,14 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
         b->script = b->kind <= 4 ? field_script(p, e, "script") : (uint32_t)fint(p->L, e, "data", 0);
         lua_pop(p->L, 1);
     }
+    m->dive_group = m->dive_num = m->emerge_group = m->emerge_num = -1;
     {   /* connections: neighbours' grids, walkable directions only */
         struct { int dir, offset; char map[96]; } cl[16];
         int nc = 0;
         for (i = 1; list_item(p->L, top, "connections", i) && nc < 16; i++) {
             e = lua_gettop(p->L);
             fstr(p->L, e, "dir", s, sizeof s);
-            cl[nc].dir = dir_of(s); cl[nc].offset = fint(p->L, e, "offset", 0);
+            cl[nc].dir = !strcmp(s, "dive") ? 5 : !strcmp(s, "emerge") ? 6 : dir_of(s); cl[nc].offset = fint(p->L, e, "offset", 0);
             fstr(p->L, e, "map", cl[nc].map, sizeof cl[nc].map);
             nc++;
             lua_pop(p->L, 1);
@@ -645,7 +646,11 @@ int pack_map_load(Pack *p, const World *w, int group, int num, Map *m)
             Connection *co = &m->conn[m->nconn];
             char cl_layout[96];
             int g, n;
-            if (cl[i].dir == DIR_NONE || pack_map_find(p, cl[i].map, &g, &n) || map_layout_name(p, cl[i].map, cl_layout, sizeof cl_layout)) continue;
+            if (cl[i].dir >= 5 && !pack_map_find(p, cl[i].map, &g, &n)) {
+                if (cl[i].dir == 5) { m->dive_group = g; m->dive_num = n; } else { m->emerge_group = g; m->emerge_num = n; }
+                continue;
+            }
+            if (cl[i].dir == DIR_NONE || cl[i].dir >= 5 || pack_map_find(p, cl[i].map, &g, &n) || map_layout_name(p, cl[i].map, cl_layout, sizeof cl_layout)) continue;
             co->dir = cl[i].dir; co->offset = cl[i].offset; co->group = g; co->num = n;
             if ((co->grid = layout_load(p, cl_layout, &co->w, &co->h, NULL))) m->nconn++;
         }

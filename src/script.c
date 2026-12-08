@@ -479,6 +479,7 @@ void script_run(Game *g)
             game_warp(g, grp, num, -1, g->x, g->y); s->active = 0; break; }
         case C_SETWARP: { int grp = rb(s), num = rb(s), wid = (int8_t)rb(s), x = (int16_t)var_or_val(g, rh(s)), y = (int16_t)var_or_val(g, rh(s));
             if (!strcmp(cmd_info[op].name, "setholewarp")) { g->hole_group = grp; g->hole_num = num; }
+            if (!strcmp(cmd_info[op].name, "setdivewarp")) { g->dive_group = grp; g->dive_num = num; g->dive_x = x; g->dive_y = y; g->dive_set = 1; if (x < 0 && wid >= 0) g->dive_x = -1 - wid; }
             if (!strcmp(cmd_info[op].name, "setdynamicwarp")) { g->save.dyn_group = grp; g->save.dyn_num = num; g->save.dyn_warp = wid; g->save.dyn_x = x; g->save.dyn_y = y; }
             break; }
         case C_GETPLAYERXY: { unsigned a = rh(s), b = rh(s); *var_ptr(g, a) = (uint16_t)g->x; *var_ptr(g, b) = (uint16_t)g->y; break; }

@@ -1,0 +1,44 @@
+# Dive on Route 128 down to the Seafloor Cavern: Team Magma and Groudon
+cheat autoheal on
+cheat level 58
+cheat move 0 3 MOVE_DIVE
+goto MAP_ROUTE128
+dive 38 28
+expect map MAP_UNDERWATER4
+shot underwater
+goto MAP_UNDERWATER_SEAFLOOR_CAVERN
+emerge
+expect map MAP_SEAFLOOR_CAVERN_ENTRANCE
+shot cavern
+cheat move 1 0 MOVE_STRENGTH
+# boulder rooms 1 -> 2 -> 7 -> 3 -> 8 -> 9; the solver gets waypoints and, where many boulders lie, their ids
+goto MAP_SEAFLOOR_CAVERN_ROOM1
+solve 17 13 2
+goto MAP_SEAFLOOR_CAVERN_ROOM2
+solve 11 7 4
+solve 5 3 3
+step up
+goto MAP_SEAFLOOR_CAVERN_ROOM3
+solve 10 9 4 1 3 6 9
+solve 8 2 2
+step up
+goto MAP_SEAFLOOR_CAVERN_ROOM8
+# twelve boulders: open the middle from below, the row y=5 aside, then y=4 up
+boulder 2 5 6
+boulder 1 3 7
+boulder 3 7 7
+boulder 2 6 6
+boulder 7 5 4
+boulder 6 3 5
+boulder 10 4 3
+boulder 8 7 5
+boulder 11 6 3
+boulder 7 4 4
+walk 5 3
+goto MAP_SEAFLOOR_CAVERN_ROOM9
+trigger MAP_SEAFLOOR_CAVERN_ROOM9 17 42
+wait 8000
+expect flag FLAG_LEGEND_ESCAPED_SEAFLOOR_CAVERN
+expect map MAP_ROUTE128
+shot groudon
+save build/story/rs15.esav

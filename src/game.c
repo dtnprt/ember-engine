@@ -277,6 +277,7 @@ static void map_enter(Game *g, int warped)
     int i;
     for (i = 0; i < 16; i++) g->save.vars[i] = 0;              /* VAR_TEMP_0..F */
     g->weather_now = g->weather_next = -1;                     /* setweather lasts until the next map */
+    g->dive_set = 0;                                           /* setdivewarp lasts until the next warp */
     for (i = 0; i < 4; i++) g->save.flags[i] = 0;              /* temp flags 0x00..0x1F */
     g->saved_music = 0;
     field_default_flash(g);
@@ -287,6 +288,8 @@ static void map_enter(Game *g, int warped)
     if (warped) run_sync(g, table_script(g, 4));  /* ON_WARP_INTO */
     g->sight_state = 0;
 }
+
+void game_run_map_script(Game *g, int type) { run_sync(g, map_script_entry(g, type)); }
 
 /* A map as it looks once its ON_TRANSITION and ON_LOAD scripts ran (setmetatile: doors, bridges, cave mouths),
    worked out on a scratch copy of the game; the caller owns *out (map_free). For planners such as storybot. */
@@ -1219,6 +1222,7 @@ void game_update(Game *g, unsigned buttons)
     else if (buttons & BTN_LEFT) want = DIR_WEST;
     else if (buttons & BTN_RIGHT) want = DIR_EAST;
     if ((g->pressed & BTN_A) && (interact(g) || hidden_item(g))) { game_play_se(g, 5); return; }
+    if ((g->pressed & BTN_B) && g->save.avatar == 3) { uint32_t ds = field_dive_script(g, 1); if (ds) { script_start(g, ds, -1); return; } }
     if (!want) { g->turn_delay = 0; return; }
     if (want != g->facing) { g->facing = want; g->turn_delay = 6; return; }
     if (g->turn_delay > 0) { g->turn_delay--; if (g->turn_delay) return; }

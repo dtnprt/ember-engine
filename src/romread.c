@@ -161,6 +161,7 @@ int rom_map_load(const World *w, int group, int num, Map *m)
         tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits)) {
         map_free(m); return -1;
     }
+    m->dive_group = m->dive_num = m->emerge_group = m->emerge_num = -1;
     cn = ptr_at(r, hdr + 0x0C);
     if (cn != 0xFFFFFFFFu) {
         int n = (int)rom_u32(r, cn);
@@ -170,7 +171,9 @@ int rom_map_load(const World *w, int group, int num, Map *m)
             Connection *co = &m->conn[m->nconn];
             uint32_t nh;
             co->dir = r->data[c]; co->offset = (int32_t)rom_u32(r, c + 4); co->group = r->data[c + 8]; co->num = r->data[c + 9];
-            if (co->dir < DIR_SOUTH || co->dir > DIR_EAST) continue;       /* dive/emerge: not walkable */
+            if (co->dir == 5) { m->dive_group = co->group; m->dive_num = co->num; continue; }       /* CONNECTION_DIVE */
+            if (co->dir == 6) { m->emerge_group = co->group; m->emerge_num = co->num; continue; }   /* CONNECTION_EMERGE */
+            if (co->dir < DIR_SOUTH || co->dir > DIR_EAST) continue;
             nh = header_of(w, co->group, co->num);
             if (nh == 0xFFFFFFFFu) continue;
             co->grid = load_grid(r, ptr_at(r, nh), &co->w, &co->h);

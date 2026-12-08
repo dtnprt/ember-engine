@@ -7,3 +7,4 @@
 "EventScript_Painting", "EventScript_PowerPlantMachine", "EventScript_Telephone", "EventScript_AdvertisingPoster",
 "EventScript_TrashBin", "EventScript_Cup", "EventScript_BlinkingLights", "EventScript_NeatlyLinedUpTools",
 "EventScript_Questionnaire",
+"UseDiveScript", "S_UseDiveUnderwater", "EventScript_UseDive", "EventScript_UseDiveUnderwater",

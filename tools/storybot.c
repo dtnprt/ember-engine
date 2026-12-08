@@ -243,7 +243,8 @@ static int warp_dead(const Map *m, int i)
     return k != 0xFFFF && ((k >> 10) & 3) && (map_attr(m, k & 0x3FF) & 0x1FF) == 0;
 }
 static int spin_of(unsigned b) { return b == 0x54 ? 4 : b == 0x55 ? 3 : b == 0x56 ? 2 : b == 0x57 ? 1 : 0; }
-static int slide_tile(unsigned b) { return spin_of(b) || b == 0x23 || b == 0x13; }   /* 0x13: a waterfall carries you down */
+static int current(unsigned b);
+static int slide_tile(unsigned b) { return spin_of(b) || b == 0x23 || b == 0x13 || current(b); }   /* 0x13: a waterfall carries you down; currents carry a surfer */
 
 /* where a step from x,y in direction d onto a spin or ice tile ends (the step target must be such a tile);
    pass(x, y) says whether a tile can be entered. Returns 0 if the slide never stops. */
@@ -260,6 +261,22 @@ static int slide(int x, int y, int d, unsigned (*bh)(int, int), int (*pass)(int,
         if (d != 1) return 0;
         while (bh(cx, cy + 1) == 0x13) cy++;
         *ox = cx; *oy = cy + 1;
+        return 1;
+    }
+    if (current(b)) {                                    /* surfing into a current: carried along until it ends or is blocked */
+        if (!(caps() & 1)) return 0;
+        for (n = 0; n < 400; n++) {
+            unsigned cb = bh(cx, cy);
+            int cd, nx, ny;
+            if (!current(cb)) break;
+            cd = cb == 0x50 ? 4 : cb == 0x51 ? 3 : cb == 0x52 ? 2 : 1;
+            nx = cx + DX[cd]; ny = cy + DY[cd];
+            if (!pass(nx, ny) && !current(bh(nx, ny))) break;
+            if (game_object_at(&g, nx, ny) >= 0) break;
+            cx = nx; cy = ny;
+        }
+        if (n >= 400) return 0;
+        *ox = cx; *oy = cy;
         return 1;
     }
     sd = spin_of(b) ? spin_of(b) : d; ice = b == 0x23 && !spin_of(b);
@@ -1021,11 +1038,11 @@ static int push_boulder(int oi, int tx, int ty)
         for (i = n - 1; i >= 0; i--) {
             int d = path[i], ox = g.x, oy = g.y, bx0 = g.objs[oi].x, by0 = g.objs[oi].y, t;
             int pushing = ox + DX[d] == bx0 && oy + DY[d] == by0;
-            if (pushing && !flag_get(&g, 0x805)) {                  /* activate STRENGTH first */
+            if (pushing && !flag_get(&g, sys_flag(&g, SF_USE_STRENGTH))) {                  /* activate STRENGTH first */
                 if (g.facing != d) { tick(KEY[d]); tick(0); settle(10); }
                 nanswers = 0; push_answer(-1);
                 tick(0); tick(BTN_A); tick(0); settle(1500);
-                if (!flag_get(&g, 0x805)) fail("%s", "STRENGTH did not activate");
+                if (!flag_get(&g, sys_flag(&g, SF_USE_STRENGTH))) fail("%s", "STRENGTH did not activate");
             }
             for (t = 0; t < 60; t++) {
                 tick(KEY[d]);
@@ -1038,7 +1055,7 @@ static int push_boulder(int oi, int tx, int ty)
             while (autopilot()) {}
             if (pushing && !g.objs[oi].active) return 0;                              /* fell through a hole */
             if (pushing ? (g.objs[oi].x == bx0 && g.objs[oi].y == by0) : (g.x == ox && g.y == oy)) {
-                if (verbose) fprintf(stderr, "  boulder step %d failed at %d,%d (boulder %d,%d) strength %d facing %d script %d\n", d, g.x, g.y, g.objs[oi].x, g.objs[oi].y, flag_get(&g, 0x805), g.facing, g.script.active);
+                if (verbose) fprintf(stderr, "  boulder step %d failed at %d,%d (boulder %d,%d) strength %d facing %d script %d\n", d, g.x, g.y, g.objs[oi].x, g.objs[oi].y, flag_get(&g, sys_flag(&g, SF_USE_STRENGTH)), g.facing, g.script.active);
                 return -1;
             }
         }
@@ -1049,40 +1066,51 @@ static int push_boulder(int oi, int tx, int ty)
 
 /* ---- several boulders: BFS over (player, up to 3 boulders) until the player stands on a tile --------- */
 
-#define SV_MAXB 3
+#define SV_MAXB 7
 #define SV_HASH (1u << 22)
-typedef struct { uint64_t key; int32_t parent; uint8_t act; } SvNode;
+/* a search state: player tile and the boulders' tiles (sorted), 16 bits each, in two words */
+typedef struct { uint64_t k0, k1; int32_t parent; int32_t pos; uint8_t act; } SvNode;
 static SvNode *sv_nodes; static int32_t *sv_hash; static int sv_n;
 
-static uint64_t sv_key(int p, const int *b, int nb)
+static void sv_key(int p, const int *b, int nb, uint64_t *k0, uint64_t *k1)
 {
-    int s[SV_MAXB], i, j; uint64_t k = (uint64_t)p;
+    int s[SV_MAXB], i, j;
+    uint64_t a = (uint64_t)p, c = 0;
     for (i = 0; i < nb; i++) s[i] = b[i];
     for (i = 0; i < nb; i++) for (j = i + 1; j < nb; j++) if (s[j] < s[i]) { int t = s[i]; s[i] = s[j]; s[j] = t; }
-    for (i = 0; i < nb; i++) k = k << 16 | (uint64_t)s[i];
-    return k;
+    for (i = 0; i < nb; i++) { if (i < 3) a = a << 16 | (uint64_t)s[i]; else c = c << 16 | (uint64_t)s[i]; }
+    *k0 = a; *k1 = c;
 }
-static int sv_find_add(uint64_t key, int parent, int act, int *added)
+static int sv_find_add(int p, const int *b, int nb, int parent, int act, int *added)
 {
-    uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 42) & (SV_HASH - 1);
-    while (sv_hash[h] >= 0) { if (sv_nodes[sv_hash[h]].key == key) { *added = 0; return sv_hash[h]; } h = (h + 1) & (SV_HASH - 1); }
+    uint64_t k0, k1;
+    uint32_t h;
+    sv_key(p, b, nb, &k0, &k1);
+    h = (uint32_t)(((k0 ^ (k1 * 0xC2B2AE3D27D4EB4Full)) * 0x9E3779B97F4A7C15ull) >> 42) & (SV_HASH - 1);
+    while (sv_hash[h] >= 0) { const SvNode *n = &sv_nodes[sv_hash[h]]; if (n->k0 == k0 && n->k1 == k1) { *added = 0; return sv_hash[h]; } h = (h + 1) & (SV_HASH - 1); }
     if (sv_n >= 3000000) { *added = 0; return -1; }
-    sv_nodes[sv_n].key = key; sv_nodes[sv_n].parent = parent; sv_nodes[sv_n].act = (uint8_t)act;
+    sv_nodes[sv_n].k0 = k0; sv_nodes[sv_n].k1 = k1; sv_nodes[sv_n].pos = p; sv_nodes[sv_n].parent = parent; sv_nodes[sv_n].act = (uint8_t)act;
     sv_hash[h] = sv_n; *added = 1;
     return sv_n++;
 }
 
+static int sv_limit = 4;                          /* solve X Y [N]: the N boulders nearest to the player move */
+static int sv_ids[SV_MAXB], sv_nids;             /* solve X Y N ID...: these boulders (local ids) instead */
 static int solve_to(int tx, int ty)
 {
     int W2 = g.map.w, bi[SV_MAXB], nb = 0, i, head = 0, goal = -1;
     int bpos[SV_MAXB];
     int32_t *bstate;                                  /* boulder positions per node, nb each */
+    for (i = 0; i < sv_nids; i++) {                    /* boulders named by local id */
+        int k;
+        for (k = 0; k < g.map.nobj; k++) if (g.objs[k].active && g.map.obj[k].local_id == sv_ids[i] && nb < SV_MAXB) bi[nb++] = k;
+    }
     /* the boulders nearest to the player */
-    for (i = 0; i < g.map.nobj && nb < SV_MAXB; i++) {
+    for (i = 0; !sv_nids && i < g.map.nobj && nb < SV_MAXB && nb < sv_limit; i++) {
         int best = -1, bd = 1 << 30, k;
         for (k = 0; k < g.map.nobj; k++) {
             int d, used = 0, q;
-            if (!g.objs[k].active || game_obj_gfx(&g, k) != 97) continue;
+            if (!g.objs[k].active || game_obj_gfx(&g, k) != GF_BOULDER) continue;
             for (q = 0; q < nb; q++) used |= bi[q] == k;
             if (used) continue;
             d = abs(g.objs[k].x - g.x) + abs(g.objs[k].y - g.y);
@@ -1095,9 +1123,9 @@ static int solve_to(int tx, int ty)
     memset(sv_hash, 0xFF, sizeof(int32_t) * SV_HASH); sv_n = 0;
     for (i = 0; i < nb; i++) bpos[i] = g.objs[bi[i]].y * W2 + g.objs[bi[i]].x;
     for (i = 0; i < nb; i++) g.objs[bi[i]].active = 0;     /* searched boulders live in the state, not on the map */
-    { int added; int s0 = sv_find_add(sv_key(g.y * W2 + g.x, bpos, nb), -1, 0, &added); memcpy(bstate + s0 * SV_MAXB, bpos, sizeof(int) * (size_t)nb); }
+    { int added; int s0 = sv_find_add(g.y * W2 + g.x, bpos, nb, -1, 0, &added); memcpy(bstate + s0 * SV_MAXB, bpos, sizeof(int) * (size_t)nb); }
     while (head < sv_n && goal < 0) {
-        int c = head++, p = (int)(sv_nodes[c].key >> (16 * nb)), px = p % W2, py = p / W2, d;
+        int c = head++, p = sv_nodes[c].pos, px = p % W2, py = p / W2, d;
         int *bp = (int *)(bstate + c * SV_MAXB);
         if (px == tx && py == ty) { goal = c; break; }
         for (d = 1; d <= 4; d++) {
@@ -1111,11 +1139,11 @@ static int solve_to(int tx, int ty)
                 for (q = 0; q < nb; q++) occ |= bp[q] == cy * W2 + cx;
                 if (occ) continue;
                 nbp[hit] = cy * W2 + cx;
-                id = sv_find_add(sv_key(p, nbp, nb), c, d | 8, &added);
+                id = sv_find_add(p, nbp, nb, c, d | 8, &added);
             } else {
                 int ok = (nx == tx && ny == ty) ? !game_tile_blocked(&g, nx, ny) : bfree(nx, ny, -1);
                 if (!ok || !elev_edge(&g.map, px, py, nx, ny)) continue;
-                id = sv_find_add(sv_key(np, nbp, nb), c, d, &added);
+                id = sv_find_add(np, nbp, nb, c, d, &added);
             }
             if (id >= 0 && added) memcpy(bstate + id * SV_MAXB, nbp, sizeof(int) * (size_t)nb);
         }
@@ -1130,7 +1158,7 @@ static int solve_to(int tx, int ty)
         for (k = n - 1; k >= 0; k--) {
             int d = path[k] & 7, push = path[k] & 8, ox = g.x, oy = g.y, t, o = game_object_at(&g, ox + DX[d], oy + DY[d]);
             int bx0 = o >= 0 ? g.objs[o].x : -1, by0 = o >= 0 ? g.objs[o].y : -1;
-            if (push && !flag_get(&g, 0x805)) {
+            if (push && !flag_get(&g, sys_flag(&g, SF_USE_STRENGTH))) {
                 if (g.facing != d) { tick(KEY[d]); tick(0); settle(10); }
                 nanswers = 0; push_answer(-1);
                 tick(0); tick(BTN_A); tick(0); settle(1500);
@@ -1201,8 +1229,10 @@ static void run_line(char *ln)
     } else if (!strcmp(tok[0], "usemove") && n >= 3) {         /* usemove SLOT MOVE: field move from the party menu */
         field_use_move(&g, atoi(tok[1]), (unsigned)cval(tok[2]));
         settle(600);
-    } else if (!strcmp(tok[0], "solve") && n >= 3) {           /* solve X Y: walk there, pushing boulders on the way */
+    } else if (!strcmp(tok[0], "solve") && n >= 3) {           /* solve X Y [N]: walk there, pushing the N nearest boulders */
         int tries;
+        sv_limit = n >= 4 ? atoi(tok[3]) : 4;
+        for (sv_nids = 0; sv_nids + 4 < n && sv_nids < SV_MAXB; sv_nids++) sv_ids[sv_nids] = atoi(tok[4 + sv_nids]);
         for (tries = 0; tries < 3; tries++) if (!solve_to((int)cval(tok[1]), (int)cval(tok[2]))) break;
         if (tries == 3) fail("cannot solve the way to %s", tok[1]);
         settle(300);
@@ -1291,6 +1321,15 @@ static void run_line(char *ln)
         for (tries = 0; tries < 5; tries++) if (!push_boulder(oi, (int)cval(tok[2]), (int)cval(tok[3]))) break;
         if (tries == 5) fail("cannot push boulder %s", tok[1]);
         settle(300);
+    } else if (!strcmp(tok[0], "dive") || !strcmp(tok[0], "emerge")) {   /* dive [X Y]: surf there, A, yes; emerge: B, yes */
+        int up = tok[0][0] == 'e', gg = g.map.group, gn = g.map.num, t;
+        if (!up && n >= 3) { Goal G = { 0, (int)cval(tok[1]), (int)cval(tok[2]), 0, 0 }; if (reach(&G)) fail("cannot surf to %s", tok[1]); settle(50); }
+        push_answer(-1);
+        for (t = 0; t < 4 && !g.script.active; t++) { tick(up ? BTN_B : BTN_A); tick(0); }
+        if (!g.script.active) fail("%s", up ? "cannot emerge here" : "cannot dive here");
+        for (t = 0; t < 2000 && (g.script.active || g.fade) && g.map.group == gg && g.map.num == gn; t++) if (!autopilot()) tick(0);
+        settle(200);
+        if (g.map.group == gg && g.map.num == gn) fail("%s", up ? "did not emerge" : "did not dive");
     } else if (!strcmp(tok[0], "answer")) {
         int i;
         for (i = 1; i < n; i++) push_answer( !strcmp(tok[i], "yes") ? -1 : !strcmp(tok[i], "no") ? -2 : atoi(tok[i]));
@@ -1357,7 +1396,7 @@ static void run_line(char *ln)
     else if (!strcmp(tok[0], "shot") && n >= 2) shot(tok[1]);
     else if (!strcmp(tok[0], "info")) {
         int i;
-        printf("  map %s %d,%d (%dx%d) facing %d elev %d  money %u\n", map_name(g.map.group, g.map.num), g.x, g.y, g.map.w, g.map.h, g.facing, g.elev, g.save.money);
+        printf("  map %s %d,%d (%dx%d) facing %d elev %d avatar %d dive %d.%d emerge %d.%d  money %u\n", map_name(g.map.group, g.map.num), g.x, g.y, g.map.w, g.map.h, g.facing, g.elev, g.save.avatar, g.map.dive_group, g.map.dive_num, g.map.emerge_group, g.map.emerge_num, g.save.money);
         for (i = 0; i < g.save.nparty; i++) printf("    party %d: species %d lv %d hp %d/%d moves %d %d %d %d\n", i, g.save.party[i].species, g.save.party[i].level, g.save.party[i].hp, g.save.party[i].maxhp,
                                                    g.save.party[i].moves[0], g.save.party[i].moves[1], g.save.party[i].moves[2], g.save.party[i].moves[3]);
         for (i = 0; i < g.map.nobj; i++) if (g.objs[i].active && !g.objs[i].hidden) printf("    obj id %d gfx %d at %d,%d flag %d\n", g.map.obj[i].local_id, g.map.obj[i].gfx, g.objs[i].x, g.objs[i].y, g.map.obj[i].flag);

@@ -42,7 +42,7 @@ static int free_tile(const Game *g, int x, int y)
     return !game_tile_blocked(g, x, y) && game_object_at(g, x, y) < 0 && !(g->x == x && g->y == y);
 }
 
-int field_player_gfx(const Game *g) { return (g->save.gender ? 7 : 0) + (g->save.avatar == 1 ? 1 : g->save.avatar == 2 ? 2 : 0); }
+int field_player_gfx(const Game *g) { return (g->save.gender ? 7 : 0) + (g->save.avatar == 1 ? 1 : g->save.avatar >= 2 ? 2 : 0); }   /* under water: the surf sprite for now */
 
 static int party_has_move(const Game *g, unsigned move)
 {
@@ -248,11 +248,36 @@ void field_arrived(Game *g)
     }
 }
 
+/* Dive (TrySetDiveWarp): down from deep water (engine 0x12 on Hoenn maps) to the map's dive connection, up from
+   under water where surfacing is allowed (not 0x19) to its emerge connection, both at the same x,y; maps without
+   the connection ask their ON_DIVE_WARP script (setdivewarp). Needs the Mind Badge and DIVE in the party. */
+static int dive_target(Game *g, int emerge)
+{
+    int grp = emerge ? g->map.emerge_group : g->map.dive_group, num = emerge ? g->map.emerge_num : g->map.dive_num;
+    unsigned b = game_behavior_at(g, g->x, g->y);
+    if (emerge ? (map_type(g) != 5 || b == 0x19) : (g->save.avatar != 2 || b != 0x12)) return 0;
+    if (grp < 0) {                                  /* setdivewarp of ON_RESUME (kept until the next warp) or ON_DIVE_WARP */
+        if (!g->dive_set) game_run_map_script(g, 6);
+        return g->dive_set;
+    }
+    g->dive_group = grp; g->dive_num = num; g->dive_x = g->x; g->dive_y = g->y; g->dive_set = 1;
+    return 1;
+}
+
+uint32_t field_dive_script(Game *g, int emerge)
+{
+    int rs = rom_family(g->world->rom) == FAM_RS;
+    if (!flag_get(g, field_badge_flag(g, 7)) || !dive_target(g, emerge)) return 0;
+    if (emerge) return script_sym(g, rs ? "S_UseDiveUnderwater" : "EventScript_UseDiveUnderwater");
+    return script_sym(g, rs ? "UseDiveScript" : "EventScript_UseDive");
+}
+
 uint32_t field_water_script(Game *g)
 {
     int tx = g->x + dx[g->facing], ty = g->y + dy[g->facing];
     unsigned b = game_behavior_at(g, tx, ty);
     int surf = party_has_move(g, MV_SURF);
+    { uint32_t ds = g->save.avatar == 2 ? field_dive_script(g, 0) : 0; if (ds) return ds; }
     if (g->save.avatar != 2) {
         if (b == 0x11 && surf) return script_sym(g, "EventScript_CurrentTooFast");
         if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 5 : 5)) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
@@ -272,6 +297,13 @@ void field_effect(Game *g, int id)
         g->want_music = SONG_SURF;
         break;
     case 43: g->waterfall = 1; break;                                   /* FLDEFF_USE_WATERFALL */
+    case 44:                                                            /* FLDEFF_USE_DIVE: down or up */
+        if (g->dive_set) {
+            int wid = g->dive_x < -1 ? -1 - g->dive_x : -1;
+            g->dive_set = 0;
+            game_warp(g, g->dive_group, g->dive_num, wid, wid >= 0 ? -1 : g->dive_x, wid >= 0 ? -1 : g->dive_y);
+        }
+        break;
     case 2: game_play_se(g, 121); break;                                /* cut */
     case 37: game_play_se(g, 124); break;                               /* rock smash */
     default: break;
@@ -328,6 +360,8 @@ void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int pre
         flag_set(g, field_sys_flag(g, 0), 0);                          /* Strength and Flash end on map change */
         flag_set(g, field_sys_flag(g, 1), 0);
     }
+    if (map_type(g) == 5) g->save.avatar = 3;                          /* MAP_TYPE_UNDERWATER */
+    else if (g->save.avatar == 3) g->save.avatar = field_surfable(game_behavior_at(g, g->x, g->y)) ? 2 : 0;
     if (g->save.avatar == 2 && !field_surfable(game_behavior_at(g, g->x, g->y))) g->save.avatar = 0;
     if (g->save.avatar == 1 && !g->map.allow_bike) g->save.avatar = 0;
     if (g->save.avatar == 2) g->want_music = SONG_SURF;
