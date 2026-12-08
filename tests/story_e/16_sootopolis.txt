@@ -1,15 +1,21 @@
-# Dive under Route 126 into Sootopolis, Steven and Wallace, Groudon in the Cave of Origin
+# Dive under Route 126 into Sootopolis: Groudon and Kyogre clash, Steven leads to the Cave of Origin, Wallace
+# sends the player to the Sky Pillar
 cheat autoheal on
 goto MAP_ROUTE126
 dive 45 66
 goto MAP_UNDERWATER_SOOTOPOLIS_CITY
 emerge
 expect map MAP_SOOTOPOLIS_CITY
-shot sootopolis
-trigger MAP_SOOTOPOLIS_CITY 25 6
-goto MAP_CAVE_OF_ORIGIN_B4F
-trigger MAP_CAVE_OF_ORIGIN_B4F 9 13
 wait 3000
-expect flag FLAG_LEGENDARY_BATTLE_COMPLETED
-shot groudon
+expect var VAR_SOOTOPOLIS_CITY_STATE 2
+shot sootopolis
+talk 7
+wait 4000
+goto MAP_CAVE_OF_ORIGIN_B1F
+# "Where is Rayquaza?" -> the Sky Pillar
+answer 2
+talk 1
+wait 4000
+expect flag FLAG_WALLACE_GOES_TO_SKY_PILLAR
+expect var VAR_SOOTOPOLIS_CITY_STATE 3
 save @16

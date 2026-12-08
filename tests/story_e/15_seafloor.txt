@@ -11,16 +11,20 @@ emerge
 expect map MAP_SEAFLOOR_CAVERN_ENTRANCE
 shot cavern
 cheat move 1 0 MOVE_STRENGTH
-# boulder rooms 1 -> 2 -> 7 -> 3 -> 8 -> 9; the solver gets waypoints and, where many boulders lie, their ids
+# boulder rooms 1 -> 2 -> 7 -> 3 -> 8 -> 9 (rooms 2 and 3 differ from Ruby's); the solver gets waypoints and,
+# where many boulders lie, their ids
 goto MAP_SEAFLOOR_CAVERN_ROOM1
 solve 17 13 2
 goto MAP_SEAFLOOR_CAVERN_ROOM2
-solve 11 7 4
-solve 5 3 3
+# (offline: smash 9,7, push boulder 4 up to 4,2, smash 9,3, push boulder 2 right to 12,3)
+walk 4 6
+boulder 4 4 2
+walk 9 3
+step right 2
+walk 11 2
 step up
 goto MAP_SEAFLOOR_CAVERN_ROOM3
-solve 10 9 4 1 3 6 9
-solve 8 2 2
+solve 8 2 4
 step up
 goto MAP_SEAFLOOR_CAVERN_ROOM8
 # twelve boulders: open the middle from below, the row y=5 aside, then y=4 up
@@ -40,5 +44,5 @@ trigger MAP_SEAFLOOR_CAVERN_ROOM9 17 42
 wait 8000
 expect flag FLAG_KYOGRE_ESCAPED_SEAFLOOR_CAVERN
 expect map MAP_ROUTE128
-shot groudon
+shot kyogre
 save @15

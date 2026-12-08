@@ -1427,6 +1427,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         battle_start_wild(g, (unsigned)g->script.wild_species, g->script.wild_level);
         return 1;
     }
+    if (IS("StorePlayerCoordsInVars")) { g->save.svars[4] = (uint16_t)g->x; g->save.svars[5] = (uint16_t)g->y; *ret = 0; return 1; }
     /* Emerald's Space Center: Steven's multi battle against Maxie and Tabitha; played here as a double battle with
        the player's own party (no partner yet) */
     if (IS("ChooseHalfPartyForBattle")) { g->save.svars[0xD] = 1; *ret = 1; return 1; }

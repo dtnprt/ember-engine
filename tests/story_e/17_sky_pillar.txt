@@ -1,0 +1,18 @@
+# Fly to Pacifidlog, surf to the Sky Pillar: Wallace opens it; up through the cracked floors to Rayquaza
+cheat autoheal on
+cheat level 64
+cheat warp MAP_PACIFIDLOG_TOWN 8 16
+goto MAP_SKY_PILLAR_OUTSIDE
+wait 4000
+expect var VAR_SOOTOPOLIS_CITY_STATE 4
+# 4F: on foot the cracked floor gives way; the fall to 3F leads to the other stairs up
+goto MAP_SKY_PILLAR_4F
+trigger MAP_SKY_PILLAR_4F 6 4
+wait 300
+expect map MAP_SKY_PILLAR_3F
+goto MAP_SKY_PILLAR_TOP
+trigger MAP_SKY_PILLAR_TOP 14 9
+wait 6000
+expect var VAR_SKY_PILLAR_STATE 1
+shot rayquaza
+save @17

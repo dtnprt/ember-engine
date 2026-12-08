@@ -486,7 +486,8 @@ void script_run(Game *g)
             break; }
         case C_WARP: { int grp = rb(s), num = rb(s), wid = (int8_t)rb(s), x = (int16_t)var_or_val(g, rh(s)), y = (int16_t)var_or_val(g, rh(s));
             game_warp(g, grp, num, wid, wid == -1 ? x : -1, wid == -1 ? y : -1); s->active = 0; game_msg_close(g); break; }
-        case C_WARPHOLE: { int grp = rb(s), num = rb(s); if (grp == 0x7F && num == 0x7F) { grp = g->hole_group; num = g->hole_num; }   /* MAP_UNDEFINED: setholewarp's map */
+        case C_WARPHOLE: { int grp = rb(s), num = rb(s); if ((grp == 0x7F && num == 0x7F) || (grp == 0xFF && num == 0xFF)) { grp = g->hole_group; num = g->hole_num; }   /* MAP_UNDEFINED (RS 0x7F7F, E 0xFFFF): setholewarp's map */
+            if (script_debug()) fprintf(stderr, "script: warphole %d.%d at %d,%d\n", grp, num, g->x, g->y);
             game_warp(g, grp, num, -1, g->x, g->y); s->active = 0; break; }
         case C_SETWARP: { int grp = rb(s), num = rb(s), wid = (int8_t)rb(s), x = (int16_t)var_or_val(g, rh(s)), y = (int16_t)var_or_val(g, rh(s));
             if (!strcmp(cmd_info[op].name, "setholewarp")) { g->hole_group = grp; g->hole_num = num; }
