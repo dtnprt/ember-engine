@@ -26,4 +26,4 @@ expect party 1
 wait 2000
 expect map MAP_LITTLEROOT_TOWN_PROFESSOR_BIRCHS_LAB
 shot lab
-save build/story/rs01.esav
+save @01

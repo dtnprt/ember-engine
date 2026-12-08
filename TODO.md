@@ -82,7 +82,7 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [ ] RS title screen and main menu (now a plain menu)
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
-- [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald: `make story-rs` (tests/story_rs, src/rsconst.h from
+- [ ] M8 story tests (storybot) for Ruby, Sapphire (both done: `make story-rs`, `make story-sa`), Emerald: `make story-rs` (tests/story_rs, src/rsconst.h from
       tools/gen_consts.py; the bot loads RS constants and Hoenn badge flags for a Ruby/Sapphire pack)
   - [x] 01 Littleroot: truck, clock, May's room, Route 101 rescue, starter, lab
   - [x] 02 Route 103: first rival battle, Pokédex and Poké Balls, Mom's running shoes

@@ -19,4 +19,4 @@ talk 1
 wait 4000
 expect flag FLAG_BADGE04_GET
 shot flannery
-save build/story/rs10.esav
+save @10

@@ -13,4 +13,4 @@ goto MAP_LITTLEROOT_TOWN
 trigger MAP_LITTLEROOT_TOWN 10 9
 wait 2000
 expect flag FLAG_SYS_B_DASH
-save build/story/rs02.esav
+save @02

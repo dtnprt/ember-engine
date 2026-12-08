@@ -26,4 +26,4 @@ talk 1
 wait 4000
 expect flag FLAG_BADGE06_GET
 shot winona
-save build/story/rs12.esav
+save @12

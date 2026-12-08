@@ -12,4 +12,4 @@ trigger MAP_CAVE_OF_ORIGIN_B4F 9 13
 wait 3000
 expect flag FLAG_LEGENDARY_BATTLE_COMPLETED
 shot groudon
-save build/story/rs16.esav
+save @16

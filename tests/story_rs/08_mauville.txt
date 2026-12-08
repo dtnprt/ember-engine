@@ -27,4 +27,4 @@ talk 1
 wait 4000
 expect flag FLAG_BADGE03_GET
 shot wattson
-save build/story/rs08.esav
+save @08

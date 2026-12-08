@@ -41,4 +41,4 @@ wait 8000
 expect flag FLAG_LEGEND_ESCAPED_SEAFLOOR_CAVERN
 expect map MAP_ROUTE128
 shot groudon
-save build/story/rs15.esav
+save @15

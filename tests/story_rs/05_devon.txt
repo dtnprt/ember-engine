@@ -27,4 +27,4 @@ wait 6000
 expect map MAP_DEWFORD_TOWN
 expect var VAR_BOARD_BRINEY_BOAT_ROUTE104_STATE 0
 shot dewford
-save build/story/rs05.esav
+save @05

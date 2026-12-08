@@ -89,4 +89,4 @@ shot ice
 talk 1
 expect flag FLAG_BADGE08_GET
 shot wallace
-save build/story/rs17.esav
+save @17

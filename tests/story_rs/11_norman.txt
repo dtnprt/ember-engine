@@ -18,4 +18,4 @@ goto MAP_PETALBURG_CITY_WALLYS_HOUSE
 talk 1
 wait 3000
 expect flag FLAG_RECEIVED_HM_SURF
-save build/story/rs11.esav
+save @11

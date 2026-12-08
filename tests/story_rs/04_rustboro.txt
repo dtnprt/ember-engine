@@ -12,4 +12,4 @@ wait 4000
 expect flag FLAG_BADGE01_GET
 shot roxanne
 wait 3000
-save build/story/rs04.esav
+save @04

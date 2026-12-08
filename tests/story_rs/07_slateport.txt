@@ -20,4 +20,4 @@ wait 8000
 expect flag FLAG_HIDE_EVIL_TEAM_OCEANIC_MUSEUM
 expect item ITEM_DEVON_GOODS 0
 shot museum
-save build/story/rs07.esav
+save @07

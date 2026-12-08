@@ -12,4 +12,4 @@ wait 4000
 expect flag FLAG_BADGE02_GET
 shot brawly
 wait 2000
-save build/story/rs06.esav
+save @06

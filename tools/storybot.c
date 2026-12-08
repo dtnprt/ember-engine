@@ -1220,6 +1220,15 @@ static void run_line(char *ln)
     char *p = strtok(ln, " \t\r\n");
     while (p && n < 16) { if (p[0] == '#') break; tok[n++] = p; p = strtok(NULL, " \t\r\n"); }
     if (!n) return;
+    {   /* "ruby: CMD" / "sapphire: CMD": only for that edition (header code AXV / AXP); other lines for both */
+        const char *ed = !strcmp(tok[0], "ruby:") ? "AXV" : !strcmp(tok[0], "sapphire:") ? "AXP" : NULL;
+        int i;
+        if (ed) {
+            if (strncmp(W.rom->code, ed, 3)) return;
+            for (i = 1; i < n; i++) tok[i - 1] = tok[i];
+            if (!--n) return;
+        }
+    }
     if (verbose) { int i; fprintf(stderr, "[%d] ", line_no); for (i = 0; i < n; i++) fprintf(stderr, "%s ", tok[i]); fprintf(stderr, "\n"); }
     if (!strcmp(tok[0], "goto") && n >= 2) {
         long m = cval(tok[1]);
@@ -1391,7 +1400,12 @@ static void run_line(char *ln)
         else if (!strcmp(tok[1], "money") && n >= 3) g.save.money = (unsigned)atoi(tok[2]);
         else if (!strcmp(tok[1], "move") && n >= 5) { int s = atoi(tok[2]), j = atoi(tok[3]); MoveData md; unsigned mv = (unsigned)cval(tok[4]);
             if (s < g.save.nparty && j < 4 && !move_data(g.world, mv, &md)) { g.save.party[s].moves[j] = (uint16_t)mv; g.save.party[s].pp[j] = md.pp; } }
-    } else if (!strcmp(tok[0], "save") && n >= 2) { if (save_write(&g, tok[1])) fail("cannot save %s", tok[1]); }
+    } else if (!strcmp(tok[0], "save") && n >= 2) {               /* save @NN: build/story/<STORY_PFX>NN.esav (run_all.sh) */
+        char path[256];
+        if (tok[1][0] == '@') { const char *p = getenv("STORY_PFX"); snprintf(path, sizeof path, "build/story/%s%s.esav", p ? p : "rs", tok[1] + 1); }
+        else snprintf(path, sizeof path, "%s", tok[1]);
+        if (save_write(&g, path)) fail("cannot save %s", path);
+    }
     else if (!strcmp(tok[0], "load") && n >= 2) { if (save_read(&g, tok[1])) fail("cannot load %s", tok[1]); settle(100); }
     else if (!strcmp(tok[0], "shot") && n >= 2) shot(tok[1]);
     else if (!strcmp(tok[0], "info")) {

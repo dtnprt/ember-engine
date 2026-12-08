@@ -8,4 +8,4 @@ expect flag FLAG_HIDE_WALLY_PETALBURG
 expect map MAP_PETALBURG_CITY_GYM
 expect party 1
 shot wally
-save build/story/rs03.esav
+save @03

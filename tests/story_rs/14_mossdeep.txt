@@ -9,4 +9,4 @@ shot tateliza
 goto MAP_MOSSDEEP_CITY_STEVENS_HOUSE
 wait 4000
 expect flag FLAG_RECEIVED_HM08
-save build/story/rs14.esav
+save @14

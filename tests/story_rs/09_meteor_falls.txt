@@ -15,4 +15,4 @@ wait 6000
 expect var VAR_METEOR_FALLS_STATE 1
 expect flag FLAG_HIDE_GRUNTS_BLOCKING_CABLE_CAR
 shot meteor
-save build/story/rs09.esav
+save @09
