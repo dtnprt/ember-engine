@@ -3311,7 +3311,7 @@ void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t 
         mon_create(g->world, f, tm->species, (int)tm->level, tid * 7919u + (uint32_t)k * 104729u);
         { int q; for (q = 0; q < 6; q++) f->iv[q] = (uint8_t)(tm->iv * 31 / 255); mon_calc_stats(g->world, f); f->hp = f->maxhp; }
         if (te->held_items) f->item = tm->item;
-        if (te->custom_moves) {
+        if (te->custom_moves && (tm->moves[0] | tm->moves[1] | tm->moves[2] | tm->moves[3])) {   /* per member: one without moves keeps its own */
             MoveData md;
             memset(f->moves, 0, sizeof f->moves);
             for (m = 0; m < 4; m++) {

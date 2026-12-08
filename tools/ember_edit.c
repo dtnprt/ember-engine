@@ -1660,13 +1660,19 @@ static void dadd(int list)
     free(ins);
 }
 
+static int dstart(int nd)                               /* where an entry starts: its key, or [ of [key] */
+{
+    if (dn[nd].ks < 0) return dn[nd].s;
+    return dn[nd].ks > 0 && dtext[dn[nd].ks - 1] == '[' ? dn[nd].ks - 1 : dn[nd].ks;
+}
+
 static void dremove(int nd)
 {
     int p = dn[nd].parent, prev = -1, c;
     for (c = dn[p].first; c >= 0 && c != nd; c = dn[c].next) prev = c;
-    if (dn[nd].next >= 0) dreplace(dn[nd].s, dn[dn[nd].next].s, "");
+    if (dn[nd].next >= 0) dreplace(dstart(nd), dstart(dn[nd].next), "");
     else if (prev >= 0) dreplace(dn[prev].e, dn[nd].e, "");
-    else { int e = dn[nd].e; if (dtext[e] == ',') e++; dreplace(dn[nd].s, e, ""); }
+    else { int e = dn[nd].e; if (dtext[e] == ',') e++; dreplace(dstart(nd), e, ""); }
 }
 
 /* whether a list has different lengths in the records (learnsets, parties): only those get + and x.
@@ -1699,6 +1705,98 @@ static int dcollect(int nd, const int *path, int np, int want, int *first)   /* 
     return 0;
 }
 
+static int dvisible(int y) { return y >= TOP_H + 4 && y + 22 <= fbh - BOT_H; }
+
+/* the tables at the same place in every record (a party member's peers are all party members) */
+static int dpeer_walk(int nd, const int *path, int np, int *out, int n, int max)
+{
+    int c;
+    if (n >= max || dn[nd].kind != 'T') return n;
+    if (!np) { out[n++] = nd; return n; }
+    if (path[0] >= 0) {
+        char key[100];
+        snprintf(key, sizeof key, "%.*s", dn[path[0]].ke - dn[path[0]].ks, dtext + dn[path[0]].ks);
+        c = dfield_named(nd, key);
+        return c >= 0 ? dpeer_walk(c, path + 1, np - 1, out, n, max) : n;
+    }
+    for (c = dn[nd].first; c >= 0; c = dn[c].next) if (dn[c].ks < 0) n = dpeer_walk(c, path + 1, np - 1, out, n, max);
+    return n;
+}
+
+static int dpeers(int nd, int *out, int max)
+{
+    int path[16], np = 0, k = nd, r, n = 0;
+    for (; k >= 0 && dn[k].parent >= 0 && dn[k].parent != droot; k = dn[k].parent) np++;
+    if (dn[nd].kind != 'T' || np > 15 || dpath_len(nd, path, 16)) return 0;
+    for (r = dn[droot].first; r >= 0; r = dn[r].next) n = dpeer_walk(r, path, np, out, n, max);
+    return n;
+}
+
+static int dpeer[8192];
+
+/* keys that other tables at this place have and this one lacks: up to max, each with a table that has it */
+static int dmissing(int nd, int *key_nodes, int max)
+{
+    int n = dpeers(nd, dpeer, 8192), i, c, k, m = 0;
+    for (i = 0; i < n && m < max; i++)
+        for (c = dn[dpeer[i]].first; c >= 0 && m < max; c = dn[c].next) {
+            char key[100];
+            if (dn[c].ks < 0) continue;
+            snprintf(key, sizeof key, "%.*s", dn[c].ke - dn[c].ks, dtext + dn[c].ks);
+            if (dfield_named(nd, key) >= 0) continue;
+            for (k = 0; k < m; k++) if (dn[key_nodes[k]].ke - dn[key_nodes[k]].ks == (int)strlen(key) && !strncmp(dtext + dn[key_nodes[k]].ks, key, strlen(key))) break;
+            if (k == m) key_nodes[m++] = c;
+        }
+    return m;
+}
+
+/* a keyed entry that other tables at this place do without (one odd record, like TRAINER_NONE, is not enough) */
+static int doptional(int nd)
+{
+    int p = dn[nd].parent, n, i, lack = 0;
+    char key[100];
+    if (p < 0 || dn[nd].ks < 0) return 0;
+    snprintf(key, sizeof key, "%.*s", dn[nd].ke - dn[nd].ks, dtext + dn[nd].ks);
+    n = dpeers(p, dpeer, 8192);
+    for (i = 0; i < n && lack < 2; i++) if (dfield_named(dpeer[i], key) < 0) lack++;
+    return lack >= 2;
+}
+
+/* adds the entry src (key = value, copied from another record) at the end of table nd */
+static void dadd_key(int nd, int src)
+{
+    char *ins, sep[64];
+    int last = dn[nd].last, prev = -1, c, ks = dstart(src);
+    size_t sl, cl;
+    if (last >= 0) {
+        for (c = dn[nd].first; c >= 0 && dn[c].next >= 0; c = dn[c].next) prev = c;
+        if (prev >= 0 && dstart(last) - dn[prev].e < (int)sizeof sep) snprintf(sep, sizeof sep, "%.*s", dstart(last) - dn[prev].e, dtext + dn[prev].e);
+        else snprintf(sep, sizeof sep, ", ");
+    } else snprintf(sep, sizeof sep, " ");
+    sl = strlen(sep); cl = (size_t)(dn[src].e - ks);
+    if (!(ins = malloc(sl + cl + 2))) return;
+    memcpy(ins, sep, sl); memcpy(ins + sl, dtext + ks, cl); ins[sl + cl] = 0;
+    if (last < 0) strcat(ins, " ");
+    dreplace(last >= 0 ? dn[last].e : dn[nd].s + 1, last >= 0 ? dn[last].e : dn[nd].s + 1, ins);
+    free(ins);
+}
+
+/* buttons "+ key" for the missing keys of table nd, from x on; returns the y below them */
+static int dmissing_row(int nd, int x, int y, int x0, int right)
+{
+    int keys[24], m = dmissing(nd, keys, 24), i;
+    for (i = 0; i < m; i++) {
+        char b[110];
+        int w;
+        snprintf(b, sizeof b, "+ %.*s", dn[keys[i]].ke - dn[keys[i]].ks, dtext + dn[keys[i]].ks);
+        w = dbg_text_w(b, S) + 14;
+        if (x > x0 && x + w > right) { x = x0; y += 26; }
+        if (dvisible(y) && button(x, y, w, 22, b, 0)) { dadd_key(nd, keys[i]); return y + 26; }
+        x += w + 6;
+    }
+    return m ? y + 26 : y;
+}
+
 static int dvaries(int list)
 {
     int path[16], np, k = list, r, first = -1;
@@ -1718,7 +1816,6 @@ static int dfield_w(int nd)
     return w < 48 ? 48 : w > 520 ? 520 : w;
 }
 
-static int dvisible(int y) { return y >= TOP_H + 4 && y + 22 <= fbh - BOT_H; }
 
 static void dfield(int nd, int x, int y, int w)
 {
@@ -1773,11 +1870,20 @@ static int dform(int nd, int depth, int y, const char *label, int removable)
             dfield(c, x + kw, y, w);
             if (dchanged) return y;
             x += kw + w + 6;
+            if (dn[c].ks >= 0 && doptional(c)) {                /* a key others do without: x removes it */
+                if (dvisible(y) && button(x - 4, y, 18, 22, "x", 0)) { dremove(c); return y + 26; }
+                x += 18;
+            }
         }
         if (!dn[nd].n && dvisible(y)) dbg_text(&scr, fx, y + 6, 1, C_DIM, "(empty)");
         if (strings && dvisible(y)) {                       /* a list of names: + adds one */
             if (x + 30 > right) { x = fx; y += 26; }
             if (button(x, y, 26, 22, "+", 0)) { dadd(nd); return y + 26; }
+        }
+        if (dn[nd].kind == 'T' && (!dn[nd].n || dn[dn[nd].first].ks >= 0)) {
+            int y2 = dmissing_row(nd, x, y, fx, right);
+            if (dchanged) return y2;
+            if (y2 > y) y = y2 - 26;
         }
         y += 26;
     } else {
@@ -1787,7 +1893,11 @@ static int dform(int nd, int depth, int y, const char *label, int removable)
             char k[100];
             if (dn[c].ks >= 0) snprintf(k, sizeof k, "%.*s", dn[c].ke - dn[c].ks, dtext + dn[c].ks);
             else { snprintf(k, sizeof k, "%d", i++); list = var; }
-            y = dform(c, depth + 1, y, k, var && dn[c].ks < 0 && dn[nd].n > 1);
+            y = dform(c, depth + 1, y, k, (var && dn[c].ks < 0 && dn[nd].n > 1) || (dn[c].ks >= 0 && doptional(c)));
+            if (dchanged) return y;
+        }
+        if (dn[nd].first >= 0 && dn[dn[nd].first].ks >= 0) {   /* keys other records have */
+            y = dmissing_row(nd, x0 + 22, y, x0 + 22, right);
             if (dchanged) return y;
         }
         if (list && dvisible(y)) { if (button(x0 + 22, y, 70, 22, "+ add", 0)) { dadd(nd); return y + 26; } }
@@ -3301,6 +3411,25 @@ static int selftest(void)
         }
         ok &= brock > 0;
         if (brock > 0) DSET(dfield_named(dchild(dfield_named(dchild(droot, brock), "party"), 0), "level"), "14");
+        {                                                      /* keys: moves for a party member, double for a trainer */
+            int keys[24], m, i, mon, mv = -1, dbl = -1;
+            mon = dchild(dfield_named(dchild(droot, 1), "party"), 0);
+            m = dmissing(mon, keys, 24);
+            for (i = 0; i < m; i++) if (dn[keys[i]].ke - dn[keys[i]].ks == 5 && !strncmp(dtext + dn[keys[i]].ks, "moves", 5)) mv = keys[i];
+            ok &= mv >= 0 && dfield_named(mon, "moves") < 0;
+            if (mv >= 0) dadd_key(mon, mv);
+            mon = dchild(dfield_named(dchild(droot, 1), "party"), 0);
+            ok &= dfield_named(mon, "moves") >= 0 && doptional(dfield_named(mon, "moves")) && !doptional(dfield_named(mon, "level"));
+            dremove(dfield_named(mon, "moves"));
+            mon = dchild(dfield_named(dchild(droot, 1), "party"), 0);
+            ok &= dfield_named(mon, "moves") < 0 && !strncmp(dtext + dn[mon].s, "{ species = \"SPECIES_EKANS\", level = 5, iv = 0 }", 47);
+            doc_undo(&docs[ddoc]); dsync();                    /* moves back */
+            m = dmissing(dchild(droot, 1), keys, 24);
+            for (i = 0; i < m; i++) if (dn[keys[i]].ke - dn[keys[i]].ks == 6 && !strncmp(dtext + dn[keys[i]].ks, "double", 6)) dbl = keys[i];
+            ok &= dbl >= 0;
+            if (dbl >= 0) dadd_key(dchild(droot, 1), dbl);
+            if (!ok) fprintf(stderr, "selftest: adding keys failed\n");
+        }
 #undef DSET
 #undef DREC
         if (save_all()) ok = 0;
@@ -3309,7 +3438,8 @@ static int selftest(void)
               strstr(text, "learnset = { { 4, \"MOVE_GROWL\" }") && strstr(text, "{ 46, \"MOVE_SOLAR_BEAM\" }, { 46, \"MOVE_EMBER\" } }");
         free(text);
         text = (char *)pack_read(W.pack, "data/trainers.lua", &len);
-        ok &= text && strstr(text, "species = \"SPECIES_GEODUDE\", level = 14") != NULL;
+        ok &= text && strstr(text, "species = \"SPECIES_GEODUDE\", level = 14") != NULL &&
+              strstr(text, "{ species = \"SPECIES_EKANS\", level = 5, iv = 0, moves = { \"MOVE_") != NULL && strstr(text, "\n    },\n    double = ") != NULL;
         free(text);
         if (!ok) fprintf(stderr, "selftest: data save failed\n");
         if (check_pack() != 0) { ok = 0; fprintf(stderr, "selftest: the edited data does not boot: %s\n", status); }
