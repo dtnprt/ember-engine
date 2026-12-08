@@ -430,7 +430,7 @@ int menu_update(Game *g)
     case UI_FLY: return field_update_ui(g);
     case UI_LEARN: case UI_EVOLVE: return learn_ui_update(g);
     case UI_HATCH: return hatch_update(g);
-    case UI_TRADE: case UI_SLOTS: return specials_ui_update(g);
+    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: return specials_ui_update(g);
     case UI_OPTIONS:
         if (g->pressed & BTN_UP) { u->cursor = (u->cursor + GO_COUNT - 1) % GO_COUNT; game_play_se(g, 5); }
         if (g->pressed & BTN_DOWN) { u->cursor = (u->cursor + 1) % GO_COUNT; game_play_se(g, 5); }
@@ -786,7 +786,7 @@ void menu_render(Game *g, uint32_t *fb)
     case UI_FLY: field_render_ui(g, fb); break;
     case UI_LEARN: case UI_EVOLVE: learn_ui_render(g, fb); break;
     case UI_HATCH: hatch_render(g, fb); break;
-    case UI_TRADE: case UI_SLOTS: specials_ui_render(g, fb); break;
+    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: specials_ui_render(g, fb); break;
     case UI_OPTIONS: {
         int i, de = ui_de(g);
         ui_fill(fb, 0xFF483828u);

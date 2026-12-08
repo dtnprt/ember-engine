@@ -65,7 +65,9 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [x] RS movement action ids translated to FireRed's (src/movement_rs.inc); jump_* moves one tile
   - [x] objects with Hoenn graphics ids >= 152 appear (Mom); symbol maps: labels at odd addresses were one
         byte early (tools/extract_syms.py), so EventScript_ResetAllMapFlags did nothing
-  - [ ] wall clock (StartWallClock / ViewWallClock), Littleroot until the starter, Birch speech, title, main menu
+  - [x] wall clock (StartWallClock / ScrSpecial_ViewWallClock): ROM face, rotated hands, AM/PM disc, "correct time?";
+        the time is an offset from the host clock in the save (SaveState.clock_ofs; older saves still load)
+  - [ ] Littleroot until the starter, Birch speech, title, main menu
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
 - [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald

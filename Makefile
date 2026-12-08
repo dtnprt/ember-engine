@@ -52,17 +52,17 @@ test: build/romid
 
 asan: tools/worldtest.c $(SRC) src/*.h $(LUALIB)
 	@mkdir -p build
-	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/worldtest_asan tools/worldtest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
-	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/battletest_asan tools/battletest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
+	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/worldtest_asan tools/worldtest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/ppu.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
+	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/battletest_asan tools/battletest.c src/packbuild.c src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/debug.c src/dbgfont.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/ppu.c src/mp2k.c src/gen3text.c src/gfx.c src/png.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c $(LUALIB) -lm
 	ASAN_OPTIONS=detect_leaks=0 ./build/battletest_asan "$(ROM_DE)" data/firered_de_rev0.map 200
 	./build/worldtest_asan "$(ROM_DE)" data/firered_de_rev0.map 400
 	./build/worldtest_asan "$(ROM_US)" data/firered_de_rev0.map 400
 
 # Story bot: plays the whole game headless from tests/story/*.txt (new game -> credits)
-CORE_SRC = src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c src/debug.c src/dbgfont.c
+CORE_SRC = src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c src/debug.c src/dbgfont.c src/ppu.c
 build/scenecheck: tools/scenecheck.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
 	@mkdir -p build
-	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/scenecheck.c $(CORE_SRC) src/packbuild.c src/png.c src/ppu.c src/scene.c src/intro.c src/title.c src/oak.c $(LUALIB) -lm
+	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/scenecheck.c $(CORE_SRC) src/packbuild.c src/png.c src/scene.c src/intro.c src/title.c src/oak.c $(LUALIB) -lm
 
 build/launchertest: tools/launchertest.c $(CORE_SRC) src/png.c src/launcher.c src/*.h $(LUALIB)
 	@mkdir -p build

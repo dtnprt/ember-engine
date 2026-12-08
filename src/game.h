@@ -47,6 +47,9 @@ typedef struct {
     uint32_t game_stats[64];
     int      dyn_group, dyn_num, dyn_warp, dyn_x, dyn_y;   /* dynamic warp (elevators, etc.) */
     int      vs_charge;                                    /* VS Seeker: steps charged (100 = ready) */
+    /* added later: older saves end before this (save_read fills it with zeros) */
+    int32_t  clock_ofs;                                    /* Hoenn clock: game minutes = host local minutes + clock_ofs */
+    int32_t  clock_set;                                    /* the wall clock was set (StartWallClock) */
 } SaveState;
 
 typedef struct {
@@ -167,7 +170,7 @@ typedef struct {
 /* Generic list menu used by the start menu, bag, party, shop, multichoice. */
 enum { UI_NONE, UI_START, UI_PARTY, UI_BAG, UI_SUMMARY, UI_MULTI, UI_SHOP, UI_SHOP_QTY, UI_PARTY_ACTION, UI_BAG_ACTION,
        UI_SAVE_CONFIRM, UI_DEX, UI_PICK_MON, UI_TRAINER_CARD, UI_NAMING, UI_GENDER, UI_NICK_ASK, UI_PC, UI_PC_ITEMS, UI_FLY,
-       UI_LEARN, UI_EVOLVE, UI_HATCH, UI_TRADE, UI_SLOTS, UI_OPTIONS };
+       UI_LEARN, UI_EVOLVE, UI_HATCH, UI_TRADE, UI_SLOTS, UI_OPTIONS, UI_CLOCK };
 enum { BK_NORMAL, BK_LEGENDARY, BK_OLD_MAN, BK_GHOST, BK_GHOST_SEEN, BK_SAFARI };
 enum { LEARN_TM, LEARN_TUTOR, LEARN_RELEARN, LEARN_DELETE, LEARN_LEVEL };
 
@@ -293,6 +296,7 @@ unsigned game_behavior_at(const Game *g, int x, int y);
 int  game_object_at(const Game *g, int x, int y);
 int  game_tile_blocked(const Game *g, int x, int y);
 int  game_interact(Game *g);
+long game_clock_minutes(const Game *g);           /* Hoenn clock: local minutes since day 0 (specials.c) */
 /* field.c: surfing, bike, field moves, strength, currents/spin tiles, flash, fly, fishing, escape */
 int  field_surfable(unsigned behavior);
 int  field_try_move(Game *g, int dir);          /* 1 if handled (moved, blocked or special action) */

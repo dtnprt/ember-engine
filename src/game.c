@@ -1357,7 +1357,7 @@ static void ui_end(uint32_t *fb)
 
 static int full_screen_ui(int mode)
 {
-    return mode == UI_TRADE || mode == UI_SLOTS || mode == UI_OPTIONS || mode == UI_PARTY || mode == UI_BAG || mode == UI_SUMMARY || mode == UI_PARTY_ACTION || mode == UI_BAG_ACTION ||
+    return mode == UI_TRADE || mode == UI_SLOTS || mode == UI_CLOCK || mode == UI_OPTIONS || mode == UI_PARTY || mode == UI_BAG || mode == UI_SUMMARY || mode == UI_PARTY_ACTION || mode == UI_BAG_ACTION ||
            mode == UI_DEX || mode == UI_PICK_MON || mode == UI_TRAINER_CARD || mode == UI_NAMING || mode == UI_GENDER ||
            mode == UI_PC || mode == UI_PC_ITEMS || mode == UI_FLY || mode == UI_LEARN || mode == UI_EVOLVE || mode == UI_HATCH;
 }

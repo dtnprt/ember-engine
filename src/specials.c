@@ -6,6 +6,8 @@
 #include "gamedata.h"
 #include "frconst.h"
 #include "mapids.h"
+#include "ppu.h"
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -389,10 +391,200 @@ static void credits_render(Game *g, uint32_t *fb)
     } else ui_text_s(g, fb, 96, 72, DE(g, "ENDE", "THE END"), 0xFFF8F8F8u, 0xFF404040u);
 }
 
+/* ---- Hoenn wall clock (wallclock.c): StartWallClock sets the time, ScrSpecial_ViewWallClock shows it --------
+   The face is BG3, the hands are rotated 64x64 sprites over it, the AM/PM disc a sprite behind it. The time set
+   is kept as an offset from the host's local clock (RtcInitLocalTimeOffset). */
+static struct { int set, h, m, period, dir, speed, mang, hang, ind[2], ask, cursor, closing, loaded; } CLK;
+static Ppu clk_ppu;
+static uint8_t *clk_sheet;
+
+static long host_minutes(void)
+{
+    time_t t = time(NULL);
+    struct tm *l = localtime(&t);
+    long sec = l ? l->tm_hour * 3600L + l->tm_min * 60L + l->tm_sec : 0;
+    return (long)((t - sec) / 86400) * 1440L + sec / 60;
+}
+
+long game_clock_minutes(const Game *g) { return host_minutes() + g->save.clock_ofs; }
+
+static int clk_sin(const Game *g, int a)                              /* Sin2: the game's degree table, 4096 = 1 */
+{
+    uint32_t off = world_asset(g->world, "gSineDegreeTable");
+    const Rom *r = g->world->assets;
+    int v, m = ((a % 360) + 360) % 360;
+    if (!off || off + 360 > r->size) return 0;
+    v = (int16_t)(r->data[off + (m % 180) * 2] | r->data[off + (m % 180) * 2 + 1] << 8);
+    return (m / 180) & 1 ? -v : v;
+}
+
+static void clk_from_rtc(Game *g)
+{
+    long t = game_clock_minutes(g) % 1440;
+    if (t < 0) t += 1440;
+    CLK.h = (int)(t / 60); CLK.m = (int)(t % 60);
+    CLK.mang = CLK.m * 6; CLK.hang = (CLK.h % 12) * 30 + (CLK.m / 10) * 5;
+    CLK.period = CLK.h <= 11 ? 0 : 1;
+}
+
+static void clock_open(Game *g, int set)
+{
+    const World *w = g->world;
+    uint32_t gfx = world_asset(w, "gMiscClock_Gfx"), map = world_asset(w, set ? "gUnknown_08E954B0" : "gUnknown_08E95774");
+    uint32_t pal = world_asset(w, SV(4) ? "gMiscClockFemale_Pal" : "gMiscClockMale_Pal"), opal = world_asset(w, "gMiscClockMale_Pal");
+    uint32_t spr = world_asset(w, "ClockGfx_Misc");
+    size_t n;
+    memset(&CLK, 0, sizeof CLK);
+    ppu_free(&clk_ppu); ppu_reset(&clk_ppu);
+    free(clk_sheet); clk_sheet = NULL;
+    if (gfx && map && pal && spr) {
+        ppu_bg_tiles(&clk_ppu, 3, w->assets, gfx, 1);
+        ppu_bg_map(&clk_ppu, 3, w->assets, map, 1, 0);
+        clk_ppu.bg[3].on = 1; clk_ppu.bg[3].prio = 1;
+        ppu_pal(&clk_ppu, 0, w->assets, pal, 16);
+        ppu_pal(&clk_ppu, 256, w->assets, opal, 16);
+        clk_sheet = ppu_lz(w->assets, spr, &n);
+        CLK.loaded = clk_sheet != NULL;
+    }
+    CLK.set = set;
+    if (set) { CLK.h = 10; CLK.m = 0; CLK.period = 0; CLK.mang = 0; CLK.hang = 300; CLK.ind[0] = 45; CLK.ind[1] = 90; }
+    else { clk_from_rtc(g); CLK.ind[0] = CLK.period ? 90 : 45; CLK.ind[1] = CLK.period ? 135 : 90; }
+    memset(&g->ui, 0, sizeof g->ui);
+    game_msg_close(g);                                               /* the field (and its text window) is rebuilt after */
+    g->ui.mode = UI_CLOCK;
+    g->fade = 16; g->fade_dir = -1;                                  /* BeginNormalPaletteFade(16 -> 0) */
+}
+
+static int clk_new_angle(int a, int dir, int speed)                 /* CalcNewMinHandAngle */
+{
+    int d = speed > 60 ? 6 : speed > 30 ? 3 : speed > 10 ? 2 : 1;
+    if (dir == 1) return a ? a - d : 360 - d;
+    if (dir == 2) return a < 360 - d ? a + d : 0;
+    return a;
+}
+
+static void clk_advance(int dir)                                    /* AdvanceClock + UpdateClockPeriod */
+{
+    if (dir == 1) {
+        if (CLK.m > 0) { CLK.m--; return; }
+        CLK.m = 59; CLK.h = CLK.h > 0 ? CLK.h - 1 : 23;
+        if (CLK.h == 11) CLK.period = 0; else if (CLK.h == 23) CLK.period = 1;
+    } else if (dir == 2) {
+        if (CLK.m < 59) { CLK.m++; return; }
+        CLK.m = 0; CLK.h = CLK.h < 23 ? CLK.h + 1 : 0;
+        if (CLK.h == 0) CLK.period = 0; else if (CLK.h == 12) CLK.period = 1;
+    }
+}
+
+static int clock_update(Game *g)
+{
+    if (CLK.closing) {
+        if (g->fade < 16) return 1;
+        memset(&g->ui, 0, sizeof g->ui);
+        ppu_free(&clk_ppu); free(clk_sheet); clk_sheet = NULL;
+        g->fade = 16; g->fade_dir = -1;                              /* back on the field: fade in */
+        return 1;
+    }
+    if (g->fade_dir) return 1;                                       /* Task_SetClock1 / Task_ViewClock1 */
+    if (CLK.set) {
+        if (CLK.ask) {                                               /* Task_SetClock4 */
+            if ((g->pressed & BTN_UP) && CLK.cursor) { CLK.cursor = 0; game_play_se(g, 5); }
+            if ((g->pressed & BTN_DOWN) && !CLK.cursor) { CLK.cursor = 1; game_play_se(g, 5); }
+            if ((g->pressed & BTN_A) && !CLK.cursor) {
+                game_play_se(g, 5);
+                g->save.clock_ofs = (int32_t)(CLK.h * 60 + CLK.m - host_minutes());   /* RtcInitLocalTimeOffset */
+                g->save.clock_set = 1;
+                CLK.closing = 1; g->fade_dir = 1;
+            } else if (g->pressed & (BTN_A | BTN_B)) { game_play_se(g, 5); CLK.ask = 0; }
+        } else if (CLK.mang % 6) {
+            CLK.mang = clk_new_angle(CLK.mang, CLK.dir, CLK.speed);
+        } else {                                                     /* Task_SetClock2 */
+            CLK.mang = CLK.m * 6; CLK.hang = (CLK.h % 12) * 30 + (CLK.m / 10) * 5;
+            if (g->pressed & BTN_A) { CLK.ask = 1; CLK.cursor = 0; }
+            else {
+                CLK.dir = (g->held & BTN_LEFT) ? 1 : 0;
+                if (g->held & BTN_RIGHT) CLK.dir = 2;
+                if (CLK.dir) {
+                    if (CLK.speed < 0xFF) CLK.speed++;
+                    CLK.mang = clk_new_angle(CLK.mang, CLK.dir, CLK.speed);
+                    clk_advance(CLK.dir);
+                } else CLK.speed = 0;
+            }
+        }
+    } else {
+        clk_from_rtc(g);
+        if (g->pressed & (BTN_A | BTN_B)) { CLK.closing = 1; g->fade_dir = 1; }
+    }
+    /* SpriteCB_AMIndicator / SpriteCB_PMIndicator */
+    if (CLK.period) {
+        if (CLK.ind[0] >= 60 && CLK.ind[0] < 90) CLK.ind[0] += 5;
+        if (CLK.ind[0] < 60) CLK.ind[0]++;
+        if (CLK.ind[1] >= 105 && CLK.ind[1] < 135) CLK.ind[1] += 5;
+        if (CLK.ind[1] < 105) CLK.ind[1]++;
+    } else {
+        if (CLK.ind[0] > 45 && CLK.ind[0] <= 75) CLK.ind[0] -= 5;
+        if (CLK.ind[0] > 75) CLK.ind[0]--;
+        if (CLK.ind[1] > 90 && CLK.ind[1] <= 120) CLK.ind[1] -= 5;
+        if (CLK.ind[1] > 120) CLK.ind[1]--;
+    }
+    return 1;
+}
+
+/* sClockHandCoords: where each angle puts the centre of a hand sprite, relative to the clock's centre */
+static void clk_hand_pos(const Game *g, int a, int *x, int *y)
+{
+    uint32_t off = world_asset(g->world, "sClockHandCoords");
+    const Rom *r = g->world->assets;
+    *x = *y = 0;
+    if (!off || a < 0 || a >= 360 || off + 720 > r->size) return;
+    *x = (int8_t)r->data[off + a * 2]; *y = (int8_t)r->data[off + a * 2 + 1];
+}
+
+static const uint8_t *asset_text(const Game *g, const char *n)
+{
+    uint32_t off = world_asset(g->world, n);
+    return off && off < g->world->assets->size ? g->world->assets->data + off : NULL;
+}
+
+static void clock_render(Game *g, uint32_t *fb)
+{
+    Ppu *p = &clk_ppu;
+    int k, o = 0;
+    memset(p->obj, 0, sizeof p->obj);
+    if (CLK.loaded) {
+        int ang[2] = { CLK.mang, CLK.hang };
+        for (k = 0; k < 2; k++) {                                    /* minute hand (tile 0), hour hand (tile 64) */
+            PpuObj *ob = ppu_obj(p, o++);
+            int s = clk_sin(g, ang[k]) / 16, c = clk_sin(g, ang[k] + 90) / 16, hx, hy;
+            clk_hand_pos(g, ang[k], &hx, &hy);
+            ob->on = 1; ob->prio = 1; ob->pal = 0; ob->w = ob->h = 64; ob->sheet = clk_sheet; ob->tile = k ? 64 : 0;
+            ob->x = 120 + hx - 32; ob->y = 80 + hy - 32;
+            ob->affine = 1; ob->pa = c; ob->pb = s; ob->pc = -s; ob->pd = c;
+        }
+        for (k = 0; k < 2; k++) {                                    /* AM (tile 132) and PM (tile 128) behind the face */
+            PpuObj *ob = ppu_obj(p, o++);
+            ob->on = 1; ob->prio = 2; ob->pal = 0; ob->w = ob->h = 16; ob->sheet = clk_sheet; ob->tile = k ? 128 : 132;
+            ob->x = 120 + clk_sin(g, CLK.ind[k] + 90) * 30 / 4096 - 8; ob->y = 80 + clk_sin(g, CLK.ind[k]) * 30 / 4096 - 8;
+        }
+    }
+    ppu_step(p);
+    ppu_render(p, fb, fb_stride);
+    if (CLK.ask) {                                                   /* Task_SetClock3 */
+        const uint8_t *q = asset_text(g, "gOtherText_CorrectTimePrompt");
+        ui_box(fb, 16, 128, 208, 32);
+        if (q) ui_text(g, fb, 24, 136, q, UI_FG, UI_SH);
+        ui_box(fb, 184, 64, 56, 48);
+        ui_text_s(g, fb, 200, 72, DE(g, "JA", "YES"), UI_FG, UI_SH);
+        ui_text_s(g, fb, 200, 88, DE(g, "NEIN", "NO"), UI_FG, UI_SH);
+        ui_cursor(fb, 190, 76 + CLK.cursor * 16);
+    }
+}
+
 /* UI_TRADE also hosts the Hall of Fame (tr_idx = -1) and the credits (tr_idx = -2). */
 int specials_ui_update(Game *g)
 {
     if (g->ui.mode == UI_SLOTS) return slots_update(g);
+    if (g->ui.mode == UI_CLOCK) return clock_update(g);
     if (g->ui.tr_idx == -1) return hof_update(g);
     if (g->ui.tr_idx == -2) return credits_update(g);
     return trade_update(g);
@@ -401,6 +593,7 @@ int specials_ui_update(Game *g)
 void specials_ui_render(Game *g, uint32_t *fb)
 {
     if (g->ui.mode == UI_SLOTS) { slots_render(g, fb); return; }
+    if (g->ui.mode == UI_CLOCK) { clock_render(g, fb); return; }
     if (g->ui.tr_idx == -1) { hof_render(g, fb); return; }
     if (g->ui.tr_idx == -2) { credits_render(g, fb); return; }
     trade_render(g, fb);
@@ -598,6 +791,8 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     int k;
     *ret = 0;
 #define IS(s) (!strcmp(nm, s))
+    if (IS("StartWallClock")) { clock_open(g, 1); return 1; }
+    if (IS("ScrSpecial_ViewWallClock")) { clock_open(g, 0); return 1; }
     if (IS("CompareMagikarpSize")) { *ret = compare_size(g, 129, 0x4040); return 1; }
     if (IS("CompareHeracrossSize")) { *ret = compare_size(g, 214, 0x403D); return 1; }
     if (IS("GetMagikarpSizeRecordInfo")) { size_record_info(g, 129, 0x4040); return 1; }

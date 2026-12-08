@@ -3,6 +3,7 @@
 #include "game.h"
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 
 #define SAVE_MAGIC "POKESAV1"
 
@@ -47,8 +48,10 @@ int save_read(Game *g, const char *path)
     FILE *f = fopen(path, "rb");
     int ok;
     if (!f) return -1;
-    ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, SAVE_MAGIC, 8) && h.version == 1 && h.size == sizeof st &&
-         fread(&st, sizeof st, 1, f) == 1 && checksum((const uint8_t *)&st, sizeof st) == h.checksum;
+    memset(&st, 0, sizeof st);                    /* a save from before a field was added ends early: the rest stays zero */
+    ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, SAVE_MAGIC, 8) && h.version == 1 &&
+         h.size >= offsetof(SaveState, clock_ofs) && h.size <= sizeof st &&
+         fread(&st, h.size, 1, f) == 1 && checksum((const uint8_t *)&st, h.size) == h.checksum;
     fclose(f);
     if (!ok) return -1;
     g->save = st;

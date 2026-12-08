@@ -93,3 +93,7 @@
 { "gTrainerBackPicTable", "{p:tiles:8/$2@gTrainerBackPicPaletteTable u16 u16}" },
 { "gTrainerBackPicPaletteTable", "{p:pal u16 u16}" },
 { "sSeag", "bytes" },
+/* Ruby/Sapphire: wall clock (wallclock.c) */
+{ "gMiscClock_Gfx", "tiles@gMiscClockMale_Pal" }, { "gUnknown_08E954B0", "map" }, { "gUnknown_08E95774", "map" },
+{ "gMiscClockMale_Pal", "pal" }, { "gMiscClockFemale_Pal", "pal" }, { "ClockGfx_Misc", "tiles:8@gMiscClockMale_Pal" },
+{ "gOtherText_CorrectTimePrompt", "text" }, { "gSineDegreeTable", "bytes" }, { "sClockHandCoords", "bytes" },
