@@ -84,7 +84,7 @@ int bt_speed(Game *g, int b)
     if ((abil(g, b) == ABILITY_SWIFT_SWIM && w == 1) || (abil(g, b) == ABILITY_CHLOROPHYLL && w == 2)) s *= 2;
     if (hold(g, b, &p) == HOLD_EFFECT_MACHO_BRACE) s /= 2;
     if (m->status & STATUS1_PARALYSIS) s /= 4;
-    if (side_of(b) == 0 && flag_get(g, FLAG_BADGE03_GET) && !bb->kind) s = s * 110 / 100;
+    if (side_of(b) == 0 && flag_get(g, sys_flag(g, SF_BADGE01 + 2)) && !bb->kind) s = s * 110 / 100;
     return s;
 }
 
@@ -413,7 +413,7 @@ static const uint8_t hold_type[17][2] = {
     { HOLD_EFFECT_DRAGON_POWER, TYPE_DRAGON }, { HOLD_EFFECT_NORMAL_POWER, TYPE_NORMAL } };
 
 static int alive_on_side(Game *g, int side) { int n = 0, i; for (i = side; i < 4; i += 2) if (b_alive(g, i)) n++; return n; }
-static int badge_boost(Game *g, int b, int badge) { return side_of(b) == 0 && flag_get(g, (unsigned)badge) && g->bt.kind != BK_OLD_MAN; }
+static int badge_boost(Game *g, int b, int badge) { return side_of(b) == 0 && flag_get(g, sys_flag(g, SF_BADGE01 + badge - 1)) && g->bt.kind != BK_OLD_MAN; }
 
 /* FR CalculateBaseDamage */
 static int base_damage(Game *g, int at, int df, unsigned move, int power, int type, int crit, int explosion)
@@ -426,10 +426,10 @@ static int base_damage(Game *g, int at, int df, unsigned move, int power, int ty
     unsigned asp = A->transformed ? A->tf_species : am->species, dsp = D->transformed ? D->tf_species : dm->species;
     ahe = hold(g, at, &ahp); dhe = hold(g, df, &dhp);
     if (A->ability == ABILITY_HUGE_POWER || A->ability == ABILITY_PURE_POWER) atk *= 2;
-    if (badge_boost(g, at, FLAG_BADGE01_GET)) atk = 110 * atk / 100;
-    if (badge_boost(g, df, FLAG_BADGE05_GET)) def = 110 * def / 100;
-    if (badge_boost(g, at, FLAG_BADGE07_GET)) spa = 110 * spa / 100;
-    if (badge_boost(g, df, FLAG_BADGE07_GET)) spd = 110 * spd / 100;
+    if (badge_boost(g, at, 1)) atk = 110 * atk / 100;
+    if (badge_boost(g, df, 5)) def = 110 * def / 100;
+    if (badge_boost(g, at, 7)) spa = 110 * spa / 100;
+    if (badge_boost(g, df, 7)) spd = 110 * spd / 100;
     for (i = 0; i < 17; i++) if (ahe == hold_type[i][0] && type == hold_type[i][1]) {
         if (is_physical(type)) atk = atk * (ahp + 100) / 100; else spa = spa * (ahp + 100) / 100;
         break;
@@ -2032,10 +2032,10 @@ int can_switch_out(Game *g, int b, int quiet)
 
 static int obedience_level(Game *g)
 {
-    if (flag_get(g, FLAG_BADGE08_GET)) return 255;
-    if (flag_get(g, FLAG_BADGE06_GET)) return 70;
-    if (flag_get(g, FLAG_BADGE04_GET)) return 50;
-    if (flag_get(g, FLAG_BADGE02_GET)) return 30;
+    if (flag_get(g, sys_flag(g, SF_BADGE01 + 7))) return 255;
+    if (flag_get(g, sys_flag(g, SF_BADGE01 + 5))) return 70;
+    if (flag_get(g, sys_flag(g, SF_BADGE01 + 3))) return 50;
+    if (flag_get(g, sys_flag(g, SF_BADGE01 + 1))) return 30;
     return 10;
 }
 
@@ -2638,7 +2638,7 @@ void bt_throw_ball(Game *g, unsigned ball)
             c.status = 0; c.ball = (uint8_t)ball;
             if (ball == ITEM_LUXURY_BALL) c.friendship = 200;
             game_claim_mon(g, &c);
-            if (wasnew && flag_get(g, 0x829)) { ctx(0, t); bt_msg(g, STRINGID_PKMNDATAADDEDTODEX)->ball = 4; }
+            if (wasnew && flag_get(g, sys_flag(g, SF_POKEDEX_GET))) { ctx(0, t); bt_msg(g, STRINGID_PKMNDATAADDEDTODEX)->ball = 4; }
             slot = game_give_mon_full(g, &c);
             if (slot >= 0) g->nick_mon = &g->save.party[slot];
             else {

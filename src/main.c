@@ -148,13 +148,13 @@ static void mm_render(Title *t)
         mm_rom_text(fb, 26, 8 + 34, "gText_Time", de ? "ZEIT" : "TIME", stat, sh);
         snprintf(buf, sizeof buf, "%u:%02u", (unsigned)(game.save.play_frames / 216000u), (unsigned)(game.save.play_frames / 3600u % 60u));
         ui_text_s(&game, fb, 24 + 62, 8 + 34, buf, stat, sh);
-        if (flag_get(&game, FLAG_SYS_POKEDEX_GET)) {
+        if (flag_get(&game, sys_flag(&game, SF_POKEDEX_GET))) {
             for (k = 1; k < 56 * 8; k++) dex += game.save.caught[k >> 3] >> (k & 7) & 1;
             mm_rom_text(fb, 26, 8 + 50, "gText_Pokedex", "POKéDEX", stat, sh);
             snprintf(buf, sizeof buf, "%d", dex);
             ui_text_s(&game, fb, 24 + 62, 8 + 50, buf, stat, sh);
         }
-        for (k = 0; k < 8; k++) badges += flag_get(&game, FLAG_BADGE01_GET + k) != 0;
+        for (k = 0; k < 8; k++) badges += flag_get(&game, sys_flag(&game, SF_BADGE01 + k)) != 0;
         mm_rom_text(fb, 26, 8 + 66, "gText_Badges", de ? "ORDEN" : "BADGES", stat, sh);
         snprintf(buf, sizeof buf, "%d", badges);
         ui_text_s(&game, fb, 24 + 62, 8 + 66, buf, stat, sh);

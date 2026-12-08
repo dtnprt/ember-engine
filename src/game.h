@@ -225,6 +225,8 @@ typedef struct Game {
     Battle       bt;
     int          in_battle;                  /* battle ran last frame (field reload on return) */
     int          step_cb;                    /* setstepcallback: 4 = Icefall Cave ice */
+    int          flash_level;                /* dark caves: 0 lit .. max (Ruby 4, FireRed 7), see field_flash_radius */
+    int          hole_group, hole_num;       /* setholewarp: where warphole MAP_UNDEFINED drops the player */
     SaveState    save;
     Script       script;
     Msg          msg;
@@ -308,6 +310,13 @@ int  field_truck_update(Game *g);              /* 1 while the truck ride holds t
 void specials_field_update(Game *g);           /* Hoenn PC blink and the like */
 uint32_t field_water_script(Game *g);           /* script when pressing A at water, 0 none */
 void field_effect(Game *g, int id);             /* dofieldeffect */
+int  field_flash_radius(const Game *g);       /* pixels of light around the player, 0 = no darkness */
+void field_default_flash(Game *g);           /* SetDefaultFlashLevel: on entering a map */
+/* system flags that FireRed/LeafGreen and Ruby/Sapphire number differently */
+enum { SF_POKEMON_GET, SF_POKEDEX_GET, SF_SAFARI_MODE, SF_GAME_CLEAR, SF_NATIONAL_DEX, SF_USE_STRENGTH, SF_USE_FLASH, SF_BADGE01 };
+unsigned sys_flag(const Game *g, int sf);           /* SF_BADGE01 + n - 1: FLAG_BADGE0n_GET */
+#define field_sys_flag(g, which) sys_flag(g, (which) ? SF_USE_FLASH : SF_USE_STRENGTH)
+#define field_badge_flag(g, n) sys_flag(g, SF_BADGE01 + (n) - 1)
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y);
 void field_before_warp(Game *g, int new_type);
 void field_render_dark(Game *g, uint32_t *fb, int px, int py);

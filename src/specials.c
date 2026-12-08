@@ -26,7 +26,7 @@ static void copy_str(uint8_t *dst, const uint8_t *src, int max)
 static void num_str(uint8_t *dst, unsigned v) { char b[16]; snprintf(b, sizeof b, "%u", v); gen3_encode(b, dst, 16); }
 static int cur_map(const Game *g) { return g->map.group << 8 | g->map.num; }
 static Mon *sel_mon(Game *g) { return &g->save.party[SV(4) % 6]; }
-static int count_badges(const Game *g) { int i, n = 0; for (i = 0; i < 8; i++) n += flag_get(g, FLAG_BADGE01_GET + i); return n; }
+static int count_badges(const Game *g) { int i, n = 0; for (i = 0; i < 8; i++) n += flag_get(g, sys_flag(g, SF_BADGE01 + i)); return n; }
 
 typedef struct { uint8_t *b; int n, max; } Tb;
 static void tb_s(Tb *t, const char *s)
@@ -309,7 +309,7 @@ static int hof_update(Game *g)
     }
     if (u->lr_msg_t > 30 && (g->pressed & BTN_A)) {
         memset(u, 0, sizeof *u);
-        flag_set(g, FLAG_SYS_GAME_CLEAR, 1);
+        flag_set(g, sys_flag(g, SF_GAME_CLEAR), 1);
         g->save.game_stats[10]++;
         g->save.vars[VAR_MAP_SCENE_INDIGO_PLATEAU_EXTERIOR - 0x4000] = 1;
         g->want_save = 1;
@@ -861,7 +861,7 @@ static uint32_t script_sym(const Game *g, const char *n) { return world_script(g
 
 int safari_step(Game *g)
 {
-    if (!flag_get(g, FLAG_SYS_SAFARI_MODE)) return 0;
+    if (!flag_get(g, sys_flag(g, SF_SAFARI_MODE))) return 0;
     if (g->save.safari_steps > 0 && --g->save.safari_steps == 0) {
         uint32_t s = script_sym(g, "SafariZone_EventScript_TimesUp");
         if (s) { script_start(g, s, -1); return 1; }
@@ -1127,11 +1127,11 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     if (IS("GetRandomSlotMachineId")) { static const uint8_t idx[] = { 0, 1, 2, 2, 3, 3, 3, 4, 4, 5 }; *ret = idx[rand() % 10]; (void)idx; return 1; }
     /* Safari Zone */
     if (IS("EnterSafariMode")) {
-        flag_set(g, FLAG_SYS_SAFARI_MODE, 1);
+        flag_set(g, sys_flag(g, SF_SAFARI_MODE), 1);
         g->save.safari_balls = 30; g->save.safari_steps = 600;
         return 1;
     }
-    if (IS("ExitSafariMode")) { flag_set(g, FLAG_SYS_SAFARI_MODE, 0); g->save.safari_balls = 0; g->save.safari_steps = 0; return 1; }
+    if (IS("ExitSafariMode")) { flag_set(g, sys_flag(g, SF_SAFARI_MODE), 0); g->save.safari_balls = 0; g->save.safari_steps = 0; return 1; }
     /* elevators */
     if (IS("GetElevatorFloor")) { g->save.vars[VAR_ELEVATOR_FLOOR - 0x4000] = (uint16_t)(elevator_floor(g) & 0xFF); return 1; }
     if (IS("InitElevatorFloorSelectMenuPos")) { *ret = (unsigned)(elevator_floor(g) >> 8); return 1; }

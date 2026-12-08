@@ -69,7 +69,7 @@ int field_try_move(Game *g, int dir)
         return 0;
     }
     o = game_object_at(g, tx, ty);
-    if (o >= 0 && game_obj_gfx(g, o) == 97 && flag_get(g, 0x805) && !g->objs[o].walk_dir) {   /* Strength boulder */
+    if (o >= 0 && game_obj_gfx(g, o) == 97 && flag_get(g, field_sys_flag(g, 0)) && !g->objs[o].walk_dir) {   /* Strength boulder */
         int bx = tx + dx[dir], by = ty + dy[dir];
         unsigned bb = game_behavior_at(g, bx, by);
         if (free_tile(g, bx, by) && !field_surfable(bb) && !is_ledge(bb) && map_block(&g->map, bx, by) != 0xFFFF) {
@@ -237,6 +237,14 @@ void field_arrived(Game *g)
     else if (b == 0x23) g->spin_dir = g->facing | 8;                    /* ice: slide on */
     else if (g->spin_dir & 8) g->spin_dir = 0;
     if (g->step_cb == 4) field_ice_step(g, b);
+    if (g->step_cb == 7 && rom_family(g->world->rom) == FAM_RS) {      /* Granite Cave / Sky Pillar cracked floor */
+        if (b == 0x66) var_set(g, 0x4022, 0);                         /* MB_CRACKED_FLOOR_HOLE: VAR_ICE_STEP_COUNT */
+        else if (b == 0xD2) {                                         /* MB_CRACKED_FLOOR: breaks behind the player */
+            unsigned mt = g->map.grid[g->y * g->map.w + g->x] & 0x3FFu;
+            if (!(g->save.avatar == 1 && g->step_len >= 2)) var_set(g, 0x4022, 0);
+            set_mt(g, g->x, g->y, mt == 0x22F ? 0x206 : 0x237);
+        }
+    }
 }
 
 uint32_t field_water_script(Game *g)
@@ -246,10 +254,10 @@ uint32_t field_water_script(Game *g)
     int surf = party_has_move(g, MV_SURF);
     if (g->save.avatar != 2) {
         if (b == 0x11 && surf) return script_sym(g, "EventScript_CurrentTooFast");
-        if (flag_get(g, 0x824) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
+        if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 5 : 5)) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
     }
     if (b == 0x13) {
-        if (flag_get(g, 0x826) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, "EventScript_Waterfall");
+        if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 8 : 7)) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, "EventScript_Waterfall");
         return script_sym(g, "EventScript_CantUseWaterfall");
     }
     return 0;
@@ -271,7 +279,28 @@ void field_effect(Game *g, int id)
 
 int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
 int field_weather(const Game *g) { return g->map.weather; }
-int field_map_is_dark(const Game *g) { return g->map.cave && !flag_get(g, 0x806); }
+unsigned sys_flag(const Game *g, int sf)
+{
+    static const uint16_t fr[SF_BADGE01] = { 2088, 2089, 2048, 2092, 2112, 2053, 2054 },
+                          rs[SF_BADGE01] = { 2048, 2049, 2092, 2052, 2102, 2089, 2088 };
+    int hoenn = rom_family(g->world->rom) == FAM_RS;
+    if (sf >= SF_BADGE01) return (hoenn ? 2055u : 2080u) + (unsigned)(sf - SF_BADGE01);
+    return hoenn ? rs[sf] : fr[sf];
+}
+
+/* sFlashLevelPixelRadii: Ruby/Sapphire 200 72 56 40 24 0 (darkest 4); FireRed's dark caves stay at 24 until Flash */
+int field_flash_radius(const Game *g)
+{
+    static const int rs[6] = { 0, 72, 56, 40, 24, 0 };
+    if (rom_family(g->world->rom) == FAM_RS) return g->flash_level > 0 && g->flash_level < 6 ? rs[g->flash_level] : 0;
+    return g->flash_level > 0 ? 24 : 0;
+}
+void field_default_flash(Game *g)
+{
+    int rs = rom_family(g->world->rom) == FAM_RS;
+    g->flash_level = !g->map.cave ? 0 : flag_get(g, field_sys_flag(g, 1)) ? (rs ? 1 : 0) : (rs ? 4 : 7);
+}
+int field_map_is_dark(const Game *g) { return field_flash_radius(g) > 0; }
 
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y)
 {
@@ -279,8 +308,8 @@ void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int pre
     g->elev = e == 15 ? 0 : e;
     g->spin_dir = 0; g->waterfall = 0;
     if (warped) {
-        flag_set(g, 0x805, 0);                                         /* Strength and Flash end on map change */
-        flag_set(g, 0x806, 0);
+        flag_set(g, field_sys_flag(g, 0), 0);                          /* Strength and Flash end on map change */
+        flag_set(g, field_sys_flag(g, 1), 0);
     }
     if (g->save.avatar == 2 && !field_surfable(game_behavior_at(g, g->x, g->y))) g->save.avatar = 0;
     if (g->save.avatar == 1 && !g->map.allow_bike) g->save.avatar = 0;
@@ -302,8 +331,8 @@ void field_before_warp(Game *g, int new_type)
 
 void field_render_dark(Game *g, uint32_t *fb, int px, int py)
 {
-    int x, y, r = 24;
-    if (!field_map_is_dark(g)) return;
+    int x, y, r = field_flash_radius(g);
+    if (r <= 0) return;
     for (y = 0; y < view_h; y++)
         for (x = 0; x < view_w; x++) {
             int ddx = x - px, ddy = y - py;
@@ -333,7 +362,16 @@ static int badge_ok(Game *g, unsigned move)
 {
     unsigned j;
     for (j = 0; j < sizeof field_moves / sizeof *field_moves; j++)
-        if (field_moves[j].move == move) return !field_moves[j].badge || flag_get(g, (unsigned)field_moves[j].badge);
+        if (field_moves[j].move == move) {
+            static const struct { unsigned move; int rs; } hoenn[] = {             /* Ruby/Sapphire's HM badges */
+                { MV_CUT, 1 }, { MV_FLASH, 2 }, { MV_ROCK_SMASH, 3 }, { MV_STRENGTH, 4 }, { MV_SURF, 5 }, { MV_FLY, 6 }, { MV_WATERFALL, 8 } };
+            int k;
+            if (rom_family(g->world->rom) == FAM_RS) {
+                for (k = 0; k < (int)(sizeof hoenn / sizeof *hoenn); k++) if (hoenn[k].move == move) return flag_get(g, field_badge_flag(g, hoenn[k].rs));
+                return 1;
+            }
+            return !field_moves[j].badge || flag_get(g, (unsigned)field_moves[j].badge);
+        }
     return 0;
 }
 
@@ -374,8 +412,8 @@ void field_use_move(Game *g, int slot, unsigned move)
         if (!game_interact(g)) note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here."));
         return;
     case MV_FLASH:
-        if (!g->map.cave || flag_get(g, 0x806)) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
-        flag_set(g, 0x806, 1); close_ui(g); game_play_se(g, 121);
+        if (!g->map.cave || flag_get(g, field_sys_flag(g, 1))) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
+        flag_set(g, field_sys_flag(g, 1), 1); g->flash_level = rom_family(g->world->rom) == FAM_RS ? 1 : 0; close_ui(g); game_play_se(g, 121);
         return;
     case MV_FLY:
         if (!outdoors(map_type(g))) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }

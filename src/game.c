@@ -278,6 +278,7 @@ static void map_enter(Game *g, int warped)
     for (i = 0; i < 16; i++) g->save.vars[i] = 0;              /* VAR_TEMP_0..F */
     for (i = 0; i < 4; i++) g->save.flags[i] = 0;              /* temp flags 0x00..0x1F */
     g->saved_music = 0;
+    field_default_flash(g);
     run_sync(g, map_script_entry(g, 3));          /* ON_TRANSITION */
     init_objects(g);
     run_sync(g, map_script_entry(g, 1));          /* ON_LOAD */
@@ -526,7 +527,7 @@ void game_respawn(Game *g)
         for (m = 0; m < 4; m++) p->pp[m] = (uint8_t)mon_max_pp(g->world, p, m);
     }
     g->save.money -= whiteout_money_loss(g);
-    flag_set(g, FLAG_SYS_SAFARI_MODE, 0);
+    flag_set(g, sys_flag(g, SF_SAFARI_MODE), 0);
     g->script.active = 0; game_msg_close(g);
     game_warp(g, g->save.respawn_group, g->save.respawn_num, -1, g->save.respawn_x, g->save.respawn_y);
     g->facing = DIR_NORTH;
@@ -1457,7 +1458,7 @@ void game_render(Game *g, uint32_t *fb)
     gfx_fx.clear = g->map.pri.pal[0][0]; gfx_fx.camx = camx; gfx_fx.camy = camy;
     gfx_fx.outdoor = field_outdoors(g); gfx_fx.weather = field_weather(g);
     gfx_world_done(fb);
-    if (gfx_opt[GO_SOFTLIGHT] && field_map_is_dark(g)) { gfx_fx.dark = 1; gfx_fx.dark_x = ppx - camx + 8; gfx_fx.dark_y = ppy - camy; gfx_fx.dark_r = 24; }
+    if (gfx_opt[GO_SOFTLIGHT] && field_map_is_dark(g)) { gfx_fx.dark = 1; gfx_fx.dark_x = ppx - camx + 8; gfx_fx.dark_y = ppy - camy; gfx_fx.dark_r = field_flash_radius(g); }
     else field_render_dark(g, fb, ppx - camx + 8, ppy - camy);
     ui = ui_begin(fb);
     if (g->monpic) {

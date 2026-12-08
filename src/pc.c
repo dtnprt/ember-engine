@@ -67,8 +67,8 @@ void pc_open_menu(Game *g)
     else rom_text(g, "gText_SomeoneSPc", t[n], 24, "JEMANDES PC");
     res[n++] = 0;
     rom_text(g, "gText_SPc", t[n], 24, "PC"); res[n++] = 1;
-    if (flag_get(g, 0x829)) { rom_text(g, "gText_ProfOakSPc", t[n], 24, "PROF. EICHS PC"); res[n++] = 2; }
-    if (flag_get(g, 0x82C)) { rom_text(g, "gText_HallOfFame_2", t[n], 24, "RUHMESHALLE"); res[n++] = 3; }  /* FLAG_SYS_GAME_CLEAR */
+    if (flag_get(g, sys_flag(g, SF_POKEDEX_GET))) { rom_text(g, "gText_ProfOakSPc", t[n], 24, "PROF. EICHS PC"); res[n++] = 2; }
+    if (flag_get(g, sys_flag(g, SF_GAME_CLEAR))) { rom_text(g, "gText_HallOfFame_2", t[n], 24, "RUHMESHALLE"); res[n++] = 3; }  /* FLAG_SYS_GAME_CLEAR */
     rom_text(g, "gText_LogOff", t[n], 24, "AUSLOGGEN"); res[n++] = 4;
     { int k; for (k = 0; k < n; k++) tp[k] = t[k]; }
     menu_open_choice(g, 0, 0, tp, res, n, 1);

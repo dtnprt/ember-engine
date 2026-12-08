@@ -47,7 +47,7 @@ enum {
     C_ADDITEM, C_REMOVEITEM, C_CHECKITEMSPACE, C_CHECKITEM, C_CHECKITEMTYPE, C_ADDMONEY, C_REMOVEMONEY, C_CHECKMONEY,
     C_MONEYBOX, C_HIDEMONEYBOX, C_POKEMART, C_MULTICHOICE, C_MULTICHOICEDEF, C_MULTICHOICEGRID, C_SHOWMONPIC, C_HIDEMONPIC,
     C_PLAYSE, C_PLAYFANFARE, C_WAITFANFARE, C_PLAYBGM, C_SAVEBGM, C_FADEDEFAULTBGM, C_FADENEWBGM, C_FADEOUTBGM,
-    C_FADESCREEN, C_FADESCREENSPEED, C_SETRESPAWN, C_CHECKGENDER, C_PLAYMONCRY, C_SETMETATILE, C_SETSTEPCB, C_CHECKCOINS, C_ADDCOINS,
+    C_FADESCREEN, C_FADESCREENSPEED, C_SETRESPAWN, C_CHECKGENDER, C_PLAYMONCRY, C_SETMETATILE, C_SETSTEPCB, C_SETFLASH, C_ANIMFLASH, C_CHECKCOINS, C_ADDCOINS,
     C_REMOVECOINS, C_COINSBOX, C_HIDECOINSBOX, C_SLOTS, C_SETWEATHER, C_INCGAMESTAT, C_WAITSE, C_WAITMONCRY, C_TEXTCOLOR, C_BUFBOXNAME, C_WAITSTATE, C_MSGAUTO, C_VGOTO, C_VCALL, C_VGOTO_IF, C_VCALL_IF, C_VMESSAGE, C_VBUFMSG, C_VBUFSTRING,
     C_SETVADDR, C_SETWORLDMAPFLAG, C_SETMYSTERY, C_COMPARESTAT, C_RETURNRAM, C_OPENDOOR, C_CLOSEDOOR, C_WAITDOOR, C_SETFLDARG, C_DOFLDEFF, C_WAITFLDEFF,
     C_COUNT
@@ -89,7 +89,7 @@ static const struct { const char *name; int h; } handlers[] = {
     {"playse", C_PLAYSE}, {"playfanfare", C_PLAYFANFARE}, {"waitfanfare", C_WAITFANFARE}, {"playbgm", C_PLAYBGM},
     {"savebgm", C_SAVEBGM}, {"fadedefaultbgm", C_FADEDEFAULTBGM}, {"fadenewbgm", C_FADENEWBGM}, {"fadeoutbgm", C_FADEOUTBGM},
     {"fadescreen", C_FADESCREEN}, {"fadescreenspeed", C_FADESCREENSPEED}, {"setrespawn", C_SETRESPAWN},
-    {"checkplayergender", C_CHECKGENDER}, {"playmoncry", C_PLAYMONCRY}, {"setmetatile", C_SETMETATILE}, {"setstepcallback", C_SETSTEPCB},
+    {"checkplayergender", C_CHECKGENDER}, {"playmoncry", C_PLAYMONCRY}, {"setmetatile", C_SETMETATILE}, {"setstepcallback", C_SETSTEPCB}, {"setflashlevel", C_SETFLASH}, {"setflashradius", C_SETFLASH}, {"animateflash", C_ANIMFLASH},
     {"checkcoins", C_CHECKCOINS}, {"addcoins", C_ADDCOINS}, {"removecoins", C_REMOVECOINS}, {"waitstate", C_WAITSTATE},
     {"showcoinsbox", C_COINSBOX}, {"updatecoinsbox", C_COINSBOX}, {"hidecoinsbox", C_HIDECOINSBOX}, {"playslotmachine", C_SLOTS},
     {"setweather", C_SETWEATHER}, {"incrementgamestat", C_INCGAMESTAT}, {"waitse", C_WAITSE}, {"waitmoncry", C_WAITMONCRY},
@@ -406,7 +406,7 @@ void script_run(Game *g)
         case C_SETVAR: { unsigned v = rh(s); *var_ptr(g, v) = (uint16_t)rh(s); break; }
         case C_ADDVAR: { unsigned v = rh(s); *var_ptr(g, v) = (uint16_t)(var_get(g, v) + rh(s)); break; }
         case C_SUBVAR: { unsigned v = rh(s); *var_ptr(g, v) = (uint16_t)(var_get(g, v) - var_or_val(g, rh(s))); break; }
-        case C_COPYVAR: { unsigned d = rh(s), sr = rh(s); *var_ptr(g, d) = (uint16_t)var_get(g, sr); break; }
+        case C_COPYVAR: { unsigned d = rh(s), sr = rh(s); *var_ptr(g, d) = (uint16_t)(sr < 0x4000 ? sr : var_get(g, sr)); break; }   /* pokeruby copies a literal (CaveHole_FixCrackedGround) */
         case C_SETORCOPYVAR: { unsigned d = rh(s), sr = rh(s); *var_ptr(g, d) = (uint16_t)var_or_val(g, sr); break; }
         case C_CMP_VV: { unsigned a = var_get(g, rh(s)), b = rh(s); s->cmp = a < b ? 0 : a == b ? 1 : 2; break; }
         case C_CMP_VAR_VAR: { unsigned a = var_get(g, rh(s)), b = var_get(g, rh(s)); s->cmp = a < b ? 0 : a == b ? 1 : 2; break; }
@@ -472,8 +472,10 @@ void script_run(Game *g)
             break; }
         case C_WARP: { int grp = rb(s), num = rb(s), wid = (int8_t)rb(s), x = (int16_t)var_or_val(g, rh(s)), y = (int16_t)var_or_val(g, rh(s));
             game_warp(g, grp, num, wid, wid == -1 ? x : -1, wid == -1 ? y : -1); s->active = 0; game_msg_close(g); break; }
-        case C_WARPHOLE: { int grp = rb(s), num = rb(s); game_warp(g, grp, num, -1, g->x, g->y); s->active = 0; break; }
+        case C_WARPHOLE: { int grp = rb(s), num = rb(s); if (grp == 0x7F && num == 0x7F) { grp = g->hole_group; num = g->hole_num; }   /* MAP_UNDEFINED: setholewarp's map */
+            game_warp(g, grp, num, -1, g->x, g->y); s->active = 0; break; }
         case C_SETWARP: { int grp = rb(s), num = rb(s), wid = (int8_t)rb(s), x = (int16_t)var_or_val(g, rh(s)), y = (int16_t)var_or_val(g, rh(s));
+            if (!strcmp(cmd_info[op].name, "setholewarp")) { g->hole_group = grp; g->hole_num = num; }
             if (!strcmp(cmd_info[op].name, "setdynamicwarp")) { g->save.dyn_group = grp; g->save.dyn_num = num; g->save.dyn_warp = wid; g->save.dyn_x = x; g->save.dyn_y = y; }
             break; }
         case C_GETPLAYERXY: { unsigned a = rh(s), b = rh(s); *var_ptr(g, a) = (uint16_t)g->x; *var_ptr(g, b) = (uint16_t)g->y; break; }
@@ -594,6 +596,8 @@ void script_run(Game *g)
             }
             break; }
         case C_SETSTEPCB: g->step_cb = rb(s); break;
+        case C_SETFLASH: g->flash_level = (int)var_or_val(g, rh(s)); break;
+        case C_ANIMFLASH: g->flash_level = rb(s); break;
         case C_CHECKCOINS: { unsigned v = rh(s); *var_ptr(g, v) = g->save.coins; break; }
         case C_ADDCOINS: { unsigned v = var_or_val(g, rh(s));
             if (g->save.coins + v <= 9999) { g->save.coins = (uint16_t)(g->save.coins + v); g->save.svars[0xD] = 0; } else g->save.svars[0xD] = 1;

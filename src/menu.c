@@ -315,8 +315,8 @@ enum { SM_DEX, SM_MON, SM_BAG, SM_CARD, SM_SAVE, SM_EXIT, SM_OPTION };
 static int start_items(Game *g, int *out)
 {
     int n = 0;
-    if (flag_get(g, 0x829)) out[n++] = SM_DEX;
-    if (g->save.nparty || flag_get(g, 0x828)) out[n++] = SM_MON;
+    if (flag_get(g, sys_flag(g, SF_POKEDEX_GET))) out[n++] = SM_DEX;
+    if (g->save.nparty || flag_get(g, sys_flag(g, SF_POKEMON_GET))) out[n++] = SM_MON;
     out[n++] = SM_BAG; out[n++] = SM_CARD; out[n++] = SM_SAVE; out[n++] = SM_OPTION; out[n++] = SM_EXIT;
     return n;
 }
@@ -772,7 +772,7 @@ static void draw_card(Game *g, uint32_t *fb)
     ui_text_s(g, fb, 20, 98, DE(g, "ZEIT:", "TIME:"), UI_FG, UI_SH); ui_text_s(g, fb, 80, 98, t, UI_FG, UI_SH);
     ui_text_s(g, fb, 20, 122, DE(g, "ORDEN:", "BADGES:"), UI_FG, UI_SH);
     for (b = 0; b < 8; b++) {
-        int on = flag_get(g, 0x820 + (unsigned)b);
+        int on = flag_get(g, field_badge_flag(g, b + 1));
         ui_rect(fb, 84 + b * 17, 122, 13, 13, on ? 0xFF30C8F8u : 0xFF909090u);
         ui_rect(fb, 87 + b * 17, 125, 7, 7, on ? 0xFF60F0F8u : 0xFFB0B0B0u);
     }
