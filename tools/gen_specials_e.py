@@ -7,6 +7,7 @@ import re, sys
 ALIAS = {  # Emerald name -> the engine's (Ruby/Sapphire) name for the same special
     'MauvilleGymPressSwitch': 'MauvilleGymSpecial1', 'MauvilleGymSetDefaultBarriers': 'MauvilleGymSpecial2',
     'MauvilleGymDeactivatePuzzle': 'MauvilleGymSpecial3',
+    'PetalburgGymSlideOpenRoomDoors': 'PetalburgGymSlideOpenDoors', 'PetalburgGymUnlockRoomDoors': 'PetalburgGymOpenDoorsInstantly',
 }
 have = set()
 for f in ('src/specials.c', 'src/script.c', 'src/field.c', 'src/game.c', 'src/battle.c'):

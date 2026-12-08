@@ -1,4 +1,5 @@
-# Route 120/121, Lilycove, Mt. Pyre: Team Magma (Sapphire: Aqua) takes the orb; Slateport harbor: the submarine is stolen
+# Route 120/121, Lilycove, Mt. Pyre: Team Aqua takes the Red Orb, the Magma Emblem -> Jagged Pass: the Magma
+# Hideout opens -> Maxie wakes Groudon -> Slateport harbor: Team Aqua steals the submarine
 cheat autoheal on
 cheat level 52
 cheat move 0 2 MOVE_CUT
@@ -6,11 +7,29 @@ goto MAP_LILYCOVE_CITY
 shot lilycove
 goto MAP_MT_PYRE_SUMMIT
 trigger MAP_MT_PYRE_SUMMIT 23 7
-wait 6000
+wait 8000
 expect var VAR_MT_PYRE_STATE 1
-expect flag FLAG_MT_PYRE_ORB_STOLEN
+expect item ITEM_MAGMA_EMBLEM 1
 shot pyre
-goto MAP_SLATEPORT_CITY
+goto MAP_ROUTE112_CABLE_CAR_STATION
+answer yes
+talk 1
+wait 2000
+expect map MAP_MT_CHIMNEY_CABLE_CAR_STATION
+goto MAP_JAGGED_PASS
+trigger MAP_JAGGED_PASS 21 15
+wait 4000
+expect var VAR_JAGGED_PASS_STATE 2
+cheat move 1 0 MOVE_STRENGTH
+goto MAP_MAGMA_HIDEOUT_1F
+solve 5 20 3
+goto MAP_MAGMA_HIDEOUT_4F
+talk 6
+wait 8000
+expect flag FLAG_GROUDON_AWAKENED_MAGMA_HIDEOUT
+shot groudon
+# Fly to Slateport (the boulders of 1F block the way back)
+cheat warp MAP_SLATEPORT_CITY 19 20
 # Stern's interview in front of the harbor
 talk 11
 wait 4000
@@ -18,11 +37,4 @@ goto MAP_SLATEPORT_CITY_HARBOR
 trigger MAP_SLATEPORT_CITY_HARBOR 8 11
 wait 6000
 expect var VAR_SLATEPORT_HARBOR_STATE 2
-ruby: goto MAP_MAGMA_HIDEOUT_B2F
-ruby: talk 1
-sapphire: goto MAP_AQUA_HIDEOUT_B2F 28 17
-sapphire: talk 1
-wait 6000
-expect flag FLAG_EVIL_TEAM_ESCAPED_IN_SUBMARINE
-shot hideout
 save @13
