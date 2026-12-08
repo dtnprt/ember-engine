@@ -1,0 +1,34 @@
+# Elite Four (Sidney, Phoebe, Glacia, Drake), Champion Steven, Hall of Fame
+cheat autoheal on
+cheat level 76
+cheat move 0 3 MOVE_FLAMETHROWER
+cheat move 0 0 MOVE_SKY_UPPERCUT
+wild run
+# the guards step aside once they saw the badges
+talk 3
+wait 300
+expect flag FLAG_ENTERED_ELITE_FOUR
+goto MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_ELITE_4_SYDNEY
+goto MAP_EVER_GRANDE_CITY_PHOEBES_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_ELITE_4_PHOEBE
+goto MAP_EVER_GRANDE_CITY_GLACIAS_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_ELITE_4_GLACIA
+goto MAP_EVER_GRANDE_CITY_DRAKES_ROOM
+talk 1
+wait 1500
+expect flag FLAG_DEFEATED_ELITE_4_DRAKE
+save build/story/rs19a.esav
+# Steven's room starts by itself; after the battle Birch, the rival and the Hall of Fame, then the credits
+goto MAP_EVER_GRANDE_CITY_CORRIDOR4 5 3
+step up
+wait 9000
+expect flag FLAG_SYS_GAME_CLEAR
+shot after_credits
+save build/story/rs19.esav

@@ -660,6 +660,26 @@ static void texts_from_rom(const World *w, GameData *d)
     rom_text_table(w, d, "stat_names", "gStatNamesTable", 0, 8, 4, 1);
     if (fam == FAM_RS) rom_text_table(w, d, "stat_names", "gUnknown_08400F58", 0, 8, 4, 1);
     rom_text_table(w, d, "credits", "sCreditsTexts", 0, 40, 12, 2);
+    if (fam == FAM_RS) {                    /* gCreditsEntryPointerTable[page][5] -> {u8, text}: page title, then the names */
+        uint32_t t = symv(w, "gCreditsEntryPointerTable", NULL);
+        int pages = w->rom->profile && w->rom->profile->lang == LANG_DE ? 49 : 52, pg, k;
+        TextList *l = t ? gamedata_text_list(d, "credits", pages * 2) : NULL;
+        for (pg = 0; l && pg < pages; pg++) {
+            uint8_t buf[512];
+            int n = 0, first = 1;
+            for (k = 0; k < 5; k++) {
+                uint32_t e = ptr8(w->rom, t + (uint32_t)(pg * 5 + k) * 4), tx = e ? ptr8(w->rom, e + 4) : 0;
+                int len = tx ? text_len_at(w->rom, tx) - 1 : 0;
+                if (!tx || len <= 0) continue;
+                if (first) { gamedata_text_set(l, pg * 2, w->rom->data + tx, len + 1); first = 0; continue; }
+                if (n && n < 500) buf[n++] = 0xFE;
+                if (n + len < 500) { memcpy(buf + n, w->rom->data + tx, (size_t)len); n += len; }
+            }
+            if (first) { static const uint8_t sp[2] = { 0x00, 0xFF }; gamedata_text_set(l, pg * 2, sp, 2); }
+            buf[n++] = 0xFF;
+            gamedata_text_set(l, pg * 2 + 1, buf, n);
+        }
+    }
     rom_text_table(w, d, "elevator_floors", "sFloorNamePointers", 0, 15, 4, 1);
     rom_text_table(w, d, "seagallop_destinations", "sSeagallopDestStrings", 0, 8, 4, 1);
     rom_text_table(w, d, "std_strings", "gStdStringPtrs", 0, 29, 4, 1);

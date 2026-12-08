@@ -106,6 +106,14 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         Steven's Devon Scope, Kecleon, Winona's Feather Badge; Route 119/123 weather cycles by day
   - [x] 13 Route 120/121 (Cut), Lilycove, Mt. Pyre (the Blue Orb), Stern's interview, Slateport harbor, Magma hideout
         (the sub escapes); storybot plans on maps as their ON_LOAD scripts leave them (game_preview_map)
+  - [x] 14 Mossdeep (Tate & Liza), Steven's house, HM Dive; 15 Dive (dive/emerge connections, setdivewarp), Seafloor
+        Cavern boulder rooms (solver: up to 7 boulders by distance or id, waypoints), Groudon awakens
+  - [x] 16 Sootopolis, Cave of Origin (setmaplayoutindex: all layouts packed, Ruby's lava), Groudon battle;
+        17 Wallace's gym (thin/cracked ice, VAR_ICE_STEP_COUNT); 18 HM Waterfall, Victory Road (B1F/B2F boulders,
+        bridge stairs), Wally; 19 Elite Four, Steven, Hall of Fame, credits (Ruby's credit pages), back home
+  - [ ] storybot: the region graph ignores carried height levels (Victory Road needs explicit waypoints) and dive
+        edges (scripted with `dive`/`emerge`)
+  - [ ] orb flash in the Cave of Origin (sub_80818A4), underwater player sprite (surf sprite for now)
   - [ ] rotating gates (RotatingGate_InitPuzzle: Fortree gym, Trick House) are missing: the gym is walked straight through
   - [ ] cable car ride scene (CableCar special only warps)
 

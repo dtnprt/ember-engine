@@ -311,6 +311,11 @@ static int hof_update(Game *g)
         memset(u, 0, sizeof *u);
         flag_set(g, sys_flag(g, SF_GAME_CLEAR), 1);
         g->save.game_stats[10]++;
+        if (rom_family(g->world->rom) == FAM_RS) {                 /* RS GameClear: the credits follow at once */
+            g->want_save = 1;
+            u->mode = UI_TRADE; u->tr_idx = -2;
+            return 1;
+        }
         g->save.vars[VAR_MAP_SCENE_INDIGO_PLATEAU_EXTERIOR - 0x4000] = 1;
         g->want_save = 1;
         game_warp(g, MAP_GROUP_OF(MAP_INDIGO_PLATEAU_EXTERIOR), MAP_NUM_OF(MAP_INDIGO_PLATEAU_EXTERIOR), -1, 11, 6);
@@ -356,6 +361,12 @@ static int credits_update(Game *g)
     if (u->lr_msg_t > 180 || (g->pressed & BTN_A && u->lr_msg_t > 20)) { u->lr_stage++; u->lr_msg_t = 0; }
     if (u->lr_stage >= credits_pages(g) + 1) {
         memset(u, 0, sizeof *u);
+        if (rom_family(g->world->rom) == FAM_RS) {                 /* back home: the respawn point set before GameClear */
+            g->script.active = 0;
+            game_warp(g, g->save.respawn_group, g->save.respawn_num, -1, g->save.respawn_x, g->save.respawn_y);
+            game_set_music(g, g->map_music);
+            return 0;
+        }
         g->save.vars[VAR_MAP_SCENE_INDIGO_PLATEAU_EXTERIOR - 0x4000] = 0;
         game_warp(g, MAP_GROUP_OF(MAP_PALLET_TOWN_PLAYERS_HOUSE_2F), MAP_NUM_OF(MAP_PALLET_TOWN_PLAYERS_HOUSE_2F), -1, 6, 6);
         game_set_music(g, g->map_music);
@@ -1423,7 +1434,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         if (tid) battle_start_trainer(g, tid, g->last_trainer_defeat, 0);
         return 1;
     }
-    if (IS("EnterHallOfFame")) {
+    if (IS("EnterHallOfFame") || IS("GameClear")) {                       /* RS GameClear: Hall of Fame, then credits */
         memset(&g->ui, 0, sizeof g->ui);
         g->ui.mode = UI_TRADE; g->ui.tr_idx = -1;
         game_set_music(g, 0x15E);

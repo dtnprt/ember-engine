@@ -589,6 +589,8 @@ void script_run(Game *g)
                 g->save.respawn_group = grp; g->save.respawn_num = num;
                 if (grp == 4 && num == 0) { g->save.respawn_x = 8; g->save.respawn_y = 5; }
                 else { g->save.respawn_x = 7; g->save.respawn_y = 4; }
+            } else if (h) {                                        /* RS: no respawn table, the heal location itself */
+                g->save.respawn_group = h->group; g->save.respawn_num = h->num; g->save.respawn_x = h->x; g->save.respawn_y = h->y;
             }
             break; }
         case C_CHECKGENDER: g->save.svars[0xD] = (uint16_t)g->save.gender; break;

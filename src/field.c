@@ -308,8 +308,9 @@ uint32_t field_water_script(Game *g)
         if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 5 : 5)) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
     }
     if (b == 0x13) {
-        if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 8 : 7)) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, "EventScript_Waterfall");
-        return script_sym(g, "EventScript_CantUseWaterfall");
+        int rs = rom_family(g->world->rom) == FAM_RS;              /* RS: S_UseWaterfall / S_CannotUseWaterfall */
+        if (flag_get(g, field_badge_flag(g, rs ? 8 : 7)) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, rs ? "S_UseWaterfall" : "EventScript_Waterfall");
+        return script_sym(g, rs ? "S_CannotUseWaterfall" : "EventScript_CantUseWaterfall");
     }
     return 0;
 }
