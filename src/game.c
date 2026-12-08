@@ -125,8 +125,8 @@ int game_door_start(Game *g, int x, int y, int closing)
     return 0;
 }
 
-/* tile animations: a counter per tileset, as the GBA has them; a newly loaded secondary tileset starts at 0, the
-   primary one goes on (walking into the next town keeps the water moving) */
+/* tile animations: a counter per tileset, as the GBA has them; a newly loaded secondary tileset starts at 0 (or at the
+   primary's counter when it says anim_sync), the primary one goes on (walking into the next town keeps the water moving) */
 static void tile_anim_update(Game *g)
 {
     Tileset *ts[2] = { &g->map.pri, &g->map.sec };
@@ -136,7 +136,8 @@ static void tile_anim_update(Game *g)
         unsigned max = t->anim_counter ? t->anim_counter : 0x10000u;
         if (!t->nanim) continue;
         if (!t->anim_applied) {
-            if (s == 1 || g->tile_anim[s] >= max) g->tile_anim[s] = 0;
+            if (s == 1) g->tile_anim[1] = t->anim_sync ? g->tile_anim[0] : 0;   /* Mauville, Pacifidlog: in step */
+            if (g->tile_anim[s] >= max) g->tile_anim[s] = 0;
             tileset_anim_apply(t, g->tile_anim[s], 1);
             t->anim_applied = 1;
             continue;

@@ -44,9 +44,10 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
                                 a name as numbers, e.g. "0x70"); tile animations: anim_counter (the tileset's tick
                                 counter wraps there) and anims = { { name, tile, tiles, every, phase, frames } }:
                                 every `every` ticks at `phase`, frame frames[(counter / every) % #frames + 1] covers
-                                tiles tile..tile+tiles-1 (numbered within the tileset); 60 ticks a second
+                                tiles tile..tile+tiles-1 (numbered within the tileset); 60 ticks a second;
+                                anim_sync = true: a secondary tileset's counter starts at the primary one's
       tilesets/<TILESET>.anim.<NAME>.png  an animation's frames: indexed, 16 tiles wide per frame, the frames one
-                                under the other (FireRed/LeafGreen: water, flowers, sand, fountains, steam, doors)
+                                under the other (water, flowers, sand, fountains, steam, doors, lava, TVs, lights ...)
       tilesets/<TILESET>.meta   metatiles: u16[8] each (2 layers x 4 tiles: tile | hflip<<10 | vflip<<11 | pal<<12)
       tilesets/<TILESET>.attr   u32 per metatile: behaviour index (into the .lua's list) | encounter type << 24 |
                                 layer type << 29

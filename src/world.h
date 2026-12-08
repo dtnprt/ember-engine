@@ -30,7 +30,7 @@ typedef struct {
     uint32_t *attr;                /* per metatile, engine layout: behaviour (0-8), encounter (24-26), layer type (29-30) */
     unsigned  nmeta;
     TileAnim *anim;                /* tile animations (packs only), anim_counter: the counter wraps there */
-    int       nanim, anim_applied;
+    int       nanim, anim_applied, anim_sync;   /* sync: a secondary tileset's counter starts at the primary's */
     unsigned  anim_counter;
 } Tileset;
 

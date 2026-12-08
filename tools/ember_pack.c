@@ -212,56 +212,129 @@ static void hexcol(Out *f, uint32_t c) { oprintf(f, "\"#%02x%02x%02x\"", c & 0xF
 
 /* ---- tilesets ------------------------------------------------------------------- */
 
-static uint32_t done_ts[512]; static int ndone_ts;
-
-/* FireRed/LeafGreen tile animations (pret pokefirered src/tileset_anims.c): the tileset's callback names the set;
-   the frames come from the frame table, a pointer per step (Celadon Gym's flowers go 0, 1, 2, 1). tile is counted
-   within the tileset (secondary ones start at 640 in VRAM). */
-static const struct { const char *init, *table, *name; uint16_t tile, ntiles, every, phase, counter; uint8_t nseq; } frlg_anims[] = {
-    { "InitTilesetAnim_General", "sTilesetAnims_General_SandWatersEdge", "sand_waters_edge", 464, 18, 8, 0, 640, 8 },
-    { "InitTilesetAnim_General", "sTilesetAnims_General_Water_Current_LandWatersEdge", "water", 416, 48, 16, 1, 640, 8 },
-    { "InitTilesetAnim_General", "sTilesetAnims_General_Flower", "flower", 508, 4, 16, 2, 640, 5 },
-    { "InitTilesetAnim_CeladonCity", "sTilesetAnims_CeladonCity_Fountain", "fountain", 744 - 640, 8, 12, 0, 120, 5 },
-    { "InitTilesetAnim_SilphCo", "sTilesetAnims_SilphCo_Fountain", "fountain", 976 - 640, 8, 10, 0, 160, 4 },
-    { "InitTilesetAnim_MtEmber", "sTilesetAnims_MtEmber_Steam", "steam", 896 - 640, 8, 16, 0, 256, 4 },
-    { "InitTilesetAnim_VermilionGym", "sTilesetAnims_VermilionGym_MotorizedDoor", "door", 880 - 640, 7, 2, 0, 240, 2 },
-    { "InitTilesetAnim_CeladonGym", "sTilesetAnims_CeladonGym_Flowers", "flowers", 739 - 640, 4, 16, 0, 256, 4 },
+/* Tile animations, from the games' sources (pret pokefirered src/tileset_anims.c, pokeruby src/tileset_anim.c): the
+   tileset's callback names the set; the frames come from the frame tables in the ROM, a pointer per step. tile is
+   counted within the tileset (secondary ones start at 640 / 512 in VRAM). Some sets need more than one table:
+   stagger: n targets of 4 tiles each, one tick apart, each its steps later (Rustboro's water, Ever Grande's flowers);
+   rot: the steps shifted (Lavaridge's second steam vent); Mauville: 12 steps of one table, then another one's. */
+enum { AK_TABLE, AK_MAUVILLE };
+typedef struct {
+    const char *init, *table, *table2, *name;
+    uint16_t tile, ntiles, every, phase, counter;
+    uint8_t n, n2, stagger, kind, sync;
+    int8_t rot;
+} AnimSpec;
+static const AnimSpec frlg_anims[] = {
+    { "InitTilesetAnim_General", "sTilesetAnims_General_SandWatersEdge", NULL, "sand_waters_edge", 464, 18, 8, 0, 640, 8, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_General", "sTilesetAnims_General_Water_Current_LandWatersEdge", NULL, "water", 416, 48, 16, 1, 640, 8, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_General", "sTilesetAnims_General_Flower", NULL, "flower", 508, 4, 16, 2, 640, 5, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_CeladonCity", "sTilesetAnims_CeladonCity_Fountain", NULL, "fountain", 744 - 640, 8, 12, 0, 120, 5, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_SilphCo", "sTilesetAnims_SilphCo_Fountain", NULL, "fountain", 976 - 640, 8, 10, 0, 160, 4, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_MtEmber", "sTilesetAnims_MtEmber_Steam", NULL, "steam", 896 - 640, 8, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_VermilionGym", "sTilesetAnims_VermilionGym_MotorizedDoor", NULL, "door", 880 - 640, 7, 2, 0, 240, 2, 0, 0, 0, 0, 0 },
+    { "InitTilesetAnim_CeladonGym", "sTilesetAnims_CeladonGym_Flowers", NULL, "flowers", 739 - 640, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
 };
+/* Ruby/Sapphire: BG_TILE_ADDR(n) is tile 4n; secondary tiles from 512; the secondary counter is the primary's length
+   (256) unless the set says otherwise; Mauville and Pacifidlog start at the primary counter (sync) */
+static const AnimSpec rs_anims[] = {
+    { "TilesetCB_General", "gTilesetAnims_General0", NULL, "flower", 508, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_General", "gTilesetAnims_General1", NULL, "water", 432, 30, 16, 1, 256, 8, 0, 0, 0, 0, 0 },
+    { "TilesetCB_General", "gTilesetAnims_General2", NULL, "sand_water_edge", 464, 10, 16, 2, 256, 8, 0, 0, 0, 0, 0 },
+    { "TilesetCB_General", "gTilesetAnims_General3", NULL, "waterfall", 496, 6, 16, 3, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_General", "gTilesetAnims_General4", NULL, "land_water_edge", 480, 10, 16, 4, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_Building", "gTilesetAnims_InsideBuilding0", NULL, "tv", 496, 4, 8, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { "TilesetCB_Rustboro", "gTilesetAnims_Rustboro0", NULL, "windy_water", 640 - 512, 4, 8, 0, 256, 8, 0, 8, AK_TABLE, 0, 0 },
+    { "TilesetCB_Rustboro", "gTilesetAnims_Rustboro1", NULL, "fountain", 960 - 512, 4, 8, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { "TilesetCB_Mauville", "gTilesetAnims_Mauville0", "gTilesetAnims_Mauville2", "flower_a", 608 - 512, 4, 8, 0, 256, 12, 4, 8, AK_MAUVILLE, 1, 0 },
+    { "TilesetCB_Mauville", "gTilesetAnims_Mauville1", "gTilesetAnims_Mauville3", "flower_b", 640 - 512, 4, 8, 0, 256, 12, 4, 8, AK_MAUVILLE, 1, 0 },
+    { "TilesetCB_Lavaridge", "gTilesetAnims_Lavaridge0", NULL, "steam_a", 800 - 512, 4, 16, 0, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_Lavaridge", "gTilesetAnims_Lavaridge0", NULL, "steam_b", 804 - 512, 4, 16, 0, 256, 4, 0, 0, 0, 0, 2 },
+    { "TilesetCB_Lavaridge", "gTilesetAnims_Lavaridge1_Cave0", NULL, "lava", 672 - 512, 4, 16, 1, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_EverGrande", "gTilesetAnims_EverGrande0", NULL, "flowers", 736 - 512, 4, 8, 0, 256, 8, 0, 8, AK_TABLE, 0, 0 },
+    { "TilesetCB_Pacifidlog", "gTilesetAnims_Pacifidlog0", NULL, "log_bridges", 976 - 512, 30, 16, 0, 256, 4, 0, 0, 0, 1, 0 },
+    { "TilesetCB_Pacifidlog", "gTilesetAnims_Pacifidlog1", NULL, "water_currents", 1008 - 512, 8, 16, 1, 256, 8, 0, 0, 0, 1, 0 },
+    { "TilesetCB_Underwater", "gTilesetAnims_Underwater0", NULL, "seaweed", 1008 - 512, 4, 16, 0, 128, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_SootopolisGym", "gTilesetAnims_SootopolisGym0", NULL, "front_waterfall", 1008 - 512, 12, 8, 0, 240, 3, 0, 0, 0, 0, 0 },
+    { "TilesetCB_SootopolisGym", "gTilesetAnims_SootopolisGym1", NULL, "side_waterfall", 976 - 512, 20, 8, 0, 240, 3, 0, 0, 0, 0, 0 },
+    { "TilesetCB_Cave", "gTilesetAnims_Lavaridge1_Cave0", NULL, "lava", 928 - 512, 4, 16, 1, 256, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_EliteFour", "gTilesetAnims_EliteFour0", NULL, "floor_light", 992 - 512, 4, 64, 0, 128, 2, 0, 0, 0, 0, 0 },
+    { "TilesetCB_EliteFour", "gTilesetAnims_EliteFour1", NULL, "wall_lights", 1016 - 512, 1, 8, 1, 128, 4, 0, 0, 0, 0, 0 },
+    { "TilesetCB_MauvilleGym", "gTilesetAnims_MauvilleGym0", NULL, "electric_gates", 656 - 512, 16, 2, 0, 256, 2, 0, 0, 0, 0, 0 },
+    { "TilesetCB_BikeShop", "gTilesetAnims_BikeShop0", NULL, "blinking_lights", 1008 - 512, 9, 4, 0, 256, 2, 0, 0, 0, 0, 0 },
+};
+
+/* the frame pointers of a table of n entries */
+static void anim_table(const char *name, unsigned n, uint32_t *out)
+{
+    uint32_t off;
+    unsigned k;
+    if (symmap_lookup(sym, name, &off)) { fprintf(stderr, "ember-pack: %s is not in the symbol map\n", name); die("a tile animation table is missing"); }
+    for (k = 0; k < n; k++) if ((out[k] = ptr_at(off + k * 4)) == 0xFFFFFFFFu) die("bad tile animation frame");
+}
+
+/* an animation from the frame pointer of each step: the distinct frames, in the order they first come */
+static void anim_add(Tileset *t, const char *name, unsigned tile, unsigned ntiles, unsigned every, unsigned phase, const uint32_t *steps, unsigned nsteps)
+{
+    TileAnim *a, *na;
+    uint32_t ptrs[64];
+    unsigned k, f;
+    if (!(na = realloc(t->anim, ((size_t)t->nanim + 1) * sizeof *t->anim))) die("out of memory");
+    t->anim = na;
+    a = &t->anim[t->nanim];
+    memset(a, 0, sizeof *a);
+    snprintf(a->name, sizeof a->name, "%s", name);
+    a->tile = (uint16_t)tile; a->ntiles = (uint16_t)ntiles; a->every = (uint16_t)every; a->phase = (uint16_t)phase;
+    for (k = 0; k < nsteps && k < sizeof a->seq; k++) {
+        if (steps[k] + ntiles * 32 > rom.size) die("bad tile animation frame");
+        for (f = 0; f < a->nframes && ptrs[f] != steps[k]; f++) ;
+        if (f == a->nframes) ptrs[a->nframes++] = steps[k];
+        a->seq[a->nseq++] = (uint8_t)f;
+    }
+    if (!(a->frames = malloc((size_t)a->nframes * ntiles * 64 + 1))) die("out of memory");
+    for (f = 0; f < a->nframes; f++)                           /* 4bpp, low nibble first */
+        for (k = 0; k < ntiles * 32; k++) {
+            uint8_t b = rom.data[ptrs[f] + k];
+            a->frames[(size_t)f * ntiles * 64 + k * 2] = b & 15;
+            a->frames[(size_t)f * ntiles * 64 + k * 2 + 1] = b >> 4;
+        }
+    t->nanim++;
+}
 
 static void tileset_anims(uint32_t off, Tileset *t)
 {
-    size_t i;
+    size_t i, nspec;
+    const AnimSpec *spec;
     uint32_t cb1 = off + 0x14 <= rom.size ? rom_u32(&rom, off + 0x10) : 0, cb2 = off + 0x18 <= rom.size ? rom_u32(&rom, off + 0x14) : 0;
-    if (rom_family(&rom) == FAM_RS || !sym) return;
-    for (i = 0; i < sizeof frlg_anims / sizeof *frlg_anims; i++) {
-        uint32_t init, table, ptrs[64];
-        unsigned k, f;
-        TileAnim *a, *na;
-        if (symmap_lookup(sym, frlg_anims[i].init, &init) || (cb1 != (init | 0x08000001u) && cb2 != (init | 0x08000001u))) continue;
-        if (symmap_lookup(sym, frlg_anims[i].table, &table)) { fprintf(stderr, "warning: %s not in the symbol map\n", frlg_anims[i].table); continue; }
-        if (!(na = realloc(t->anim, ((size_t)t->nanim + 1) * sizeof *t->anim))) die("out of memory");
-        t->anim = na;
-        a = &t->anim[t->nanim];
-        memset(a, 0, sizeof *a);
-        snprintf(a->name, sizeof a->name, "%s", frlg_anims[i].name);
-        a->tile = frlg_anims[i].tile; a->ntiles = frlg_anims[i].ntiles; a->every = frlg_anims[i].every; a->phase = frlg_anims[i].phase;
-        t->anim_counter = frlg_anims[i].counter;
-        for (k = 0; k < frlg_anims[i].nseq; k++) {             /* the distinct frames, in the order they first come */
-            uint32_t pf = ptr_at(table + k * 4);
-            if (pf == 0xFFFFFFFFu || pf + (uint32_t)a->ntiles * 32 > rom.size) die("bad tile animation frame");
-            for (f = 0; f < a->nframes && ptrs[f] != pf; f++) ;
-            if (f == a->nframes) ptrs[a->nframes++] = pf;
-            a->seq[a->nseq++] = (uint8_t)f;
-        }
-        if (!(a->frames = malloc((size_t)a->nframes * a->ntiles * 64))) die("out of memory");
-        for (f = 0; f < a->nframes; f++)                       /* 4bpp, low nibble first */
-            for (k = 0; k < (unsigned)a->ntiles * 32; k++) {
-                uint8_t b = rom.data[ptrs[f] + k];
-                a->frames[(size_t)f * a->ntiles * 64 + k * 2] = b & 15;
-                a->frames[(size_t)f * a->ntiles * 64 + k * 2 + 1] = b >> 4;
+    if (!sym) return;
+    if (rom_family(&rom) == FAM_RS) { spec = rs_anims; nspec = sizeof rs_anims / sizeof *rs_anims; }
+    else { spec = frlg_anims; nspec = sizeof frlg_anims / sizeof *frlg_anims; }
+    for (i = 0; i < nspec; i++) {
+        const AnimSpec *sp = &spec[i];
+        uint32_t init, tab[16], tab2[16], steps[64];
+        unsigned s, nsteps;
+        int d, nd = sp->stagger ? sp->stagger : 1;
+        if (symmap_lookup(sym, sp->init, &init) || (cb1 != (init | 0x08000001u) && cb2 != (init | 0x08000001u))) continue;
+        anim_table(sp->table, sp->n, tab);
+        if (sp->table2) anim_table(sp->table2, sp->n2, tab2);
+        t->anim_counter = sp->counter;
+        if (sp->sync) t->anim_sync = 1;
+        for (d = 0; d < nd; d++) {
+            char name[32];
+            if (sp->stagger) snprintf(name, sizeof name, "%s_%d", sp->name, d);
+            else snprintf(name, sizeof name, "%s", sp->name);
+            if (sp->kind == AK_MAUVILLE) {                     /* step s of target d: (s - d) as a u16 */
+                nsteps = sp->counter / sp->every;
+                for (s = 0; s < nsteps; s++) {
+                    unsigned a = (s - (unsigned)d) & 0xFFFFu;
+                    steps[s] = a < sp->n ? tab[a] : tab2[a % sp->n2];
+                }
+            } else {                                           /* a table, shifted: target d's steps d later */
+                int rot = sp->rot - (sp->stagger ? d : 0);
+                nsteps = sp->n;
+                for (s = 0; s < nsteps; s++) steps[s] = tab[(((int)s + rot) % (int)sp->n + (int)sp->n) % (int)sp->n];
             }
-        if (a->tile + a->ntiles > t->ntiles) fprintf(stderr, "warning: animation %s goes past the tileset's %u tiles\n", a->name, t->ntiles);
-        t->nanim++;
+            anim_add(t, name, sp->tile + (unsigned)d * 4, sp->ntiles, sp->every, sp->phase + (unsigned)(sp->stagger ? d : 0), steps, nsteps);
+        }
     }
 }
 
@@ -278,8 +351,27 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
     int i;
     for (i = 0; i < ndone_ts; i++) if (done_ts[i] == off) return;
     if (ndone_ts < 512) done_ts[ndone_ts++] = off;
-    c.anim = NULL; c.nanim = 0; c.anim_counter = 0;
+    c.anim = NULL; c.nanim = 0; c.anim_counter = 0; c.anim_sync = 0;
     tileset_anims(off, &c);
+    for (i = 0; i < c.nanim; i++) {                            /* tiles only the animation fills (Sootopolis Gym's
+                                                                  waterfall): the tileset grows, with the first frame */
+        const TileAnim *a = &c.anim[i];
+        if (a->tile + a->ntiles > c.ntiles) {
+            uint8_t *px = calloc((size_t)(a->tile + a->ntiles) * 64 + 1, 1);
+            if (!px) die("out of memory");
+            memcpy(px, c.pix, (size_t)c.ntiles * 64);
+            if (c.pix != t->pix) free(c.pix);
+            c.pix = px; c.ntiles = (unsigned)a->tile + a->ntiles;
+        }
+    }
+    for (i = 0; i < c.nanim; i++) {
+        const TileAnim *a = &c.anim[i];
+        if (c.pix != t->pix && a->tile + a->ntiles > t->ntiles) {    /* the new tiles show the first frame */
+            unsigned q;
+            for (q = 0; q < a->ntiles; q++)
+                if (a->tile + q >= t->ntiles) memcpy(c.pix + ((size_t)a->tile + q) * 64, a->frames + ((size_t)a->seq[0] * a->ntiles + q) * 64, 64);
+        }
+    }
     if (tileset_encode(&c, secondary, out, len)) die("cannot encode a tileset");
     for (i = 0; i < 4; i++) {
         if (!out[i]) continue;                                 /* no tiles: no png */
@@ -296,6 +388,7 @@ static void write_tileset(uint32_t off, const Tileset *t, int secondary)
         free(png);
     }
     tileset_anim_free(&c);
+    if (c.pix != t->pix) free(c.pix);
 }
 
 /* ---- layouts and maps ------------------------------------------------------------- */

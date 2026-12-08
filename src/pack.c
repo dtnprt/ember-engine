@@ -314,6 +314,9 @@ static int tileset_load(Pack *p, const char *name, Tileset *t)
             lua_pop(p->L, 1);
         }
     t->anim_counter = (unsigned)fint(p->L, top, "anim_counter", 0);
+    lua_getfield(p->L, top, "anim_sync");
+    t->anim_sync = lua_toboolean(p->L, -1);
+    lua_pop(p->L, 1);
     lua_getfield(p->L, top, "anims");
     if (lua_istable(p->L, -1)) {
         int la = lua_gettop(p->L), na = (int)lua_rawlen(p->L, la);
@@ -473,7 +476,7 @@ int tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[
         n += (size_t)snprintf(l + n, cap - n, "},\n");
         if (t->nanim) {
             int k, q;
-            n += (size_t)snprintf(l + n, cap - n, "  anim_counter = %u,\n  anims = {\n", t->anim_counter);
+            n += (size_t)snprintf(l + n, cap - n, "  anim_counter = %u,%s\n  anims = {\n", t->anim_counter, t->anim_sync ? " anim_sync = true," : "");
             for (k = 0; k < t->nanim; k++) {
                 const TileAnim *a = &t->anim[k];
                 n += (size_t)snprintf(l + n, cap - n, "    { name = \"%s\", tile = %u, tiles = %u, every = %u, phase = %u, frames = {",

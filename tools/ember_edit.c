@@ -576,7 +576,7 @@ static int ts_copy(Tileset *d, const Tileset *s)
     memcpy(d->meta, s->meta, (size_t)s->nmeta * 16); memcpy(d->attr, s->attr, (size_t)s->nmeta * 4); d->nmeta = s->nmeta;
     memcpy(d->pal, s->pal, sizeof d->pal);
     tileset_anim_free(d);                                      /* the animations, deep */
-    d->anim_counter = s->anim_counter; d->anim_applied = 0;
+    d->anim_counter = s->anim_counter; d->anim_sync = s->anim_sync; d->anim_applied = 0;
     if (s->nanim && (d->anim = calloc((size_t)s->nanim, sizeof *d->anim))) {
         int i;
         for (i = 0; i < s->nanim; i++) {
