@@ -314,7 +314,10 @@ int  field_flash_radius(const Game *g);       /* pixels of light around the play
 void field_default_flash(Game *g);           /* SetDefaultFlashLevel: on entering a map */
 /* system flags that FireRed/LeafGreen and Ruby/Sapphire number differently */
 enum { SF_POKEMON_GET, SF_POKEDEX_GET, SF_SAFARI_MODE, SF_GAME_CLEAR, SF_NATIONAL_DEX, SF_USE_STRENGTH, SF_USE_FLASH, SF_BADGE01 };
-unsigned sys_flag(const Game *g, int sf);           /* SF_BADGE01 + n - 1: FLAG_BADGE0n_GET */
+unsigned sys_flag(const Game *g, int sf);
+/* object graphics the engine treats specially: FireRed cut tree 95, rock 96, boulder 97, item ball 92; Ruby 82 86 87 59 */
+enum { OG_TREE, OG_ROCK, OG_BOULDER, OG_ITEM_BALL };
+unsigned field_gfx(const Game *g, int og);           /* SF_BADGE01 + n - 1: FLAG_BADGE0n_GET */
 #define field_sys_flag(g, which) sys_flag(g, (which) ? SF_USE_FLASH : SF_USE_STRENGTH)
 #define field_badge_flag(g, n) sys_flag(g, SF_BADGE01 + (n) - 1)
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y);

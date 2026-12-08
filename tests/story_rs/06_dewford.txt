@@ -1,5 +1,6 @@
 # Dewford: the letter for Steven in Granite Cave, Brawly's dark gym, the Knuckle Badge
-cheat level 22
+cheat autoheal on
+cheat level 26
 goto MAP_GRANITE_CAVE_STEVENS_ROOM
 talk 1
 wait 3000

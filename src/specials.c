@@ -1070,6 +1070,16 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     int k;
     *ret = 0;
 #define IS(s) (!strcmp(nm, s))
+    if (IS("ScrSpecial_RockSmashWildEncounter")) { g->save.svars[0xD] = (uint16_t)field_rock_smash_encounter(g); *ret = g->save.svars[0xD]; return 1; }   /* sets VAR_RESULT itself */
+    if (IS("TryUpdateRusturfTunnelState")) {                     /* a rock in Rusturf Tunnel smashed: Wanda's boyfriend gets through */
+        *ret = 0;
+        if (!flag_get(g, 199) && g->map.group == 24 && g->map.num == 4) {
+            if (flag_get(g, 931)) { var_set(g, 0x409A, 4); *ret = 1; }
+            else if (flag_get(g, 932)) { var_set(g, 0x409A, 5); *ret = 1; }
+        }
+        return 1;
+    }
+    if (IS("GabbyAndTyGetBattleNum")) { *ret = 0; return 1; }   /* TV: Gabby and Ty have not filmed a battle yet (M7) */
     if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial2")) { mauville_gym(g, 2); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial3")) { mauville_gym(g, 3); *ret = 0; return 1; }

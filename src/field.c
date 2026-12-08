@@ -70,7 +70,7 @@ int field_try_move(Game *g, int dir)
         return 0;
     }
     o = game_object_at(g, tx, ty);
-    if (o >= 0 && game_obj_gfx(g, o) == 97 && flag_get(g, field_sys_flag(g, 0)) && !g->objs[o].walk_dir) {   /* Strength boulder */
+    if (o >= 0 && game_obj_gfx(g, o) == field_gfx(g, OG_BOULDER) && flag_get(g, field_sys_flag(g, 0)) && !g->objs[o].walk_dir) {   /* Strength boulder */
         int bx = tx + dx[dir], by = ty + dy[dir];
         unsigned bb = game_behavior_at(g, bx, by);
         if (free_tile(g, bx, by) && !field_surfable(bb) && !is_ledge(bb) && map_block(&g->map, bx, by) != 0xFFFF) {
@@ -240,7 +240,7 @@ void field_arrived(Game *g)
     if (g->step_cb == 4) field_ice_step(g, b);
     if (g->step_cb == 7 && rom_family(g->world->rom) == FAM_RS) {      /* Granite Cave / Sky Pillar cracked floor */
         if (b == 0x66) var_set(g, 0x4022, 0);                         /* MB_CRACKED_FLOOR_HOLE: VAR_ICE_STEP_COUNT */
-        else if (b == 0xD2) {                                         /* MB_CRACKED_FLOOR: breaks behind the player */
+        else if (b == 0x1D2) {                                        /* MB_CRACKED_FLOOR (engine 0x100 | Ruby id): breaks behind the player */
             unsigned mt = g->map.grid[g->y * g->map.w + g->x] & 0x3FFu;
             if (!(g->save.avatar == 1 && g->step_len >= 2)) var_set(g, 0x4022, 0);
             set_mt(g, g->x, g->y, mt == 0x22F ? 0x206 : 0x237);
@@ -280,6 +280,12 @@ void field_effect(Game *g, int id)
 
 int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
 int field_weather(const Game *g) { return g->map.weather; }
+unsigned field_gfx(const Game *g, int og)
+{
+    static const uint8_t fr[4] = { 95, 96, 97, 92 }, rs[4] = { 82, 86, 87, 59 };
+    return (rom_family(g->world->rom) == FAM_RS ? rs : fr)[og & 3];
+}
+
 unsigned sys_flag(const Game *g, int sf)
 {
     static const uint16_t fr[SF_BADGE01] = { 2088, 2089, 2048, 2092, 2112, 2053, 2054 },

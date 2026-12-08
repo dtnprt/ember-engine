@@ -1,0 +1,18 @@
+# Rock Smash, Route 111 -> 112 -> Fiery Path -> 113 -> Fallarbor -> 114 -> Meteor Falls: Team Magma takes the meteorite
+cheat autoheal on
+cheat level 36
+avoid MAP_ROUTE111 VAR_TEMP_3
+goto MAP_MAUVILLE_CITY_HOUSE1
+talk 1
+wait 2000
+expect flag FLAG_RECEIVED_HM06
+cheat move 0 2 MOVE_ROCK_SMASH
+goto MAP_FALLARBOR_TOWN
+shot fallarbor
+goto MAP_METEOR_FALLS_1F_1R
+trigger MAP_METEOR_FALLS_1F_1R 14 18
+wait 6000
+expect var VAR_METEOR_FALLS_STATE 1
+expect flag FLAG_HIDE_GRUNTS_BLOCKING_CABLE_CAR
+shot meteor
+save build/story/rs09.esav

@@ -64,7 +64,11 @@ static void load_consts(const char *path)
     fclose(f);
 }
 
-static int hoenn;                                       /* Ruby/Sapphire pack */
+static int hoenn;
+#define GF_TREE field_gfx(&g, OG_TREE)
+#define GF_ROCK field_gfx(&g, OG_ROCK)
+#define GF_BOULDER field_gfx(&g, OG_BOULDER)
+#define GF_BALL field_gfx(&g, OG_ITEM_BALL)                                       /* Ruby/Sapphire pack */
 static long cval(const char *s)
 {
     int i;
@@ -286,12 +290,13 @@ static int elev_edge(const Map *m, int ax, int ay, int bx, int by)
     return 0;
 }
 
+static int avoided(const Map *m, int x, int y);
 static int passable(int x, int y)
 {
     uint16_t blk = map_block(&g.map, x, y);
     unsigned b;
-    if (blk == 0xFFFF || ((blk >> 10) & 3)) return 0;
-    { int o = game_object_at(&g, x, y); if (o >= 0 && !(game_obj_gfx(&g, o) == 95 && (caps() & 2)) && !(game_obj_gfx(&g, o) == 96 && (caps() & 4)) && game_obj_gfx(&g, o) != 92) return 0; }
+    if (blk == 0xFFFF || ((blk >> 10) & 3) || avoided(&g.map, x, y)) return 0;
+    { int o = game_object_at(&g, x, y); if (o >= 0 && !(game_obj_gfx(&g, o) == GF_TREE && (caps() & 2)) && !(game_obj_gfx(&g, o) == GF_ROCK && (caps() & 4)) && game_obj_gfx(&g, o) != GF_BALL) return 0; }
     b = game_behavior_at(&g, x, y);
     if (water(b) && g.save.avatar != 2 && !(caps() & 1)) return 0;      /* water: when surfing or able to start */
     if (b == 0x13 && !(caps() & 8)) return 0;                          /* waterfall */
@@ -446,7 +451,7 @@ static int travel(const Goal *G, long max_frames)
         }
         if (g.x == ox && g.y == oy && g.map.group == last_grp && g.map.num == last_num && !g.script.active && !g.bt.active && g.msg.state == MSG_IDLE && !g.ui.mode) {
             { int o = game_object_at(&g, ox + DX[d], oy + DY[d]);
-              if (o >= 0 && game_obj_gfx(&g, o) == 92 && g.facing == d) {                          /* pick up the item */
+              if (o >= 0 && game_obj_gfx(&g, o) == GF_BALL && g.facing == d) {                          /* pick up the item */
                   tick(0); tick(BTN_A); tick(0); settle(1500);
                   if (verbose) fprintf(stderr, "  picked up item at %d,%d\n", ox + DX[d], oy + DY[d]);
                   continue;
@@ -463,13 +468,13 @@ static int travel(const Goal *G, long max_frames)
                   if (verbose) fprintf(stderr, "  surf at %d,%d: avatar %d\n", ox, oy, g.save.avatar);
                   if (g.save.avatar == 2) continue;
               }
-              if (o >= 0 && game_obj_gfx(&g, o) == 96 && (caps() & 4) && g.facing == d) {         /* smash the rock */
+              if (o >= 0 && game_obj_gfx(&g, o) == GF_ROCK && (caps() & 4) && g.facing == d) {         /* smash the rock */
                   nanswers = 0; push_answer(-1);
                   tick(0); tick(BTN_A); tick(0); settle(2000);
                   if (verbose) fprintf(stderr, "  smashed rock at %d,%d\n", ox + DX[d], oy + DY[d]);
                   continue;
               }
-              if (o >= 0 && game_obj_gfx(&g, o) == 95 && (caps() & 2) && g.facing == d) {         /* cut the tree */
+              if (o >= 0 && game_obj_gfx(&g, o) == GF_TREE && (caps() & 2) && g.facing == d) {         /* cut the tree */
                   nanswers = 0; push_answer(-1);
                   tick(0); tick(BTN_A);
                   if (verbose) fprintf(stderr, "  cut tree at %d,%d: script %d yesno %d msg %d facing %d\n", ox + DX[d], oy + DY[d], g.script.active, g.yesno, g.msg.state, g.facing);
@@ -511,12 +516,27 @@ static int caps(void)
 
 static unsigned beh(const Map *m, int x, int y) { uint16_t b = map_block(m, x, y); return b == 0xFFFF ? 0 : map_attr(m, b & 0x3FF) & 0x1FF; }
 
+/* `avoid MAP VAR`: the map's coord events on VAR are walls for the planner (Route 111's desert pushes the player
+   back without the Go-Goggles); `unavoid MAP` lifts it */
+static struct { int grp, num; unsigned var; } avoids[16];
+static int navoid;
+static int avoided(const Map *m, int x, int y)
+{
+    int i, k;
+    for (i = 0; i < navoid; i++) {
+        if (avoids[i].grp != m->group || avoids[i].num != m->num) continue;
+        for (k = 0; k < m->ncoord; k++) if (m->coord[k].x == x && m->coord[k].y == y && m->coord[k].var == avoids[i].var) return 1;
+    }
+    return 0;
+}
+
 static int static_pass(const Map *m, int x, int y, int cp)
 {
     uint16_t blk;
     unsigned b;
     int i;
     if (x < 0 || y < 0 || x >= m->w || y >= m->h) return 0;
+    if (avoided(m, x, y)) return 0;
     blk = m->grid[y * m->w + x];
     if ((blk >> 10) & 3) return 0;
     b = beh(m, x, y);
@@ -529,20 +549,20 @@ static int static_pass(const Map *m, int x, int y, int cp)
         int o = game_object_at(&g, x, y);
         if (o >= 0) {
             unsigned gf = game_obj_gfx(&g, o), mv = g.map.obj[o].movement;
-            if (gf == 95) return (cp & 2) != 0;
-            if (gf == 96) return (cp & 4) != 0;
-            if (gf == 92) return 1;                          /* item ball: picked up on the way */
-            if (gf == 97) return 0;
+            if (gf == GF_TREE) return (cp & 2) != 0;
+            if (gf == GF_ROCK) return (cp & 4) != 0;
+            if (gf == GF_BALL) return 1;                          /* item ball: picked up on the way */
+            if (gf == GF_BOULDER) return 0;
             if (mv < 2 || mv > 6) return 0;                  /* standing NPCs and items block; wanderers move away */
         }
         return 1;
     }
     for (i = 0; i < m->nobj; i++) {
         const ObjectEvent *o = &m->obj[i];
-        if (o->x != x || o->y != y || (o->flag && flag_get(&g, o->flag)) || (o->gfx >= 152 && o->gfx < 240) || o->gfx == 92) continue;
-        if (o->gfx == 95) { if (!(cp & 2)) return 0; continue; }   /* cut tree */
-        if (o->gfx == 96) { if (!(cp & 4)) return 0; continue; }   /* rock smash rock */
-        if (o->gfx == 97) return 0;                          /* boulder: `boulder` command */
+        if (o->x != x || o->y != y || (o->flag && flag_get(&g, o->flag)) || (o->gfx >= (hoenn ? 218 : 152) && o->gfx < 240) || o->gfx == GF_BALL) continue;
+        if (o->gfx == GF_TREE) { if (!(cp & 2)) return 0; continue; }   /* cut tree */
+        if (o->gfx == GF_ROCK) { if (!(cp & 4)) return 0; continue; }   /* rock smash rock */
+        if (o->gfx == GF_BOULDER) return 0;                          /* boulder: `boulder` command */
         if (o->movement < 2 || o->movement > 6) return 0;
     }
     return 1;
@@ -912,7 +932,7 @@ static int bfree(int x, int y, int self)        /* walkable for the player, igno
     uint16_t blk = map_block(&g.map, x, y);
     unsigned b;
     if (x < 0 || y < 0 || x >= g.map.w || y >= g.map.h || blk == 0xFFFF || ((blk >> 10) & 3)) return 0;
-    if (o >= 0 && o != self && game_obj_gfx(&g, o) != 92 && !(game_obj_gfx(&g, o) == 96 && (caps() & 4))) return 0;
+    if (o >= 0 && o != self && game_obj_gfx(&g, o) != GF_BALL && !(game_obj_gfx(&g, o) == GF_ROCK && (caps() & 4))) return 0;
     b = game_behavior_at(&g, x, y);
     if (water(b) || ledge_of(b) || slide_tile(b)) return 0;
     if (b < 0x62 || b > 0x65) { int w; for (w = 0; w < g.map.nwarp; w++) if (g.map.warp[w].x == x && g.map.warp[w].y == y) return 0; }   /* no stairs / holes (arrow warps only fire when walking on) */
@@ -1071,7 +1091,7 @@ static int solve_to(int tx, int ty)
                 nanswers = 0; push_answer(-1);
                 tick(0); tick(BTN_A); tick(0); settle(1500);
             }
-            if (!push && o >= 0 && game_obj_gfx(&g, o) == 96) {      /* rock in the way */
+            if (!push && o >= 0 && game_obj_gfx(&g, o) == GF_ROCK) {      /* rock in the way */
                 if (g.facing != d) { tick(KEY[d]); tick(0); settle(10); }
                 nanswers = 0; push_answer(-1); tick(0); tick(BTN_A); tick(0); settle(2000);
             }
@@ -1339,6 +1359,16 @@ static void run_line(char *ln)
             }
             putchar('\n');
         }
+    }
+    else if (!strcmp(tok[0], "avoid") && n >= 3 && navoid < 16) {
+        long m = cval(tok[1]);
+        avoids[navoid].grp = (int)(m >> 8); avoids[navoid].num = (int)(m & 0xFF); avoids[navoid].var = (unsigned)cval(tok[2]); navoid++;
+        caps_now = -1;                                        /* relabel */
+    }
+    else if (!strcmp(tok[0], "unavoid") && n >= 2) {
+        long m = cval(tok[1]); int i, k = 0;
+        for (i = 0; i < navoid; i++) if (avoids[i].grp != (int)(m >> 8) || avoids[i].num != (int)(m & 0xFF)) avoids[k++] = avoids[i];
+        navoid = k; caps_now = -1;
     }
     else if (!strcmp(tok[0], "echo")) { int i; printf("  "); for (i = 1; i < n; i++) printf("%s ", tok[i]); printf("\n"); }
     else fail("unknown command %s", tok[0]);
