@@ -198,6 +198,10 @@ static void camel(const char *map, char *d, size_t n)       /* MAP_PALLET_TOWN -
     size_t k = 0;
     int up = 1;
     if (!strncmp(map, "MAP_", 4)) map += 4;
+    if (*map >= '0' && *map <= '9') {                      /* a hack's unnamed map (MAP_4_4): Map4_4, a Lua name */
+        snprintf(d, n, "Map%s", map);
+        return;
+    }
     for (; *map && k + 1 < n; map++) {
         if (*map == '_') { up = 1; continue; }
         d[k++] = up ? *map : (char)(*map >= 'A' && *map <= 'Z' ? *map + 32 : *map);

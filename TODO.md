@@ -158,7 +158,12 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
 - [ ] Mod "leafgreen": LeafGreen gameplay on a FireRed ROM (wild tables, trades, prizes, Deoxys form).
 - [x] Script export: ROM scripts -> readable Lua (`--export-lua DIR`, mods/export); replaced by ember-pack's
   scripts/ (the exporter was removed with the ROM mode).
-- [ ] Ultra Violet as a Lua mod (converter from the user's IPS + US ROM, German texts), playable on the German ROM.
+- [x] Ultra Violet 1.22 in German (2026-12-09): the user's IPS on FireRed (USA) Rev 0 -> ember-pack (new map groups 43/44
+      = 4-Points Isle, unnamed maps get Lua names Map4_4) -> tools/pack_translate.py with the US and the German
+      FireRed packs: every string and asset the hack kept comes from Feuerrot (DE), the engine plays it as BPRD; the
+      hack's ~140 own strings come from a private overrides file (never in this repo). Story 01-10 pass on it.
+  - [ ] UV after the League (its emulator-reset choice, 4-Points Isle): own story tests
+  - [ ] Its code tweaks (e.g. Earthquake field use on 4-Points Isle, new specials) are not run yet
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
 - [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an
   ember asset archive (PNG graphics, Lua/JSON data, maps, scripts, texts, songs); the engine then runs from the

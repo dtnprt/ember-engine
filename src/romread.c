@@ -109,7 +109,7 @@ static uint32_t header_of(const World *w, int group, int num)
 {
     const Rom *r = w->rom;
     uint32_t g = ptr_at(r, w->map_groups + group * 4);
-    if (group < 0 || group > 42 || num < 0 || g == 0xFFFFFFFFu) return 0xFFFFFFFFu;
+    if (group < 0 || group > 63 || num < 0 || g == 0xFFFFFFFFu) return 0xFFFFFFFFu;
     return ptr_at(r, g + num * 4);
 }
 
