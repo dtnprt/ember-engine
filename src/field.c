@@ -261,6 +261,10 @@ void field_arrived(Game *g)
     if (e != 15) g->elev = e;
     if (b >= 0x54 && b <= 0x57) { static const int sp[4] = { DIR_EAST, DIR_WEST, DIR_NORTH, DIR_SOUTH }; g->spin_dir = sp[b - 0x54]; }
     else if (b == 0x58) g->spin_dir = 0;
+    else if (HOENN(g) && b >= 0x40 && b <= 0x47) {                      /* MB_WALK_* / MB_SLIDE_*: carried on while on such tiles */
+        static const int fm[4] = { DIR_EAST, DIR_WEST, DIR_NORTH, DIR_SOUTH };
+        g->spin_dir = fm[(b - 0x40) & 3] | 8;
+    }
     else if (b == 0x23) g->spin_dir = g->facing | 8;                    /* ice: slide on */
     else if (g->spin_dir & 8) g->spin_dir = 0;
     if (g->step_cb == 4) field_ice_step(g, b);

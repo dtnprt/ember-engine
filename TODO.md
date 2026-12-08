@@ -59,6 +59,12 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
       tools/gen_specials_e.py), movement ids (src/movement_e.inc), 31 tile animations, RS frame + FRLG-style glyphs,
       name tables (tools/pack/names_e.inc), trainerbattle types 9-12, 11 std scripts; story_e/01 Littleroot passes
   - [ ] Emerald-only specials (Battle Frontier, Pokénav, Mirage Tower, ...), diagonal movement actions (skipped now)
+  - [x] story_e 01-14 (to Steven's Dive): rotating statue puzzle (Mossdeep gym), gym warps keep objects,
+        DoSpecialTrainerBattle STEVEN as a double battle against Maxie + Tabitha
+  - [ ] Steven as partner in the Space Center multi battle (now: the player's party alone, both foes in one party)
+- [x] Hoenn MB_WALK_* / MB_SLIDE_* carry the player (Ruby's Mossdeep gym); the bot's walks respect height levels
+  - [ ] Ruby's Mossdeep gym: the offline search finds no way from Tate back to the entrance (story_rs/14 warps out);
+        check the search (bridges, level 0 tiles) against the game
 - [x] M1 text: RS font (4bpp 8x16, fg 15 / shadow 14), dialogue frame and palette
 - [x] M2 maps: RS metatile attributes (u16), fixed 2x2 border, behaviour ids per family (MB_* -> engine meaning)
   (Hoenn-only behaviours 0x100|id still act as normal ground: bridges, rails, slopes, secret bases -> M6)

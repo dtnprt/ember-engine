@@ -545,7 +545,17 @@ static void do_warp(Game *g, int wi)
     if (probe.nwarp) { x = probe.warp[idx].x; y = probe.warp[idx].y; }
     map_free(&probe);
     game_play_se(g, 9);                                         /* SE_EXIT */
-    load_map_at(g, w.group, w.num, x, y, 1);
+    if (rom_family(g->world->rom) != FAM_FRLG && behavior_at(g, g->x, g->y) == 0x67 && w.group == g->map.group && w.num == g->map.num) {
+        /* MB_MOSSDEEP_GYM_WARP (read as MB_REGULAR_WARP) within the map: the objects stay as they are (DoMossdeepGymWarp: SaveObjectEvents, SKIP_OBJECT_EVENT_LOAD),
+           so Emerald's turned statues keep their places */
+        static ObjState keep[64];
+        int k, n = g->map.nobj < 64 ? g->map.nobj : 64;
+        memcpy(keep, g->objs, sizeof keep);
+        load_map_at(g, w.group, w.num, x, y, 1);
+        for (k = 0; k < n && k < g->map.nobj; k++) { g->objs[k].x = keep[k].x; g->objs[k].y = keep[k].y; g->objs[k].facing = keep[k].facing;
+            g->objs[k].removed = keep[k].removed; g->objs[k].hidden = keep[k].hidden; g->objs[k].walk_dir = 0; }
+    } else
+        load_map_at(g, w.group, w.num, x, y, 1);
     g->fade = 16; g->fade_dir = -1;
 }
 

@@ -3272,12 +3272,12 @@ void battle_start_wild(Game *g, unsigned species, int level)
     common_start(g);
 }
 
-void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t win_text)
+void battle_start_trainers(Game *g, unsigned tid, unsigned tid2, uint32_t defeat_text, uint32_t win_text)
 {
     Battle *b = &g->bt;
     const TrainerEntry *te = trainer_entry(g->world, tid);
     const TrainerClassEntry *tc;
-    int k, c;
+    int k, c, ntot;
     if (!g->save.nparty || !te || !te->nparty) return;
     tc = trainer_class_entry(g->world, te->cls);
     b->trainer_class = te->cls;
@@ -3302,19 +3302,24 @@ void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t 
         b->tname[nn] = 0xFF;
     }
     b->trainer_name[c] = 0xFF;
-    b->trainer = 1; b->trainer_id = (int)tid; b->nfoe = te->nparty;
+    b->trainer = 1; b->trainer_id = (int)tid; b->nfoe = ntot = te->nparty;
     b->defeat_text = defeat_text; b->win_text = win_text; b->early_rival = 0; b->no_blackout = 0;
     b->music = tc->battle_music;
     b->tpic_ok = !load_pic_tables(g->world, world_asset(g->world, "gTrainerFrontPicTable"), world_asset(g->world, "gTrainerFrontPicPaletteTable"),
                                   te->pic, b->tpic, b->tpal);
-    for (k = 0; k < b->nfoe; k++) {
-        const TrainerMon *tm = &te->party[k];
+    if (tid2) {                                                          /* two opponents (Emerald's multi battles): one party, a double battle */
+        const TrainerEntry *t2 = trainer_entry(g->world, tid2);
+        if (t2) { b->dbl = 1; ntot = b->nfoe + t2->nparty > 6 ? 6 : b->nfoe + t2->nparty; flag_set(g, 0x500 + tid2, 1); }
+    }
+    for (k = 0; k < ntot; k++) {
+        const TrainerEntry *tt = k < b->nfoe ? te : trainer_entry(g->world, tid2);
+        const TrainerMon *tm = &tt->party[k < b->nfoe ? k : k - b->nfoe];
         Mon *f = &b->foe[k];
         int m;
         mon_create(g->world, f, tm->species, (int)tm->level, tid * 7919u + (uint32_t)k * 104729u);
         { int q; for (q = 0; q < 6; q++) f->iv[q] = (uint8_t)(tm->iv * 31 / 255); mon_calc_stats(g->world, f); f->hp = f->maxhp; }
-        if (te->held_items) f->item = tm->item;
-        if (te->custom_moves && (tm->moves[0] | tm->moves[1] | tm->moves[2] | tm->moves[3])) {   /* per member: one without moves keeps its own */
+        if (tt->held_items) f->item = tm->item;
+        if (tt->custom_moves && (tm->moves[0] | tm->moves[1] | tm->moves[2] | tm->moves[3])) {   /* per member: one without moves keeps its own */
             MoveData md;
             memset(f->moves, 0, sizeof f->moves);
             for (m = 0; m < 4; m++) {
@@ -3324,8 +3329,14 @@ void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t 
             }
         }
     }
+    b->nfoe = ntot;
     if (g->battle_kind == BK_SAFARI) g->battle_kind = BK_NORMAL;
     common_start(g);
+}
+
+void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t win_text)
+{
+    battle_start_trainers(g, tid, 0, defeat_text, win_text);
 }
 
 /* ---- the end --------------------------------------------------------------------------------------------- */

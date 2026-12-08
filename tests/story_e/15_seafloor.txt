@@ -1,10 +1,10 @@
-# Dive on Route 128 down to the Seafloor Cavern: Team Magma and Groudon
+# Dive on Route 128 down to the Seafloor Cavern: Archie wakes Kyogre with the Red Orb
 cheat autoheal on
 cheat level 58
 cheat move 0 3 MOVE_DIVE
 goto MAP_ROUTE128
 dive 38 28
-expect map MAP_UNDERWATER4
+expect map MAP_UNDERWATER_ROUTE128
 shot underwater
 goto MAP_UNDERWATER_SEAFLOOR_CAVERN
 emerge
@@ -38,7 +38,7 @@ walk 5 3
 goto MAP_SEAFLOOR_CAVERN_ROOM9
 trigger MAP_SEAFLOOR_CAVERN_ROOM9 17 42
 wait 8000
-expect flag FLAG_LEGEND_ESCAPED_SEAFLOOR_CAVERN
+expect flag FLAG_KYOGRE_ESCAPED_SEAFLOOR_CAVERN
 expect map MAP_ROUTE128
 shot groudon
 save @15

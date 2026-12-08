@@ -1427,6 +1427,19 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         battle_start_wild(g, (unsigned)g->script.wild_species, g->script.wild_level);
         return 1;
     }
+    /* Emerald's Space Center: Steven's multi battle against Maxie and Tabitha; played here as a double battle with
+       the player's own party (no partner yet) */
+    if (IS("ChooseHalfPartyForBattle")) { g->save.svars[0xD] = 1; *ret = 1; return 1; }
+    if (IS("ReducePlayerPartyToSelectedMons")) { *ret = 0; return 1; }
+    if (IS("DoSpecialTrainerBattle") && g->save.svars[4] == 8) {         /* SPECIAL_BATTLE_STEVEN */
+        g->last_trainer_mode = 3;                                        /* the script goes on after the battle */
+        battle_start_trainers(g, 734, 514, 0, 0);                        /* TRAINER_MAXIE_MOSSDEEP, TRAINER_TABITHA_MOSSDEEP */
+        *ret = 0; return 1;
+    }
+    if (IS("CallFrontierUtilFunc")) {                                    /* SAVE_PARTY follows a special battle: B_OUTCOME into VAR_RESULT */
+        if (g->save.svars[4] == 6) g->save.svars[0xD] = g->bt.outcome == 0 ? 1 : 2;
+        *ret = 0; return 1;
+    }
     if (IS("StartOldManTutorialBattle")) { g->battle_kind = BK_OLD_MAN; battle_start_wild(g, SPECIES_WEEDLE, 5); return 1; }
     if (IS("StartMarowakBattle")) {
         g->battle_kind = bag_count(g, ITEM_SILPH_SCOPE) ? BK_GHOST_SEEN : BK_GHOST;

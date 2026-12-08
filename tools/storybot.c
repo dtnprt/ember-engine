@@ -13,6 +13,7 @@
  *   talk ID               walk next to object ID (local id), face it, press A
  *   use X Y               walk next to tile X,Y, face it, press A (signs, PCs, items, doors with scripts)
  *   step DIR [N]          walk N tiles (up/down/left/right) without path finding
+ *   stepto DIR X Y        one step that has to end at X,Y (slides and forced walks included); retried after battles
  *   press KEYS            e.g. "press A A B start"
  *   answer A [B ...]      queue answers for the next prompts: yes / no (yes/no box or first/second menu entry) or a menu index
  *   wait N                run N frames with auto-dialogue
@@ -243,11 +244,16 @@ static int warp_dead(const Map *m, int i)
     return k != 0xFFFF && ((k >> 10) & 3) && (map_attr(m, k & 0x3FF) & 0x1FF) == 0;
 }
 static int spin_of(unsigned b) { return b == 0x54 ? 4 : b == 0x55 ? 3 : b == 0x56 ? 2 : b == 0x57 ? 1 : 0; }
+/* Hoenn's MB_WALK_* / MB_SLIDE_*: move on while standing on them, stop on the first other tile */
+static int walk_of(unsigned b) { return rom_family(W.rom) != FAM_FRLG && b >= 0x40 && b <= 0x47 ? 4 - (int)((b - 0x40) & 3) : 0; }
 static int current(unsigned b);
-static int slide_tile(unsigned b) { return spin_of(b) || b == 0x23 || b == 0x13 || current(b); }   /* 0x13: a waterfall carries you down; currents carry a surfer */
+static int slide_tile(unsigned b) { return spin_of(b) || walk_of(b) || b == 0x23 || b == 0x13 || current(b); }   /* 0x13: a waterfall carries you down; currents carry a surfer */
 
 /* where a step from x,y in direction d onto a spin or ice tile ends (the step target must be such a tile);
    pass(x, y) says whether a tile can be entered. Returns 0 if the slide never stops. */
+static int sl_e = -1, sl_e_out = -1;
+static int elev_step(const Map *m, int e, int ax, int ay, int bx, int by);
+static int elev_after(const Map *m, int e, int ax, int ay, int bx, int by);
 static int slide(int x, int y, int d, unsigned (*bh)(int, int), int (*pass)(int, int), int *ox, int *oy)
 {
     int cx = x + DX[d], cy = y + DY[d], sd, ice, n;
@@ -277,6 +283,20 @@ static int slide(int x, int y, int d, unsigned (*bh)(int, int), int (*pass)(int,
         }
         if (n >= 400) return 0;
         *ox = cx; *oy = cy;
+        return 1;
+    }
+    if (walk_of(b)) {                                    /* sl_e >= 0 (live planner): height levels stop the walk too */
+        int e = sl_e >= 0 ? elev_after(&g.map, sl_e, x, y, cx, cy) : -1;
+        for (n = 0; n < 400 && walk_of(bh(cx, cy)); n++) {
+            int wd = walk_of(bh(cx, cy)), nx = cx + DX[wd], ny = cy + DY[wd];
+            if (!pass(nx, ny) && !slide_tile(bh(nx, ny))) break;
+            if (game_object_at(&g, nx, ny) >= 0) break;
+            if (e >= 0 && !elev_step(&g.map, e, cx, cy, nx, ny)) break;
+            if (e >= 0) e = elev_after(&g.map, e, cx, cy, nx, ny);
+            cx = nx; cy = ny;
+        }
+        if (n >= 400) return 0;
+        *ox = cx; *oy = cy; sl_e_out = e;
         return 1;
     }
     sd = spin_of(b) ? spin_of(b) : d; ice = b == 0x23 && !spin_of(b);
@@ -418,14 +438,26 @@ static int plan(const Goal *G, int *found, int *final_dir, int *dist)
             if (lb == d && inside(nx + DX[d], ny + DY[d]) && passable(nx + DX[d], ny + DY[d])) { nx += DX[d]; ny += DY[d]; }
             else if (slide_tile(live_beh(nx, ny)) && game_object_at(&g, nx, ny) < 0) {
                 int sx, sy;
-                if (!slide(x, y, d, live_beh, passable, &sx, &sy) || !inside(sx, sy) || (sx == x && sy == y)) continue;
+                int ok;
+                if (!elev_step(&g.map, e, x, y, nx, ny)) continue;          /* the first slide tile must be on our level */
+                sl_e = e; sl_e_out = -1;
+                ok = slide(x, y, d, live_beh, passable, &sx, &sy);
+                sl_e = -1;
+                if (!ok || !inside(sx, sy) || (sx == x && sy == y)) continue;
                 nx = sx; ny = sy;
+                if (sl_e_out >= 0) {                                        /* walked: the level it ends with */
+                    ne = sl_e_out;
+                    ni = idx(nx, ny) * 16 + ne;
+                    if (prev[ni] != -2) continue;
+                    goto have_ne;
+                }
             }
             else if (!passable(nx, ny)) continue;
             else if (!elev_step(&g.map, e, x, y, nx, ny)) continue;
             ne = elev_after(&g.map, e, x, y, nx, ny);
             ni = idx(nx, ny) * 16 + ne;
             if (prev[ni] != -2) continue;
+          have_ne:
             if (nx >= 0 && ny >= 0 && nx < g.map.w && ny < g.map.h) {      /* do not step on other warps on the way */
                 int w, fd2, is_warp = 0;
                 for (w = 0; w < g.map.nwarp; w++) if (g.map.warp[w].x == nx && g.map.warp[w].y == ny) is_warp = 1;
@@ -557,10 +589,11 @@ static unsigned beh(const Map *m, int x, int y) { uint16_t b = map_block(m, x, y
 /* `avoid MAP VAR`: the map's coord events on VAR are walls for the planner (Route 111's desert pushes the player
    back without the Go-Goggles); `unavoid MAP` lifts it */
 static struct { int grp, num; unsigned var; } avoids[16];
-static int navoid;
+static int navoid, allow_x = -1, allow_y = -1, was_x = -1, was_y = -1;              /* allow: the coord event a `trigger` heads for */
 static int avoided(const Map *m, int x, int y)
 {
     int i, k;
+    if ((x == allow_x && y == allow_y) || (x == was_x && y == was_y)) return 0;
     for (i = 0; i < navoid; i++) {
         if (avoids[i].grp != m->group || avoids[i].num != m->num) continue;
         for (k = 0; k < m->ncoord; k++) if (m->coord[k].x == x && m->coord[k].y == y && m->coord[k].var == avoids[i].var) return 1;
@@ -670,7 +703,22 @@ static MInfo *info(int grp, int num)
         memcpy(mi->m.grid, g.map.grid, sizeof(uint16_t) * (size_t)(g.map.w * g.map.h));
         label(mi, cp);
     }
+    if (mi->ok && grp == g.map.group && num == g.map.num) {   /* objects moved by scripts (Emerald's rotating statues) */
+        static uint32_t ohash; static int ogrp = -1, onum = -1;
+        uint32_t h = 2166136261u; int k;
+        for (k = 0; k < g.map.nobj && k < 64; k++) h = (h ^ (uint32_t)(g.objs[k].x * 977 + g.objs[k].y * 31 + g.objs[k].removed)) * 16777619u;
+        if (ogrp == grp && onum == num && ohash != h) label(mi, cp);
+        ohash = h; ogrp = grp; onum = num;
+    }
     return mi->ok ? mi : NULL;
+}
+
+/* the coord event a `trigger` heads for (and then stands on) is not avoided; the current map's regions follow it */
+static void set_allow(int x, int y)
+{
+    int a, b2;
+    was_x = allow_x; was_y = allow_y; allow_x = x; allow_y = y;  /* was: the last one, where the player may still stand */
+    for (a = 0; a < MAXG; a++) for (b2 = 0; b2 < MAXN; b2++) if (minfo[a][b2] && minfo[a][b2]->ok && navoid) label(minfo[a][b2], caps());
 }
 
 static int comp_at(MInfo *mi, int x, int y)
@@ -1247,8 +1295,23 @@ static void run_line(char *ln)
         settle(300);
     } else if (!strcmp(tok[0], "trigger") && n >= 4) {          /* walk onto a coord event; the scene may start (and warp) earlier */
         long m = cval(tok[1]);
+        set_allow((int)cval(tok[2]), (int)cval(tok[3]));
         go_to((int)(m >> 8), (int)(m & 0xFF), -1, -1);
-        if (g.map.group == (m >> 8) && g.map.num == (m & 0xFF)) { Goal G = { 0, (int)cval(tok[2]), (int)cval(tok[3]), 0, 0 }; reach(&G); }
+        if (g.map.group == (m >> 8) && g.map.num == (m & 0xFF) && g.x == allow_x && g.y == allow_y) {   /* standing on it: off and on again */
+            int d;
+            for (d = 1; d <= 4; d++) if (passable(g.x + DX[d], g.y + DY[d])) { Goal N = { 0, g.x + DX[d], g.y + DY[d], 0, 0 }; reach(&N); break; }
+        }
+        if (g.map.group == (m >> 8) && g.map.num == (m & 0xFF)) {
+            Goal G = { 0, allow_x, allow_y, 0, 0 };
+            if (reach(&G) && !(g.x == G.x && g.y == G.y) && g.map.group == (m >> 8) && g.map.num == (m & 0xFF)) {
+                /* not in this region (and no scene took us away): by warp pads to a neighbour first */
+                MInfo *t = info((int)(m >> 8), (int)(m & 0xFF));
+                int d;
+                for (d = 1; d <= 4; d++) if (comp_at(t, G.x + DX[d], G.y + DY[d]) >= 0) break;
+                if (d <= 4) { go_to((int)(m >> 8), (int)(m & 0xFF), G.x + DX[d], G.y + DY[d]); reach(&G); }
+            }
+        }
+        /* the tile stays allowed: the next route starts on it (left without pressing it again) */
         settle(300);
     } else if (!strcmp(tok[0], "walk") && n >= 3) {
         Goal G = { 0, (int)cval(tok[1]), (int)cval(tok[2]), 0, 0 };
@@ -1314,6 +1377,16 @@ static void run_line(char *ln)
             settle(50);
         }
         settle(200);
+    } else if (!strcmp(tok[0], "stepto") && n >= 4) {          /* stepto DIR X Y: one step (slides included) that must end at X,Y;
+                                                                   repeated when a battle or a message swallowed it */
+        int d = dir_of(tok[1]), x = atoi(tok[2]), y = atoi(tok[3]), tries, t;
+        for (tries = 0; tries < 4 && (!tries || !(g.x == x && g.y == y)); tries++) {   /* at least one step: it may lead back here */
+            int ox = g.x, oy = g.y;
+            for (t = 0; t < 40 && !g.moving && !g.jumping && g.x == ox && g.y == oy && !g.script.active && !g.bt.active; t++) tick(KEY[d]);
+            for (t = 0; t < 64 && (g.moving || g.jumping); t++) tick(0);
+            settle(300);
+        }
+        if (!(g.x == x && g.y == y)) { char why[96]; snprintf(why, sizeof why, "stepto: at %d,%d, not %d,%d", g.x, g.y, x, y); fail("%s", why); }
     } else if (!strcmp(tok[0], "press")) {
         int i;
         for (i = 1; i < n; i++) { tick(0); tick(key_of(tok[i])); tick(0); int k; for (k = 0; k < 10; k++) tick(0); }
@@ -1454,7 +1527,7 @@ static void run_line(char *ln)
             for (x = 0; x < mi->m.w; x++) {
                 int c = mi->comp[y * mi->m.w + x];
                 unsigned b = beh(&mi->m, x, y);
-                putchar(x == g.x && y == g.y ? '@' : spin_of(b) ? "?SNWE"[spin_of(b)] : b == 0x58 ? '*' : b == 0x23 ? '=' : ledge_of(b) ? "?v^<>"[ledge_of(b)] : c == 255 ? (water(b) ? '~' : '#') : "0123456789abcdefghijklmnopqrstuvwxyz"[c % 36]);
+                putchar(x == g.x && y == g.y ? '@' : spin_of(b) ? "?SNWE"[spin_of(b)] : walk_of(b) ? "?snwe"[walk_of(b)] : b == 0x58 ? '*' : b == 0x23 ? '=' : ledge_of(b) ? "?v^<>"[ledge_of(b)] : c == 255 ? (water(b) ? '~' : '#') : "0123456789abcdefghijklmnopqrstuvwxyz"[c % 36]);
             }
             putchar('\n');
         }

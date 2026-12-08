@@ -1,12 +1,63 @@
-# Route 124 to Mossdeep: Tate and Liza's Mind Badge, Steven hands over Dive
+# The Aqua Hideout, Route 124 to Mossdeep: Tate and Liza's Mind Badge, Team Magma storms the Space Center (Steven's multi battle
+# against Maxie and Tabitha), Steven hands over Dive
 cheat autoheal on
-cheat level 56
+cheat level 58
+# the Aqua Hideout behind Lilycove: Matt, the submarine has left; the grunts leave the sea route east
+goto MAP_AQUA_HIDEOUT_B2F 28 17
+wait 2000
+talk 1
+wait 6000
+expect flag FLAG_TEAM_AQUA_ESCAPED_IN_SUBMARINE
+shot hideout
+cheat warp MAP_LILYCOVE_CITY 24 15
 goto MAP_MOSSDEEP_CITY_GYM
+# Emerald's gym: floor switches turn the statues on their arrows (solved offline: BFS over statue positions);
+# the planner keeps off the other switches
+avoid MAP_MOSSDEEP_CITY_GYM VAR_TEMP_1
+trigger MAP_MOSSDEEP_CITY_GYM 23 24
+trigger MAP_MOSSDEEP_CITY_GYM 15 34
+trigger MAP_MOSSDEEP_CITY_GYM 15 34
+trigger MAP_MOSSDEEP_CITY_GYM 23 24
+trigger MAP_MOSSDEEP_CITY_GYM 23 21
+trigger MAP_MOSSDEEP_CITY_GYM 8 10
+trigger MAP_MOSSDEEP_CITY_GYM 8 10
+trigger MAP_MOSSDEEP_CITY_GYM 8 10
+trigger MAP_MOSSDEEP_CITY_GYM 6 7
+trigger MAP_MOSSDEEP_CITY_GYM 6 7
+trigger MAP_MOSSDEEP_CITY_GYM 6 7
+trigger MAP_MOSSDEEP_CITY_GYM 8 6
+trigger MAP_MOSSDEEP_CITY_GYM 8 6
+trigger MAP_MOSSDEEP_CITY_GYM 8 6
+trigger MAP_MOSSDEEP_CITY_GYM 6 7
+trigger MAP_MOSSDEEP_CITY_GYM 8 10
 talk 1
 wait 4000
 expect flag FLAG_BADGE07_GET
 shot tateliza
+# the floor warp back to the entrance
+trigger MAP_MOSSDEEP_CITY_GYM 21 6
+unavoid MAP_MOSSDEEP_CITY_GYM
+trigger MAP_MOSSDEEP_CITY 41 22
+wait 4000
+expect var VAR_MOSSDEEP_CITY_STATE 2
+goto MAP_MOSSDEEP_CITY_SPACE_CENTER_1F
+talk 9
+talk 8
+talk 7
+talk 6
+goto MAP_MOSSDEEP_CITY_SPACE_CENTER_2F
+answer yes
+wait 6000
+expect var VAR_MOSSDEEP_SPACE_CENTER_STATE 2
+# first Steven explains, the second time he asks whether you are ready
+talk 4
+wait 1000
+answer yes
+talk 4
+wait 8000
+expect flag FLAG_DEFEATED_MAGMA_SPACE_CENTER
+shot spacecenter
 goto MAP_MOSSDEEP_CITY_STEVENS_HOUSE
 wait 4000
-expect flag FLAG_RECEIVED_HM08
+expect flag FLAG_RECEIVED_HM_DIVE
 save @14

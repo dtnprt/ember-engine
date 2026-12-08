@@ -19,6 +19,7 @@ static const CmdInfo cmds_e[] = {                          /* Emerald */
 static const CmdInfo *cmd_info = cmds_frlg;                /* the table of the running game's family */
 static int ncmds = (int)(sizeof cmds_frlg / sizeof cmds_frlg[0]);
 static int fam_inited = -1;
+static int rot_trick, rot_n, rot_obj[64];                     /* the rotating tile puzzle in progress */
 #define NCMDS ncmds
 #define AT(op) (strstr(cmd_info[op].name, "at") && cmd_info[op].name[strlen(cmd_info[op].name) - 1] == 't' && cmd_info[op].name[strlen(cmd_info[op].name) - 2] == 'a')
 
@@ -53,7 +54,7 @@ enum {
     C_ADDITEM, C_REMOVEITEM, C_CHECKITEMSPACE, C_CHECKITEM, C_CHECKITEMTYPE, C_ADDMONEY, C_REMOVEMONEY, C_CHECKMONEY,
     C_MONEYBOX, C_HIDEMONEYBOX, C_POKEMART, C_MULTICHOICE, C_MULTICHOICEDEF, C_MULTICHOICEGRID, C_SHOWMONPIC, C_HIDEMONPIC,
     C_PLAYSE, C_PLAYFANFARE, C_WAITFANFARE, C_PLAYBGM, C_SAVEBGM, C_FADEDEFAULTBGM, C_FADENEWBGM, C_FADEOUTBGM,
-    C_FADESCREEN, C_FADESCREENSPEED, C_SETRESPAWN, C_CHECKGENDER, C_PLAYMONCRY, C_SETMETATILE, C_SETSTEPCB, C_SETFLASH, C_ANIMFLASH, C_CHECKCOINS, C_ADDCOINS,
+    C_FADESCREEN, C_FADESCREENSPEED, C_SETRESPAWN, C_CHECKGENDER, C_PLAYMONCRY, C_SETMETATILE, C_ROTINIT, C_ROTMOVE, C_ROTTURN, C_SETSTEPCB, C_SETFLASH, C_ANIMFLASH, C_CHECKCOINS, C_ADDCOINS,
     C_REMOVECOINS, C_COINSBOX, C_HIDECOINSBOX, C_SLOTS, C_SETWEATHER, C_RESETWEATHER, C_DOWEATHER, C_SETMAPLAYOUT, C_INCGAMESTAT, C_WAITSE, C_WAITMONCRY, C_TEXTCOLOR, C_BUFBOXNAME, C_WAITSTATE, C_MSGAUTO, C_VGOTO, C_VCALL, C_VGOTO_IF, C_VCALL_IF, C_VMESSAGE, C_VBUFMSG, C_VBUFSTRING,
     C_SETVADDR, C_SETWORLDMAPFLAG, C_SETMYSTERY, C_COMPARESTAT, C_RETURNRAM, C_OPENDOOR, C_CLOSEDOOR, C_WAITDOOR, C_SETFLDARG, C_DOFLDEFF, C_WAITFLDEFF,
     C_COUNT
@@ -95,7 +96,7 @@ static const struct { const char *name; int h; } handlers[] = {
     {"playse", C_PLAYSE}, {"playfanfare", C_PLAYFANFARE}, {"waitfanfare", C_WAITFANFARE}, {"playbgm", C_PLAYBGM},
     {"savebgm", C_SAVEBGM}, {"fadedefaultbgm", C_FADEDEFAULTBGM}, {"fadenewbgm", C_FADENEWBGM}, {"fadeoutbgm", C_FADEOUTBGM},
     {"fadescreen", C_FADESCREEN}, {"fadescreenspeed", C_FADESCREENSPEED}, {"setrespawn", C_SETRESPAWN},
-    {"checkplayergender", C_CHECKGENDER}, {"playmoncry", C_PLAYMONCRY}, {"setmetatile", C_SETMETATILE}, {"setstepcallback", C_SETSTEPCB}, {"setflashlevel", C_SETFLASH}, {"setflashradius", C_SETFLASH}, {"animateflash", C_ANIMFLASH},
+    {"checkplayergender", C_CHECKGENDER}, {"playmoncry", C_PLAYMONCRY}, {"setmetatile", C_SETMETATILE}, {"initrotatingtilepuzzle", C_ROTINIT}, {"moverotatingtileobjects", C_ROTMOVE}, {"turnrotatingtileobjects", C_ROTTURN}, {"setstepcallback", C_SETSTEPCB}, {"setflashlevel", C_SETFLASH}, {"setflashradius", C_SETFLASH}, {"animateflash", C_ANIMFLASH},
     {"checkcoins", C_CHECKCOINS}, {"addcoins", C_ADDCOINS}, {"removecoins", C_REMOVECOINS}, {"waitstate", C_WAITSTATE},
     {"showcoinsbox", C_COINSBOX}, {"updatecoinsbox", C_COINSBOX}, {"hidecoinsbox", C_HIDECOINSBOX}, {"playslotmachine", C_SLOTS},
     {"setweather", C_SETWEATHER}, {"resetweather", C_RESETWEATHER}, {"doweather", C_DOWEATHER}, {"setmaplayoutindex", C_SETMAPLAYOUT}, {"incrementgamestat", C_INCGAMESTAT}, {"waitse", C_WAITSE}, {"waitmoncry", C_WAITMONCRY},
@@ -446,6 +447,7 @@ void script_run(Game *g)
                 "HasAtLeastOneBerry", "HasEnoughMonsForDoubleBattle", "IsDodrioInParty", "IsMonOTIDNotPlayers", "IsPokemonJumpSpeciesInParty",
                 "IsSelectedMonEgg", "RockSmashWildEncounter", "TryBecomeLinkLeader", "TryJoinLinkGroup", "ValidateEReaderTrainer", "RunUnionRoom" };
             unsigned n = rh(s), r = do_special(g, n), k;
+            if (g->bt.active && !s->wait) s->wait = W_BATTLE;            /* a special that starts a battle (DoSpecialTrainerBattle) */
             for (k = 0; n < NSPECIALS && k < sizeof res / sizeof *res; k++) if (!strcmp(special_names[n], res[k])) { g->save.svars[0xD] = (uint16_t)r; break; }
             break; }
         case C_SPECIALVAR: { unsigned v = rh(s), n = rh(s); unsigned r = do_special(g, n); *var_ptr(g, v) = (uint16_t)r; break; }
@@ -608,6 +610,28 @@ void script_run(Game *g)
             if (x >= 0 && y >= 0 && x < g->map.w && y < g->map.h) {
                 uint16_t *c = &g->map.grid[y * g->map.w + x];
                 *c = (uint16_t)((*c & 0xF000) | (mt & 0x3FF) | (imp ? 0xC00 : 0));
+            }
+            break; }
+        /* Emerald's rotating tile puzzles (Mossdeep gym, Trick House): objects on arrow tiles of colour N shift one tile
+           along the arrow and turn counter-clockwise (rotating_tile_puzzle.c); instant here */
+        case C_ROTINIT: rot_trick = var_or_val(g, rh(s)) != 0; rot_n = 0; break;
+        case C_ROTMOVE: { unsigned col = var_or_val(g, rh(s)), k, start = rot_trick ? 0x298 : 0x250;
+            static const int ddx[4] = { 1, 0, -1, 0 }, ddy[4] = { 0, 1, 0, -1 };
+            rot_n = 0;
+            for (k = 0; k < (unsigned)g->map.nobj && k < 64; k++) {
+                ObjState *o = &g->objs[k];
+                unsigned mt, t;
+                if (!o->active || o->removed || o->x < 0 || o->y < 0 || o->x >= g->map.w || o->y >= g->map.h) continue;
+                mt = g->map.grid[o->y * g->map.w + o->x] & 0x3FF;
+                if (mt < 0x250 || mt < start || (mt - start) / 8 >= 5 || (mt - start) / 8 != col || (t = (mt - start) % 8) >= 4) continue;
+                o->x += ddx[t]; o->y += ddy[t];
+                if (rot_n < 64) rot_obj[rot_n++] = (int)k;
+            }
+            break; }
+        case C_ROTTURN: { int k;
+            for (k = 0; k < rot_n; k++) {
+                ObjState *o = &g->objs[rot_obj[k]];
+                o->facing = o->facing == DIR_EAST ? DIR_NORTH : o->facing == DIR_SOUTH ? DIR_EAST : o->facing == DIR_WEST ? DIR_SOUTH : DIR_WEST;
             }
             break; }
         case C_SETSTEPCB: g->step_cb = rb(s); break;

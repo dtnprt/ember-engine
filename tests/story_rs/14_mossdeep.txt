@@ -2,10 +2,78 @@
 cheat autoheal on
 cheat level 56
 goto MAP_MOSSDEEP_CITY_GYM
+# the gym's arrows carry the player (MB_WALK_*/MB_SLIDE_*) and the bridges keep height levels apart: a fixed route
+# with three switches (17,15 / 8,10 / 2,7), found offline by a breadth-first search over switch states, tiles and levels
+stepto right 10 29
+stepto right 11 29
+stepto right 12 29
+stepto up 18 16
+stepto left 17 16
+step up
+press A
+wait 100
+stepto right 18 16
+stepto up 13 7
+stepto left 6 14
+stepto down 6 19
+stepto right 8 19
+stepto right 9 19
+stepto right 10 19
+stepto right 11 19
+stepto up 11 14
+stepto up 11 11
+stepto left 10 11
+stepto left 9 11
+stepto left 8 11
+step up
+press A
+wait 100
+stepto right 9 11
+stepto right 10 11
+stepto down 10 14
+stepto down 10 18
+stepto left 9 18
+stepto left 8 18
+stepto down 8 19
+stepto down 8 20
+stepto down 8 21
+stepto left 4 14
+stepto up 4 11
+stepto left 3 11
+stepto left 2 11
+stepto up 2 10
+stepto up 2 9
+stepto up 2 8
+step up
+press A
+wait 100
+stepto right 3 8
+stepto down 3 9
+stepto down 3 10
+stepto down 3 11
+stepto down 3 14
+stepto down 14 26
+stepto up 14 25
+stepto up 14 24
+stepto up 2 23
+stepto up 2 22
+stepto left 3 14
+stepto right 4 14
+stepto right 6 14
+stepto right 10 14
+stepto right 11 14
+stepto right 13 14
+stepto right 13 14
+stepto up 13 7
+stepto up 7 5
+stepto right 8 5
+stepto up 8 4
 talk 1
 wait 4000
 expect flag FLAG_BADGE07_GET
 shot tateliza
+# TODO: the offline search finds no way back to the entrance; stand in with a warp to the Pokemon Center
+cheat warp MAP_MOSSDEEP_CITY 28 17
 goto MAP_MOSSDEEP_CITY_STEVENS_HOUSE
 wait 4000
 expect flag FLAG_RECEIVED_HM08

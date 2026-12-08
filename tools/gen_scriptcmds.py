@@ -55,7 +55,7 @@ def gen(pret, macros, out):
         if op < 0: continue
         s, ok = '', True
         for l in lines[1:]:
-            if l.startswith(('.if', '.endif', '.else', '.warning', 'waitstate')): continue   # checks / an implied next command
+            if l.startswith(('.if', '.endif', '.else', '.warning', 'waitstate', 'waitmovement')): continue   # checks / an implied next command
             if l.startswith('stringvar'): s += '1'; continue
             s += '1' if l.startswith('.byte') else '2' if l.startswith('.2byte') else '4' if l.startswith('.4byte') else ''
             if not l.startswith(('.byte', '.2byte', '.4byte')): ok = False

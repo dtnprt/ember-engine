@@ -210,7 +210,7 @@
 {"nop1",""},
 {"warpspinenter","11122"},
 {"setmonmetlocation","21"},
-{"moverotatingtileobjects",""},
+{"moverotatingtileobjects","2"},
 {"turnrotatingtileobjects",""},
 {"initrotatingtilepuzzle","2"},
 {"freerotatingtilepuzzle",""},

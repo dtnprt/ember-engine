@@ -361,6 +361,7 @@ void game_reload_map(Game *g);
 /* battle.c */
 void battle_start_wild(Game *g, unsigned species, int level);
 void battle_start_trainer(Game *g, unsigned trainer, uint32_t defeat_text, uint32_t win_text);
+void battle_start_trainers(Game *g, unsigned trainer, unsigned trainer2, uint32_t defeat_text, uint32_t win_text);
 void battle_update(Game *g, unsigned buttons);
 void battle_render(Game *g, uint32_t *fb);
 int  bt_item_usable_in_battle(Game *g, unsigned item);
