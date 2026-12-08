@@ -14,13 +14,13 @@ goto MAP_SIX_ISLAND_RUIN_VALLEY 24 25
 step up 1
 usemove 0 MOVE_CUT
 expect flag FLAG_USED_CUT_ON_RUIN_VALLEY_BRAILLE
-save build/story/15a.esav
+save @15a
 # the Dotted Hole: every floor has one ladder further down (braille hints), the rest lead back up
 goto MAP_SIX_ISLAND_DOTTED_HOLE_SAPPHIRE_ROOM
 talk 1
 wait 3000
 expect flag FLAG_LEARNED_YES_NAH_CHANSEY
-save build/story/15b.esav
+save @15b
 # Seagallop from Six Island, page 2 there: Four, Five, Seven
 goto MAP_SIX_ISLAND_HARBOR
 answer 4 1
@@ -33,12 +33,12 @@ use 12 21
 wait 1000
 expect flag FLAG_UNLOCKED_ROCKET_WAREHOUSE
 goto MAP_FIVE_ISLAND_ROCKET_WAREHOUSE
-save build/story/15c.esav
+save @15c
 talk 6
 wait 3000
 expect flag FLAG_RECOVERED_SAPPHIRE
 expect item ITEM_SAPPHIRE
-save build/story/15d.esav
+save @15d
 # back to One Island by ferry: Celio puts the SAPPHIRE into the network machine
 goto MAP_FIVE_ISLAND_HARBOR
 answer 1
@@ -50,4 +50,4 @@ talk 3
 wait 4000
 expect flag FLAG_SYS_CAN_LINK_WITH_RS
 expect noitem ITEM_SAPPHIRE
-save build/story/15.esav
+save @15

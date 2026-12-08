@@ -12,7 +12,7 @@ goto MAP_ONE_ISLAND_POKEMON_CENTER_1F
 talk 3
 wait 1500
 expect var VAR_MAP_SCENE_ONE_ISLAND_POKEMON_CENTER_1F 4
-save build/story/13a.esav
+save @13a
 # ROCK SMASH from the old man in the Ember Spa (Kindle Road); taught directly like the other HMs
 goto MAP_ONE_ISLAND_KINDLE_ROAD_EMBER_SPA
 talk 5
@@ -27,7 +27,7 @@ talk 2
 wait 1500
 talk 3
 wait 1500
-save build/story/13b.esav
+save @13b
 # RUBY PATH: Strength boulders on every floor (rocks get smashed on the way)
 goto MAP_MT_EMBER_RUBY_PATH_B2F
 solve 13 9
@@ -37,7 +37,7 @@ talk 1
 wait 1500
 expect flag FLAG_GOT_RUBY
 expect item ITEM_RUBY
-save build/story/13c.esav
+save @13c
 # out like with an ESCAPE ROPE / FLY, back to Celio: RUBY in, RAINBOW PASS out
 cheat warp MAP_ONE_ISLAND 14 6
 goto MAP_ONE_ISLAND_POKEMON_CENTER_1F
@@ -45,4 +45,4 @@ talk 3
 wait 3000
 expect item ITEM_RAINBOW_PASS
 expect flag FLAG_SYS_SEVII_MAP_4567
-save build/story/13.esav
+save @13

@@ -10,4 +10,4 @@ wait 2000
 info
 expect flag FLAG_BADGE01_GET
 shot brock
-save build/story/02.esav
+save @02

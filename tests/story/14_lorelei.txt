@@ -28,10 +28,10 @@ walk 17 14
 goto MAP_FOUR_ISLAND_ICEFALL_CAVE_1F 12 16
 expect flag FLAG_HIDE_FOUR_ISLAND_ICEFALL_CAVE_1F_HM07
 cheat move 2 3 MOVE_WATERFALL
-save build/story/14a.esav
+save @14a
 # up the waterfall in the entrance to the back of the cave: the grunts are beaten, Lorelei goes home
 trigger MAP_FOUR_ISLAND_ICEFALL_CAVE_BACK 12 18
 wait 3000
 expect var VAR_MAP_SCENE_ICEFALL_CAVE_BACK 1
 expect flag FLAG_HIDE_RUIN_VALLEY_SCIENTIST
-save build/story/14.esav
+save @14

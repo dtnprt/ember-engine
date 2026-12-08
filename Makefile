@@ -92,7 +92,7 @@ story: build/storybot
 	tests/story/run_all.sh "$(ROM_DE)"
 
 story-lg: build/storybot
-	tests/story/run_all.sh "$(ROM_LG)"
+	PFX=lg tests/story/run_all.sh "$(ROM_LG)" data/leafgreen_de_rev0.map
 
 story-rs: build/storybot
 	DIR=tests/story_rs PFX=rs tests/story/run_all.sh "$(ROM_RUBY)" data/ruby_de_rev0.map

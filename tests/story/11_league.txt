@@ -18,7 +18,7 @@ goto MAP_POKEMON_LEAGUE_LANCES_ROOM
 talk 1
 wait 1500
 expect flag FLAG_DEFEATED_LANCE
-save build/story/11a.esav
+save @11a
 # the champion steps in by himself; Oak leads into the Hall of Fame, then the credits roll and the
 # player wakes up at home (the League flags get reset for rematches)
 goto MAP_POKEMON_LEAGUE_LANCES_ROOM 6 6
@@ -27,4 +27,4 @@ wait 9000
 expect flag FLAG_SYS_GAME_CLEAR
 expect map MAP_PALLET_TOWN_PLAYERS_HOUSE_2F
 shot after_credits
-save build/story/11.esav
+save @11

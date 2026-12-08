@@ -9,7 +9,7 @@ talk 3
 answer yes
 talk 1
 expect flag FLAG_GOT_FOSSIL_FROM_MT_MOON
-save build/story/03a.esav
+save @03a
 info
 goto MAP_CERULEAN_CITY_POKEMON_CENTER_1F
 heal
@@ -21,4 +21,4 @@ wait 2000
 expect flag FLAG_BADGE02_GET
 info
 shot misty
-save build/story/03.esav
+save @03

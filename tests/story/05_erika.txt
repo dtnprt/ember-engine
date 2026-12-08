@@ -8,4 +8,4 @@ goto MAP_CELADON_CITY_GYM
 talk 7
 wait 2000
 expect flag FLAG_BADGE04_GET
-save build/story/05.esav
+save @05

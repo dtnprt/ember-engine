@@ -14,15 +14,15 @@ info
 talk 1
 wait 1500
 expect flag FLAG_GOT_SS_TICKET
-save build/story/04a.esav
-load build/story/04a.esav
+save @04a
+load @04a
 cheat autoheal on
 wild run
 goto MAP_SSANNE_CAPTAINS_OFFICE
 talk 1
 wait 1500
 expect flag FLAG_GOT_HM01
-save build/story/04b.esav
+save @04b
 # BISASAM learns CUT instead of GROWL (teaching UI is covered elsewhere)
 cheat move 0 1 MOVE_CUT
 goto MAP_VERMILION_CITY_GYM
@@ -31,4 +31,4 @@ talk 1
 wait 2000
 expect flag FLAG_BADGE03_GET
 shot surge
-save build/story/04.esav
+save @04

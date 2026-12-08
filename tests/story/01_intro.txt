@@ -14,7 +14,7 @@ shot starter
 goto MAP_PALLET_TOWN
 expect var VAR_MAP_SCENE_PALLET_TOWN_PROFESSOR_OAKS_LAB 4
 shot after_rival
-save build/story/01.esav
+save @01
 # Route 1 -> Viridian mart: the clerk hands over OAK'S PARCEL
 goto MAP_VIRIDIAN_CITY_MART
 wait 1500
@@ -28,4 +28,4 @@ wait 3000
 expect flag FLAG_SYS_POKEDEX_GET
 expect item ITEM_POKE_BALL 5
 shot pokedex
-save build/story/01.esav
+save @01

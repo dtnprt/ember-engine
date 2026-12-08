@@ -6,7 +6,7 @@ goto MAP_SAFFRON_CITY
 goto MAP_SILPH_CO_5F
 talk 8
 expect item ITEM_CARD_KEY
-save build/story/07a.esav
+save @07a
 # Giovanni waits next to the president (coord event); the president gives the MASTER BALL
 goto MAP_SILPH_CO_11F
 talk 1
@@ -20,9 +20,9 @@ talk 2
 wait 1000
 expect flag FLAG_GOT_LAPRAS_FROM_SILPH
 expect party 3
-save build/story/07b.esav
+save @07b
 goto MAP_SAFFRON_CITY_GYM
 talk 7
 wait 2000
 expect flag FLAG_BADGE06_GET
-save build/story/07.esav
+save @07

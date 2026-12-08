@@ -1400,13 +1400,14 @@ static void run_line(char *ln)
         else if (!strcmp(tok[1], "money") && n >= 3) g.save.money = (unsigned)atoi(tok[2]);
         else if (!strcmp(tok[1], "move") && n >= 5) { int s = atoi(tok[2]), j = atoi(tok[3]); MoveData md; unsigned mv = (unsigned)cval(tok[4]);
             if (s < g.save.nparty && j < 4 && !move_data(g.world, mv, &md)) { g.save.party[s].moves[j] = (uint16_t)mv; g.save.party[s].pp[j] = md.pp; } }
-    } else if (!strcmp(tok[0], "save") && n >= 2) {               /* save @NN: build/story/<STORY_PFX>NN.esav (run_all.sh) */
+    } else if ((!strcmp(tok[0], "save") || !strcmp(tok[0], "load")) && n >= 2) {
+        /* save/load @NN: build/story/<STORY_PFX>NN.esav (run_all.sh sets it; unset: "rs" on Hoenn, "" on Kanto) */
         char path[256];
-        if (tok[1][0] == '@') { const char *p = getenv("STORY_PFX"); snprintf(path, sizeof path, "build/story/%s%s.esav", p ? p : "rs", tok[1] + 1); }
+        if (tok[1][0] == '@') { const char *p = getenv("STORY_PFX"); snprintf(path, sizeof path, "build/story/%s%s.esav", p ? p : hoenn ? "rs" : "", tok[1] + 1); }
         else snprintf(path, sizeof path, "%s", tok[1]);
-        if (save_write(&g, path)) fail("cannot save %s", path);
+        if (tok[0][0] == 's') { if (save_write(&g, path)) fail("cannot save %s", path); }
+        else { if (save_read(&g, path)) fail("cannot load %s", path); settle(100); }
     }
-    else if (!strcmp(tok[0], "load") && n >= 2) { if (save_read(&g, tok[1])) fail("cannot load %s", tok[1]); settle(100); }
     else if (!strcmp(tok[0], "shot") && n >= 2) shot(tok[1]);
     else if (!strcmp(tok[0], "info")) {
         int i;

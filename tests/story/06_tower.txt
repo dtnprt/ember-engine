@@ -14,7 +14,7 @@ wait 300
 goto MAP_ROCKET_HIDEOUT_B4F 3 3
 talk 4
 expect item ITEM_LIFT_KEY
-save build/story/06k.esav
+save @06k
 info
 goto MAP_ROCKET_HIDEOUT_ELEVATOR
 answer 2
@@ -29,7 +29,7 @@ wait 1000
 info
 talk 2
 expect item ITEM_SILPH_SCOPE
-save build/story/06a.esav
+save @06a
 # back up with the elevator (B1F)
 goto MAP_ROCKET_HIDEOUT_ELEVATOR
 answer 0
@@ -49,4 +49,4 @@ expect map MAP_LAVENDER_TOWN_VOLUNTEER_POKEMON_HOUSE
 talk 1
 wait 1000
 expect flag FLAG_GOT_POKE_FLUTE
-save build/story/06.esav
+save @06
