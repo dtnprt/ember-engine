@@ -89,6 +89,8 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [x] 03 Petalburg: Dad's gym, Wally's catching tutorial (BK_WALLY: TACKLE, then his ball; the party is saved
         and restored by SavePlayerParty / LoadPlayerParty)
   - [x] 04 Petalburg Woods, Rustboro gym: Roxanne, Stone Badge
+  - [x] 05 Devon goods (Rusturf Tunnel grunt), PokéNav and letter, Briney's boat to Dewford (scripted walks now
+        cross map connections and take the walking objects along; hideobjectat the player)
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

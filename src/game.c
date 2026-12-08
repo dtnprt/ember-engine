@@ -862,6 +862,38 @@ int game_movement_busy(Game *g, unsigned id)
     return s->mv_pc || s->walk_dir || s->delay > 0;
 }
 
+/* A scripted walk took the player over a map connection (Briney's boat: Route 104 -> 105 -> 106 -> Dewford). The
+   GBA loads the next map when the camera crosses; the running script, the player's own movement and the objects
+   still walking along (the boat) come with it, shifted into the new map's coordinates. */
+static void cross_connection(Game *g)
+{
+    int nx, ny, ci = map_connection_at(&g->map, g->x, g->y, &nx, &ny), i, n = 0, dx, dy;
+    ObjectEvent ct[8];
+    ObjState cs[8];
+    ObjState pl = g->pl;
+    Script sc = g->script;
+    int saved_music = g->saved_music;
+    Map nm;
+    if (ci < 0 || map_load(g->world, g->map.conn[ci].group, g->map.conn[ci].num, &nm)) return;
+    dx = nx - g->x; dy = ny - g->y;
+    for (i = 0; i < g->map.nobj && n < 8; i++)
+        if (g->objs[i].active && (g->objs[i].mv_pc || g->objs[i].walk_dir)) {
+            ct[n] = g->map.obj[i]; cs[n] = g->objs[i];
+            cs[n].x += dx; cs[n].y += dy; ct[n].flag = 0; ct[n].script = 0;
+            n++;
+        }
+    map_free(&g->map); g->map = nm; g->x = nx; g->y = ny;
+    map_enter(g, 0);
+    g->script = sc; g->pl = pl;
+    for (i = 0; i < n && g->map.nobj < 64; i++) {
+        int k = g->map.nobj++;
+        g->map.obj[k] = ct[i]; g->objs[k] = cs[i];
+    }
+    if (sc.active) { g->saved_music = saved_music; g->map_music = g->map.music; }   /* the script's playbgm (sailing) keeps playing */
+    else set_music(g);
+    field_map_loaded(g, 0, 0, 0, 0, 0);
+}
+
 static void mv_update(Game *g, int idx)
 {
     ObjState *s = obj_state(g, idx);
@@ -873,6 +905,7 @@ static void mv_update(Game *g, int idx)
             obj_set_pos(g, idx, x + dx_of[s->walk_dir] * n, y + dy_of[s->walk_dir] * n);
             s->walk_dir = 0; s->parity ^= 1; s->jump = 0;
             if (idx == -1) g->just_warped = 0;
+            if (idx == -1 && (g->x < 0 || g->y < 0 || g->x >= g->map.w || g->y >= g->map.h)) { cross_connection(g); return; }
             if (idx >= 0 && game_obj_gfx(g, idx) == 97) field_boulder_landed(g, idx);
             if (idx >= 0 && game_obj_gfx(g, idx) == 97 && g->objs[idx].active && !g->script.active) {   /* boulder on a Victory Road switch */
                 int bx = g->objs[idx].x, by = g->objs[idx].y, c;
@@ -1399,6 +1432,7 @@ void game_render(Game *g, uint32_t *fb)
             int ph;
             if (g->door_seq == 2 && g->step_t >= 8) continue;          /* vanished into the door */
             if (g->door_seq == 3) continue;                            /* still inside */
+            if (g->pl.hidden) continue;                                /* hideobjectat LOCALID_PLAYER */
             ph = (g->moving && g->step_t < 8) || (g->jumping && g->step_t < 16);
             int jy = 0;
             if (g->jumping) { int t = g->hop ? g->step_t : g->step_t / 2; jy = -12 * (t * (16 - t)) / 64; draw_shadow(fb, ppx - camx, ppy - camy); }

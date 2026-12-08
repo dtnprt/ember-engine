@@ -447,6 +447,7 @@ void script_run(Game *g)
         case C_ADDOBJECT: { unsigned id = var_or_val(g, rh(s)); if (AT(op)) { rb(s); rb(s); } game_add_object(g, id); break; }
         case C_SHOWOBJ: case C_HIDEOBJ: { unsigned id = var_or_val(g, rh(s)); int k; rb(s); rb(s); k = game_obj_index(g, id);
             if (k >= 0) g->objs[k].hidden = opc[op] == C_HIDEOBJ;
+            else if (k == -1) g->pl.hidden = opc[op] == C_HIDEOBJ;
             break; }
         case C_APPLYMOVE: { unsigned id = var_or_val(g, rh(s)); uint32_t t = rom_target(rw(s));
             if (AT(op)) { rb(s); rb(s); }
