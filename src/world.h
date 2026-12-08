@@ -107,6 +107,7 @@ void world_init_pack(World *w, const Rom *stub, struct Pack *p);
 uint32_t world_asset(const World *w, const char *name);
 uint32_t world_script(const World *w, const char *label);
 int      map_load(const World *w, int group, int num, Map *m);
+int      map_set_layout(const World *w, Map *m, int index);   /* setmaplayoutindex: another layout of the ROM's table */
 /* overworld graphics: object sprites (0 if loaded), the surf blob (no palette: drawn with the player's),
    the door animations (malloc'd list, returns the count) */
 int      world_object_gfx(const World *w, unsigned gfx, Sprite *s);

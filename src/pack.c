@@ -526,6 +526,31 @@ static uint16_t *layout_load(Pack *p, const char *layout, int *w, int *h, Map *m
     return g;
 }
 
+/* setmaplayoutindex: m's grid, border and tilesets become those of layout index (1-based, the ROM's table) */
+int pack_layout_set(Pack *p, Map *m, int index)
+{
+    char name[96] = "";
+    int top, w, h;
+    Map t;
+    uint16_t *g;
+    if (load_table(p, "layouts/index.lua")) return -1;
+    top = lua_gettop(p->L);
+    lua_rawgeti(p->L, top, index);
+    if (lua_isstring(p->L, -1)) snprintf(name, sizeof name, "%s", lua_tostring(p->L, -1));
+    lua_settop(p->L, top - 1);
+    if (!name[0]) return -1;
+    memset(&t, 0, sizeof t);
+    t.attr16 = m->attr16; t.prim_tiles = m->prim_tiles; t.prim_meta = m->prim_meta; t.total_meta = m->total_meta;
+    t.prim_pals = m->prim_pals; t.total_pals = m->total_pals; t.tile_bits = m->tile_bits;
+    if (!(g = layout_load(p, name, &w, &h, &t))) return -1;
+    tileset_anim_free(&m->pri); tileset_anim_free(&m->sec);
+    free(m->grid); free(m->pri.pix); free(m->sec.pix);
+    free(m->pri.meta); free(m->sec.meta); free(m->pri.attr); free(m->sec.attr);
+    m->grid = g; m->w = w; m->h = h; m->pri = t.pri; m->sec = t.sec;
+    m->bw = t.bw; m->bh = t.bh; memcpy(m->border, t.border, sizeof m->border);
+    return 0;
+}
+
 static int dir_of(const char *s)
 {
     return !strcmp(s, "south") ? DIR_SOUTH : !strcmp(s, "north") ? DIR_NORTH : !strcmp(s, "west") ? DIR_WEST :

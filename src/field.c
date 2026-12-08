@@ -127,9 +127,34 @@ static void set_mt(Game *g, int x, int y, unsigned mt)
         g->map.grid[y * g->map.w + x] = (uint16_t)((g->map.grid[y * g->map.w + x] & 0xF000) | (mt & 0x3FF));
 }
 
+/* Sootopolis Gym (RS, PerStepCallback_8069DD4): thin ice cracks and counts VAR_ICE_STEP_COUNT up (the map's frame
+   table opens the stairs at 8, 28 and 69), cracked ice breaks and sets it to 0 (the player falls to B1F). The
+   cracked spots are bits in VAR_TEMP_1..7 by row (sub_8069CFC), so ON_LOAD can draw them again. */
+static const uint8_t soot_row_var[20] = { 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 0, 0, 5, 6, 7, 0, 0, 8, 9, 10 };
+static int soot_ice_bit(int x, int y) { return (unsigned)(x - 3) < 11 && (unsigned)(y - 6) < 14 && y < 20 && soot_row_var[y]; }
+
+void field_soot_ice_redraw(Game *g)                               /* SetSootopolisGymCrackedIceMetatiles */
+{
+    int x, y;
+    for (y = 0; y < g->map.h && y < 20; y++)
+        for (x = 0; x < g->map.w; x++)
+            if (soot_ice_bit(x, y) && (g->save.vars[soot_row_var[y]] >> (x - 3) & 1)) set_mt(g, x, y, 0x20E);
+}
+
 static void field_ice_step(Game *g, unsigned b)
 {
     int i;
+    if (rom_family(g->world->rom) == FAM_RS) {
+        if (b == 0x26) {
+            g->save.vars[0x4022 - 0x4000]++;
+            set_mt(g, g->x, g->y, 0x20E); game_play_se(g, 42);
+            if (soot_ice_bit(g->x, g->y)) g->save.vars[soot_row_var[g->y]] |= (uint16_t)(1u << (g->x - 3));
+        } else if (b == 0x27) {
+            g->save.vars[0x4022 - 0x4000] = 0;
+            set_mt(g, g->x, g->y, 0x206); game_play_se(g, 41);
+        }
+        return;
+    }
     if (b == 0x26) {
         for (i = 0; i < 9; i++) if (ice_coords[i][0] == g->x && ice_coords[i][1] == g->y) flag_set(g, (unsigned)i + 1, 1);
         set_mt(g, g->x, g->y, 0x35A); game_play_se(g, 36);

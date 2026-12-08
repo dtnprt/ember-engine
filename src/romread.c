@@ -113,6 +113,44 @@ static uint32_t header_of(const World *w, int group, int num)
     return ptr_at(r, g + num * 4);
 }
 
+/* a layout's border and tilesets (with the family's tile and palette split) into m */
+static int layout_fill(const World *w, uint32_t lay, Map *m)
+{
+    const Rom *r = w->rom;
+    int i;
+    if (rom_family(r) == FAM_FRLG) {
+        m->prim_tiles = 640; m->prim_meta = 640; m->total_meta = 1024; m->prim_pals = 7; m->total_pals = 13; m->attr16 = 0;
+        m->bw = r->data[lay + 0x18]; m->bh = r->data[lay + 0x19];
+    } else {                                                /* RS/E: fixed 2x2 border, no size fields */
+        m->prim_tiles = 512; m->prim_meta = 512; m->total_meta = 1024; m->prim_pals = 6;
+        m->total_pals = rom_family(r) == FAM_E ? 13 : 12; m->attr16 = 1;
+        m->bw = 2; m->bh = 2;
+    }
+    m->tile_bits = w->tile_bits;
+    if (m->bw < 1 || m->bh < 1 || m->bw * m->bh > 16) { m->bw = 2; m->bh = 2; }
+    {
+        uint32_t bo = ptr_at(r, lay + 8);
+        for (i = 0; i < m->bw * m->bh; i++) m->border[i] = bo != 0xFFFFFFFFu ? rd16(r, bo + i * 2) : 0;
+    }
+    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits) ||
+        tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits))
+        return -1;
+    return 0;
+}
+
+/* a layout on its own (no map header): grid, border, tilesets; for layouts only setmaplayoutindex uses */
+int rom_layout_load(const World *w, uint32_t lay, Map *m)
+{
+    const Rom *r = w->rom;
+    memset(m, 0, sizeof *m);
+    if (lay == 0xFFFFFFFFu || lay + 0x1A > r->size) return -1;
+    m->rom = r; m->group = m->num = -1;
+    if (!(m->grid = load_grid(r, lay, &m->w, &m->h))) return -1;
+    if (layout_fill(w, lay, m)) { map_free(m); return -1; }
+    m->dive_group = m->dive_num = m->emerge_group = m->emerge_num = -1;
+    return 0;
+}
+
 int rom_map_load(const World *w, int group, int num, Map *m)
 {
     const Rom *r = w->rom;
@@ -143,24 +181,7 @@ int rom_map_load(const World *w, int group, int num, Map *m)
         m->allow_run = (r->data[hdr + 0x18] >> 2) & 1; m->show_name = r->data[hdr + 0x18] >> 3; m->floor = r->data[hdr + 0x1A];
         break;
     }
-    if (rom_family(r) == FAM_FRLG) {
-        m->prim_tiles = 640; m->prim_meta = 640; m->total_meta = 1024; m->prim_pals = 7; m->total_pals = 13; m->attr16 = 0;
-        m->bw = r->data[lay + 0x18]; m->bh = r->data[lay + 0x19];
-    } else {                                                /* RS/E: fixed 2x2 border, no size fields */
-        m->prim_tiles = 512; m->prim_meta = 512; m->total_meta = 1024; m->prim_pals = 6;
-        m->total_pals = rom_family(r) == FAM_E ? 13 : 12; m->attr16 = 1;
-        m->bw = 2; m->bh = 2;
-    }
-    m->tile_bits = w->tile_bits;
-    if (m->bw < 1 || m->bh < 1 || m->bw * m->bh > 16) { m->bw = 2; m->bh = 2; }
-    {
-        uint32_t bo = ptr_at(r, lay + 8);
-        for (i = 0; i < m->bw * m->bh; i++) m->border[i] = bo != 0xFFFFFFFFu ? rd16(r, bo + i * 2) : 0;
-    }
-    if (tileset_load(r, ptr_at(r, lay + 0x10), &m->pri, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits) ||
-        tileset_load(r, ptr_at(r, lay + 0x14), &m->sec, m->attr16, m->prim_tiles, m->prim_meta, w->tile_bits)) {
-        map_free(m); return -1;
-    }
+    if (layout_fill(w, lay, m)) { map_free(m); return -1; }
     m->dive_group = m->dive_num = m->emerge_group = m->emerge_num = -1;
     cn = ptr_at(r, hdr + 0x0C);
     if (cn != 0xFFFFFFFFu) {

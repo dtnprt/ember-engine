@@ -24,6 +24,7 @@ int   pack_write(Pack *p, int n, const char *const *names, const uint8_t *const 
 
 /* maps: by save game id (group/num) or by name */
 int   pack_map_load(Pack *p, const World *w, int group, int num, Map *m);
+int   pack_layout_set(Pack *p, Map *m, int index);         /* setmaplayoutindex */
 int   pack_map_find(const Pack *p, const char *id, int *group, int *num);
 const char *pack_map_id(const Pack *p, int group, int num);
 int   pack_map_count(const Pack *p);

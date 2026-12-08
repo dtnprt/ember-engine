@@ -89,7 +89,7 @@ const char *symmap_name_at(SymMap *m, uint32_t off)
     while (lo < hi) { size_t mid = (lo + hi) / 2; if (off_of(&m->e[m->byoff[mid]]) < off) lo = mid + 1; else hi = mid; }
     for (i = lo; i < m->n && off_of(&m->e[m->byoff[i]]) == off; i++) {
         const Entry *e = &m->e[m->byoff[i]];
-        if (e->kind != 'T' && e->kind != 'A' && off) return e->name;    /* data/label names, not functions */
+        if (e->kind != 'T' && e->kind != 'A' && off && e->name[0] != '$') return e->name;    /* data/label names, not functions */
     }
     return NULL;
 }

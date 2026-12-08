@@ -1236,6 +1236,9 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         game_play_se(g, 0x59);
         return 1;
     }
+    if (IS("ShakeCamera")) { g->shake_ax = SV(5); g->shake_ay = SV(4); g->shake_n = 8; g->shake_dur = 5; g->shake_t = 0; game_play_se(g, 0x52); return 1; }   /* RS: 8 swings, 5 frames each */
+    if (IS("WaitWeather")) return 1;                                     /* weather changes at once */
+    if (IS("sub_80818A4") || IS("sub_80818FC")) return 1;                /* RS: the orb's flash (TODO: the screen effect) */
     if (IS("ShakeScreen")) { g->shake_ax = SV(5); g->shake_ay = SV(4); g->shake_n = SV(6); g->shake_dur = SV(7) ? SV(7) : 1; g->shake_t = 0; game_play_se(g, 0x52); return 1; }
     /* Seagallop ferry */
     if (IS("DrawSeagallopDestinationMenu")) {
@@ -1394,12 +1397,14 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         IS("BeginDeoxysPuzzle") || IS("ForceRestoreDiveRelatedData")) return 1;
     if (IS("RunMassageCooldownStepCounter")) { uint16_t *v = &g->save.vars[0x4059 - 0x4000]; if (*v < 500) (*v)++; return 1; }
     if (IS("SetIcefallCaveCrackedIceMetatiles")) { field_icefall_cracked(g); return 1; }
+    if (IS("SetSootopolisGymCrackedIceMetatiles")) { field_soot_ice_redraw(g); return 1; }
     if (IS("DaisyMassageServices")) { Mon *m = sel_mon(g); m->friendship = (uint8_t)(m->friendship + 3 > 255 ? 255 : m->friendship + 3); g->save.vars[0x4059 - 0x4000] = 0; return 1; }
     if (IS("LeadMonHasEffortRibbon")) return 1;
     if (IS("GiveLeadMonEffortRibbon")) return 1;
     if (IS("Field_AskSaveTheGame")) { memset(&g->ui, 0, sizeof g->ui); g->ui.mode = UI_SAVE_CONFIRM; return 1; }
     /* battles started by specials */
-    if (IS("StartLegendaryBattle") || IS("StartScriptedWildBattle") || IS("StartRegiBattle") || IS("StartGroudonKyogreBattle") || IS("StartSouthernIslandBattle")) {
+    if (IS("StartLegendaryBattle") || IS("StartScriptedWildBattle") || IS("StartRegiBattle") || IS("StartGroudonKyogreBattle") || IS("StartSouthernIslandBattle") ||
+        IS("ScrSpecial_StartGroudonKyogreBattle") || IS("ScrSpecial_StartRegiBattle") || IS("ScrSpecial_StartRayquazaBattle") || IS("ScrSpecial_StartSouthernIslandBattle")) {
         g->battle_kind = IS("StartLegendaryBattle") ? BK_LEGENDARY : BK_NORMAL;
         battle_start_wild(g, (unsigned)g->script.wild_species, g->script.wild_level);
         return 1;

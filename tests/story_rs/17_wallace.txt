@@ -1,0 +1,92 @@
+# Sootopolis: Steven leaves, Wallace's gym. The thin ice: every tile once (VAR_ICE_STEP_COUNT 8, 28, 69 opens the stairs)
+cheat autoheal on
+cheat level 64
+cheat move 1 1 MOVE_THUNDERBOLT
+goto MAP_SOOTOPOLIS_CITY
+talk 10
+wait 300
+goto MAP_SOOTOPOLIS_CITY_GYM_1F
+walk 8 20
+step up
+step right
+step up
+step left
+step left
+step up
+step right
+step up
+wait 120
+expect var VAR_ICE_STEP_COUNT 9
+step up
+step up
+step left
+step left
+step left
+step up
+step up
+step right
+step right
+step down
+step right
+step right
+step right
+step down
+step right
+step up
+step up
+step left
+step left
+step left
+step up
+wait 120
+expect var VAR_ICE_STEP_COUNT 29
+step up
+step up
+step right
+step right
+step up
+step right
+step right
+step down
+step right
+step up
+step up
+step up
+step left
+step left
+step down
+step left
+step up
+step left
+step down
+step down
+step left
+step left
+step down
+step left
+step up
+step left
+step down
+step left
+step up
+step left
+step up
+step up
+step right
+step down
+step right
+step up
+step right
+step down
+step right
+step up
+step right
+step up
+step up
+wait 120
+expect var VAR_ICE_STEP_COUNT 70
+shot ice
+talk 1
+expect flag FLAG_BADGE08_GET
+shot wallace
+save build/story/rs17.esav

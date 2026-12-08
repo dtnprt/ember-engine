@@ -306,6 +306,7 @@ int  field_surfable(unsigned behavior);
 int  field_try_move(Game *g, int dir);          /* 1 if handled (moved, blocked or special action) */
 void field_boulder_landed(Game *g, int i);
 void field_icefall_cracked(Game *g);     /* a pushed boulder stopped (holes) */
+void field_soot_ice_redraw(Game *g);     /* RS: SetSootopolisGymCrackedIceMetatiles */
 int  field_forced_dir(Game *g);                 /* direction of a forced step this frame, 0 none */
 void field_arrived(Game *g);                    /* after each step: elevation, spin state */
 int  field_truck_update(Game *g);              /* 1 while the truck ride holds the controls */

@@ -1073,6 +1073,32 @@ static int pack_main(int argc, char **argv)
     oprintf(f, "}\n");
     close_out(f);
 
+    /* every layout of the ROM's layout table, by index (setmaplayoutindex swaps a map's layout for one of them,
+       e.g. the Cave of Origin's lava or water), and layouts/index.lua: index -> name */
+    {
+        uint32_t tab, end = 0xFFFFFFFFu, o;
+        size_t k;
+        if (!symmap_lookup(sym, "gMapLayouts", &tab)) {
+            for (k = 0; k < symmap_count(sym); k++) {
+                uint32_t so;
+                symmap_entry(sym, k, &so);
+                if (so > tab && so < end) end = so;
+            }
+            if (end == 0xFFFFFFFFu || end - tab > 4 * 1024) end = tab + 4 * 1024;
+            f = open_out("layouts/index.lua");
+            oprintf(f, "-- the ROM's layout table: index (setmaplayoutindex) -> layout\nreturn {\n");
+            for (o = tab; o + 4 <= end; o += 4) {
+                uint32_t lay = ptr_at(o);
+                Map m;
+                if (lay == 0xFFFFFFFFu) { oprintf(f, "  false,\n"); continue; }
+                if (rom_layout_load(&world, lay, &m)) { oprintf(f, "  false,\n"); continue; }
+                oprintf(f, "  \"%s\",\n", write_layout(lay, &m));
+                map_free(&m);
+            }
+            oprintf(f, "}\n");
+            close_out(f);
+        }
+    }
     f = open_out("manifest.lua");
     {
         const Map *dummy = NULL; (void)dummy;

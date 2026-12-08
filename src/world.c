@@ -28,6 +28,11 @@ int map_load(const World *w, int group, int num, Map *m)
     return w->pack ? pack_map_load(w->pack, w, group, num, m) : -1;
 }
 
+int map_set_layout(const World *w, Map *m, int index)
+{
+    return w->pack ? pack_layout_set(w->pack, m, index) : -1;
+}
+
 int world_object_gfx_count(const World *w) { return w->pack ? pack_object_gfx_count(w->pack) : 0; }
 
 int world_object_gfx(const World *w, unsigned gfx, Sprite *s)
