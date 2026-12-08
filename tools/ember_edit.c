@@ -75,7 +75,7 @@ static int pal_scroll, list_scroll;
 static char filter[64]; static int filter_focus;
 static char status[256]; static uint32_t status_col;
 static int editing; static char edit_key[64], edit_buf[256];
-enum { MODAL_NONE, MODAL_NEWMAP, MODAL_FIND };
+enum { MODAL_NONE, MODAL_NEWMAP, MODAL_FIND, MODAL_EXPORT, MODAL_IMPORT_TILES, MODAL_IMPORT_PIC };
 static int modal; static char modal_title[256], modal_buf[160];
 static int quit;
 
@@ -2111,6 +2111,195 @@ static uint32_t gba_colour(uint32_t c)                 /* to 5 bits per channel 
     return 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
 }
 
+/* ---- PNG export and import ----
+   tiles: the tileset's tiles as a sheet 16 tiles wide, indexed, in one palette; edited elsewhere and read back.
+   picture: 16x16 pixels per metatile into a layer of the selected metatile (or new ones); its 8x8 blocks reuse equal
+   tiles (flips too) or become new tiles. Indexed PNGs keep their indices, other pictures take the nearest colour. */
+static uint8_t *png_to_idx(const char *path, const uint32_t *pal, uint32_t *w, uint32_t *h, int *inexact)
+{
+    uint32_t ipal[256], i, n;
+    uint8_t *idx = png_read_indexed(path, w, h, ipal), *rgba;
+    *inexact = 0;
+    if (idx) {
+        for (i = 0, n = *w * *h; i < n && idx[i] < 16; i++) ;
+        if (i == n) return idx;
+        free(idx);
+    }
+    if (!(rgba = png_read_rgba(path, w, h))) return NULL;
+    n = *w * *h;
+    if (!(idx = malloc(n ? n : 1))) { free(rgba); return NULL; }
+    for (i = 0; i < n; i++) {
+        const uint8_t *c = rgba + (size_t)i * 4;
+        int k, best = 1, bd = 1 << 30;
+        if (c[3] < 128) { idx[i] = 0; continue; }
+        for (k = 1; k < 16; k++) {
+            int dr = c[0] - (int)(pal[k] & 0xFF), dg = c[1] - (int)(pal[k] >> 8 & 0xFF), db = c[2] - (int)(pal[k] >> 16 & 0xFF);
+            int d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+            if (d < bd) { bd = d; best = k; }
+        }
+        if (bd > 3 * 8 * 8 * 9) (*inexact)++;                 /* more than about one GBA step off */
+        idx[i] = (uint8_t)best;
+    }
+    free(rgba);
+    return idx;
+}
+
+static int ts_export_tiles(const char *path)
+{
+    const char *n, *pn;
+    unsigned idx, i, rows;
+    uint16_t *e = ts_entry_ptr();
+    unsigned pal = e ? *e >> 12 : 0;
+    Tileset *t = meta_owner(ts_meta, &n, &idx), *pt = pal_owner(pal, &pn);
+    uint8_t *img;
+    int r;
+    rows = (t->ntiles + 15) / 16;
+    if (!rows || !(img = calloc((size_t)rows * 8 * 128, 1))) return -1;
+    for (i = 0; i < t->ntiles; i++) {
+        int y;
+        for (y = 0; y < 8; y++) memcpy(img + ((size_t)(i / 16) * 8 + (size_t)y) * 128 + (i % 16) * 8, t->pix + (size_t)i * 64 + y * 8, 8);
+    }
+    r = png_write_indexed(path, img, 128, rows * 8, pt->pal[pal], 16, 1);
+    free(img);
+    if (r) { say(C_WARN, "could not write %s", path); return -1; }
+    say(C_DIM, "%u tiles of %s written to %s (palette %u)", t->ntiles, n, path, pal);
+    return 0;
+}
+
+static int ts_import_tiles(const char *path)
+{
+    const char *n, *pn;
+    unsigned idx, i, cnt, max;
+    uint16_t *e = ts_entry_ptr();
+    unsigned pal = e ? *e >> 12 : 0;
+    Tileset *t = meta_owner(ts_meta, &n, &idx), *pt = pal_owner(pal, &pn);
+    int sec = t == &M->sec, inexact, changed = 0;
+    uint32_t w, h;
+    uint8_t *img = png_to_idx(path, pt->pal[pal], &w, &h, &inexact), *px;
+    if (!img) { say(C_WARN, "could not read %s (a PNG, 8 bits per channel)", path); return -1; }
+    if (w != 128 || !h || h % 8) { say(C_WARN, "%s is %ux%u: a tile sheet is 128 wide (16 tiles) and a multiple of 8 high", path, w, h); free(img); return -1; }
+    cnt = h / 8 * 16;
+    while (cnt > t->ntiles) {                                  /* blank tiles after the last one are padding */
+        unsigned k = cnt - 1, y;
+        for (y = 0; y < 8; y++) { unsigned x; for (x = 0; x < 8; x++) if (img[((k / 16) * 8 + y) * 128 + (k % 16) * 8 + x]) break; if (x < 8) break; }
+        if (y < 8) break;
+        cnt--;
+    }
+    max = sec ? NUM_TILES_TOTAL - (unsigned)M->prim_tiles : (unsigned)M->prim_tiles;
+    if (cnt > max) { say(C_WARN, "%u tiles do not fit into %s (at most %u)", cnt, n, max); free(img); return -1; }
+    push_ts_undo(n);
+    if (cnt > t->ntiles) {
+        if (!(px = realloc(t->pix, (size_t)cnt * 64 + 1))) { free(img); return -1; }
+        t->pix = px;
+        memset(t->pix + (size_t)t->ntiles * 64, 0, (size_t)(cnt - t->ntiles) * 64);
+        t->ntiles = cnt;
+        changed = 1;
+    }
+    for (i = 0; i < cnt; i++) {
+        int y;
+        for (y = 0; y < 8; y++) {
+            const uint8_t *src = img + ((size_t)(i / 16) * 8 + (size_t)y) * 128 + (i % 16) * 8;
+            if (memcmp(t->pix + (size_t)i * 64 + y * 8, src, 8)) { memcpy(t->pix + (size_t)i * 64 + y * 8, src, 8); changed = 1; }
+        }
+    }
+    free(img);
+    if (!changed) { snap_free(&undo[--nundo]); say(C_DIM, "%s: no tile changed", path); return 0; }
+    ts_changed(n);
+    say(inexact ? C_WARN : C_DIM, "%u tiles of %s read from %s%s", cnt, n, path, inexact ? " - some colours are not in the palette" : "");
+    return 0;
+}
+
+static int tile_match(const uint8_t *a, const uint8_t *b)  /* 0 none, else 1 + flips (1 h, 2 v) */
+{
+    int f, x, y;
+    for (f = 0; f < 4; f++) {
+        for (y = 0; y < 8; y++) {
+            for (x = 0; x < 8; x++) if (a[y * 8 + x] != b[(f & 2 ? 7 - y : y) * 8 + (f & 1 ? 7 - x : x)]) break;
+            if (x < 8) break;
+        }
+        if (y == 8) return 1 + f;
+    }
+    return 0;
+}
+
+static int ts_import_picture(const char *path)
+{
+    const char *n, *pn;
+    unsigned idx, max, mmax, nm, k, q, base_tile;
+    uint16_t *e = ts_entry_ptr();
+    unsigned pal = e ? *e >> 12 : 0, layer = (unsigned)ts_slot / 4;
+    Tileset *t = meta_owner(ts_meta, &n, &idx), *pt = pal_owner(pal, &pn);
+    int sec = t == &M->sec, inexact;
+    uint32_t w, h, attr;
+    uint8_t *img = png_to_idx(path, pt->pal[pal], &w, &h, &inexact), *px, blk[64];
+    uint16_t *me, ent[4];
+    uint32_t *at;
+    unsigned newt = 0, first;
+    if (!img) { say(C_WARN, "could not read %s (a PNG, 8 bits per channel)", path); return -1; }
+    if (!w || !h || w % 16 || h % 16) { say(C_WARN, "%s is %ux%u: a picture is 16x16 pixels per metatile", path, w, h); free(img); return -1; }
+    if (idx >= t->nmeta) { free(img); return -1; }
+    nm = (w / 16) * (h / 16);
+    max = sec ? NUM_TILES_TOTAL - (unsigned)M->prim_tiles : (unsigned)M->prim_tiles;
+    mmax = sec ? (unsigned)(M->total_meta - M->prim_meta) : (unsigned)M->prim_meta;
+    if (nm > 1 && t->nmeta + nm > mmax) { say(C_WARN, "%u metatiles do not fit into %s (at most %u)", nm, n, mmax); free(img); return -1; }
+    push_ts_undo(n);
+    base_tile = sec ? (unsigned)M->prim_tiles : 0;
+    first = nm > 1 ? t->nmeta : idx;
+    attr = t->attr[idx];
+    if (nm > 1) {                                              /* new metatiles: the selected one's attributes */
+        if (!(me = realloc(t->meta, ((size_t)t->nmeta + nm) * 16 + 1))) goto fail;
+        t->meta = me;
+        if (!(at = realloc(t->attr, ((size_t)t->nmeta + nm + 1) * 4))) goto fail;
+        t->attr = at;
+        memset(t->meta + t->nmeta * 8, 0, (size_t)nm * 16);
+        for (k = 0; k < nm; k++) t->attr[t->nmeta + k] = attr;
+        t->nmeta += nm;
+    }
+    for (k = 0; k < nm; k++) {
+        for (q = 0; q < 4; q++) {
+            unsigned bx = (k % (w / 16)) * 16 + (q & 1) * 8, by = (k / (w / 16)) * 16 + (q >> 1) * 8, y, i, f = 0, tile = 0;
+            for (y = 0; y < 8; y++) memcpy(blk + y * 8, img + (size_t)(by + y) * w + bx, 8);
+            if (sec) for (i = 0; i < M->pri.ntiles && !f; i++) if ((f = tile_match(blk, M->pri.pix + (size_t)i * 64))) tile = i;
+            for (i = 0; i < t->ntiles && !f; i++) if ((f = tile_match(blk, t->pix + (size_t)i * 64))) tile = base_tile + i;
+            if (!f) {                                          /* a new tile */
+                if (t->ntiles >= max) { say(C_WARN, "%s is full (%u tiles)", n, max); goto fail; }
+                if (!(px = realloc(t->pix, ((size_t)t->ntiles + 1) * 64 + 1))) goto fail;
+                t->pix = px;
+                memcpy(t->pix + (size_t)t->ntiles * 64, blk, 64);
+                tile = base_tile + t->ntiles++; f = 1; newt++;
+            }
+            ent[q] = (uint16_t)(tile | (unsigned)(f - 1) << 10 | pal << 12);
+        }
+        memcpy(t->meta + ((size_t)first + k) * 8 + layer * 4, ent, sizeof ent);
+    }
+    free(img);
+    if (nm > 1) { ts_meta = (sec ? (unsigned)M->prim_meta : 0) + first; stamp[0] = (uint16_t)ts_meta; stamp_w = stamp_h = 1; stamp_full = 0; }
+    ts_changed(n);
+    say(inexact ? C_WARN : C_DIM, "%s: %u metatile%s, %u new tile%s%s", path, nm, nm == 1 ? "" : "s", newt, newt == 1 ? "" : "s",
+        inexact ? " - some colours are not in the palette" : "");
+    return 0;
+fail:
+    free(img);
+    undo_step(undo, &nundo, redo, &nredo);                     /* back to before the import */
+    snap_free(&redo[--nredo]);
+    return -1;
+}
+
+static void ts_modal(int m)
+{
+    const char *n;
+    unsigned idx;
+    uint16_t *e = ts_entry_ptr();
+    meta_owner(ts_meta, &n, &idx);
+    modal = m;
+    if (m == MODAL_EXPORT || m == MODAL_IMPORT_TILES) snprintf(modal_buf, sizeof modal_buf, "%.140s.png", n);
+    else if (!modal_buf[0] || !strstr(modal_buf, ".png")) snprintf(modal_buf, sizeof modal_buf, "picture.png");
+    snprintf(modal_title, sizeof modal_title, "%s (palette %u)", m == MODAL_EXPORT ? "export the tiles to a PNG" :
+             m == MODAL_IMPORT_TILES ? "read the tiles back from a PNG (128 wide)" : "picture into the selected layer (16x16 per metatile)",
+             e ? *e >> 12 : 0);
+    SDL_StartTextInput();
+}
+
 static int ts_edit_commit(void)                         /* the tileset's text fields; 1 when handled */
 {
     if (!strcmp(edit_key, "T:beh")) {
@@ -2171,6 +2360,13 @@ static void draw_tset_view(void)
     if (button(x0 + 470, y - 3, 110, 22, "+ copy", 0)) { ts_new_meta(1); return; }
     if (button(x0 + 586, y - 3, 110, 22, "+ empty", 0)) { ts_new_meta(0); return; }
     y += 30;
+    dbg_text(&scr, x0 + 470, y, 1, C_DIM, "PNG (or drop a picture here)");
+    {
+        int bw = dbg_text_w("picture -> layer", S) + 16;
+        if (button(x0 + 470, y + 12, bw, 22, "picture -> layer", 0)) ts_modal(MODAL_IMPORT_PIC);
+        if (button(x0 + 470, y + 40, bw, 22, "export tiles", 0)) ts_modal(MODAL_EXPORT);
+        if (button(x0 + 470, y + 68, bw, 22, "import tiles", 0)) ts_modal(MODAL_IMPORT_TILES);
+    }
     for (layer = 0; layer < 2; layer++) {                      /* the two layers, 2x2 tiles each */
         int bx = x0 + layer * 130;
         dbg_text(&scr, bx, y, 1, C_DIM, layer ? "top layer" : "bottom layer");
@@ -3024,8 +3220,11 @@ static void modal_done(void)
     modal = 0;
     SDL_StopTextInput();
     if (m == MODAL_NEWMAP) create_map(modal_buf);
+    if (m == MODAL_EXPORT) ts_export_tiles(modal_buf);
+    if (m == MODAL_IMPORT_TILES) ts_import_tiles(modal_buf);
+    if (m == MODAL_IMPORT_PIC) ts_import_picture(modal_buf);
     if (m == MODAL_FIND && cur_doc()) {
-        snprintf(find_text, sizeof find_text, "%s", modal_buf);
+        snprintf(find_text, sizeof find_text, "%.127s", modal_buf);
         if (doc_find(cur_doc(), find_text, 0)) say(C_WARN, "not found: %s", find_text);
     }
 }
@@ -3368,6 +3567,65 @@ static int selftest(void)
         ok &= !pack_tileset(W.pack, maps[pt].lay->sec, &back) && back.ntiles == nt2 + 1 && back.meta[8] == ts2->meta[8];
         tileset_free(&back);
         if (!ok) fprintf(stderr, "selftest: tileset save failed\n");
+        {   /* PNG: the secondary tiles exported and read back unchanged; one pixel changed outside; a 32x16 picture */
+            char tp[1300];
+            uint32_t w, h, ipal[256], x, yy;
+            uint8_t *img, *rgba;
+            int nu = nundo, q;
+            unsigned nt = ts2->ntiles, pal2, nm = ts2->nmeta, first;
+            snprintf(tp, sizeof tp, "%s.test-tiles.png", pack_path);
+            ok &= !ts_export_tiles(tp) && !ts_import_tiles(tp) && nundo == nu && ts2->ntiles == nt;
+            img = png_read_indexed(tp, &w, &h, ipal);
+            ok &= img && w == 128 && h == (nt + 15) / 16 * 8;
+            if (img) {
+                img[0] = (uint8_t)(ts2->pix[0] == 3 ? 4 : 3);
+                ok &= !png_write_indexed(tp, img, w, h, ipal, 16, 1) && !ts_import_tiles(tp) && ts2->pix[0] == img[0] && nundo == nu + 1;
+                undo_step(undo, &nundo, redo, &nredo);
+                ok &= ts2->pix[0] != img[0];
+                free(img);
+            }
+            if (!ok) fprintf(stderr, "selftest: tile sheet export/import failed\n");
+            ts_slot = 4;                                       /* the top layer */
+            pal2 = *ts_entry_ptr() >> 12;
+            if ((rgba = malloc(32 * 16 * 4))) {                 /* 32x16: two new metatiles, too many for a full tileset */
+                const uint32_t *pp = pal_owner(pal2, &tn)->pal[pal2];
+                for (yy = 0; yy < 16; yy++) for (x = 0; x < 32; x++) {
+                    uint32_t c = pp[1 + (x * 3 + yy * 5 + x * yy) % 15];
+                    if (x < 8 && yy < 8) c = pp[1 + (7 - x) % 15];     /* a block that is a flip of the next one */
+                    if (x >= 8 && x < 16 && yy < 8) c = pp[1 + (x - 8) % 15];
+                    rgba[(yy * 32 + x) * 4] = (uint8_t)c; rgba[(yy * 32 + x) * 4 + 1] = (uint8_t)(c >> 8);
+                    rgba[(yy * 32 + x) * 4 + 2] = (uint8_t)(c >> 16); rgba[(yy * 32 + x) * 4 + 3] = 255;
+                }
+                nt = ts2->ntiles; first = ts_meta; nu = nundo;
+                ok &= !png_write_rgba(tp, rgba, 32, 16);
+                if (nm + 2 <= (unsigned)(M->total_meta - M->prim_meta)) ok &= !ts_import_picture(tp) && ts2->nmeta == nm + 2 && ts_meta == (unsigned)M->prim_meta + nm;
+                else ok &= ts_import_picture(tp) < 0 && ts2->nmeta == nm && ts2->ntiles == nt && nundo == nu && ts_meta == first;
+                if (ts_meta == first) {                        /* the left half alone into the selected metatile */
+                    uint8_t half[16 * 16 * 4];
+                    for (yy = 0; yy < 16; yy++) memcpy(half + yy * 64, rgba + yy * 128, 64);
+                    for (yy = 0; yy < 16; yy++) memcpy(rgba + yy * 128 + 64, half + yy * 64, 64);   /* both halves alike */
+                    ok &= !png_write_rgba(tp, half, 16, 16) && !ts_import_picture(tp) && ts2->nmeta == nm && nundo == nu + 1;
+                }
+                ok &= ts2->ntiles < nt + 8;
+                if (!ok) fprintf(stderr, "selftest: picture import: %s\n", status);
+                first = ts_meta;
+                for (q = 0; q < 2 * 4 * 64 && ok; q++) {         /* every pixel shows the picture's colour */
+                    unsigned m = (unsigned)q / 256, qd = (unsigned)q / 64 % 4, px = (unsigned)q % 8 + m * 16 + (qd & 1) * 8, py = (unsigned)q / 8 % 8 + (qd >> 1) * 8;
+                    const uint16_t *mt = map_metatile(M, first + (ts2->nmeta > nm ? m : 0));
+                    uint16_t e = mt[4 + qd];
+                    unsigned tx = (unsigned)q % 8, ty = (unsigned)q / 8 % 8, ti;
+                    Tileset *tt = tile_owner(e & 0x3FF, &tn, &ti);
+                    uint8_t v = tt->pix[ti * 64 + (e & 0x800 ? 7 - ty : ty) * 8 + (e & 0x400 ? 7 - tx : tx)];
+                    uint32_t c = pal_owner(e >> 12, &tn)->pal[e >> 12][v];
+                    const uint8_t *r = rgba + (py * 32 + px) * 4;
+                    ok &= v && (e >> 12) == pal2 && (c & 0xFFFFFF) == ((uint32_t)r[0] | (uint32_t)r[1] << 8 | (uint32_t)r[2] << 16);
+                }
+                free(rgba);
+            }
+            remove(tp);
+            if (!ok) fprintf(stderr, "selftest: picture import failed\n");
+            ts_slot = 0;
+        }
         set_mode(MODE_TILES);
     }
     /* data: Bulbasaur's HP 45 -> 50, second type -> TYPE_FIRE (a made-up type is refused), a learnset entry added
@@ -3428,7 +3686,7 @@ static int selftest(void)
             for (i = 0; i < m; i++) if (dn[keys[i]].ke - dn[keys[i]].ks == 6 && !strncmp(dtext + dn[keys[i]].ks, "double", 6)) dbl = keys[i];
             ok &= dbl >= 0;
             if (dbl >= 0) dadd_key(dchild(droot, 1), dbl);
-            if (!ok) fprintf(stderr, "selftest: adding keys failed\n");
+            if (!ok) fprintf(stderr, "selftest: adding keys failed (mv %d dbl %d)\n", mv, dbl);
         }
 #undef DSET
 #undef DREC
@@ -3614,6 +3872,11 @@ int main(int argc, char **argv)
                 } else quit = 1;
                 break;
             case SDL_KEYDOWN: key_down(e.key.keysym); break;
+            case SDL_DROPFILE:                                 /* a picture dropped on the tileset view */
+                if (mode == MODE_TSET && e.drop.file) ts_import_picture(e.drop.file);
+                else say(C_DIM, "drop a PNG on the Tileset view (6) to put it into a metatile");
+                SDL_free(e.drop.file);
+                break;
             case SDL_TEXTINPUT:
                 if (modal && strlen(modal_buf) + strlen(e.text.text) < sizeof modal_buf - 1) strcat(modal_buf, e.text.text);
                 else if (editing && strlen(edit_buf) + strlen(e.text.text) < sizeof edit_buf - 1) strcat(edit_buf, e.text.text);

@@ -197,7 +197,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
   - [x] data editor: forms over every data/*.lua (edits in place, constants checked and suggested, list entries
         added/removed where the lists differ in length), undo, Check boots the pack
   - [x] data editor: keys that other records have are added (moves for a party member, item, double), optional ones removed
-  - [ ] tile animations; importing tile graphics from a PNG
+  - [x] PNG: tiles exported as an indexed sheet and read back; a picture into a metatile layer or as new metatiles
+        (equal and flipped tiles reused), also by dropping it on the window
+  - [ ] tile animations (water, flowers; the engine does not animate tiles yet)
 - [x] debug tools in the game (src/debug.c): F3 info + collision/event view, F4 menu (warp, noclip, no wild,
       heal, give/take Pokémon and items, level, species, moves, money, flags, vars), Tab fast forward;
       tools/debugtest drives the menu and checks the results

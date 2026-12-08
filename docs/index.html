@@ -212,7 +212,11 @@ Beim Speichern wird die Lua-Syntax geprüft; „Check“ (<kbd>F6</kbd>) setzt a
 Fehler.</p>
 <p><kbd>6</kbd> Tileset bearbeitet die Metatiles der Karte: die 8 Tile-Felder (Tile, Palette, Spiegelung), Verhalten,
 Ebene und Begegnungsart, die Pixel eines Tiles und die Palettenfarben; neue Metatiles und Tiles lassen sich anlegen
-(„own copy“, bevor ein mehrfach benutztes Tile geändert wird).</p>
+(„own copy“, bevor ein mehrfach benutztes Tile geändert wird). Grafiken gehen auch über PNG: „export tiles“ schreibt die
+Tiles des Tilesets als indiziertes PNG (16 Tiles breit, in der Palette des Felds), „import tiles“ liest das in einem
+Malprogramm bearbeitete Bild zurück. „picture -&gt; layer“ (oder ein PNG, das man aufs Fenster zieht) setzt ein Bild mit
+16×16 Pixeln in die gewählte Ebene des Metatiles; größere Bilder werden zu neuen Metatiles. Gleiche Tiles, auch
+gespiegelte, werden wiederverwendet; Bilder ohne Palette bekommen die nächstliegende Farbe der Palette.</p>
 <p><kbd>7</kbd> Daten zeigt die Dateien unter <code>data/</code> als Formulare: Pokémon, Attacken, Items, Trainer, wilde
 Begegnungen und mehr. Ein Klick bearbeitet einen Wert; Konstanten wie <code>MOVE_…</code> oder <code>SPECIES_…</code>
 werden geprüft und beim Tippen vorgeschlagen. Listen mit wechselnder Länge (Attacken-Lernlisten, Trainer-Teams) bekommen
