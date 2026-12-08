@@ -61,6 +61,11 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [ ] Emerald-only specials (Battle Frontier, Pokénav, Mirage Tower, ...), diagonal movement actions (skipped now)
   - [x] story_e 01-14 (to Steven's Dive): rotating statue puzzle (Mossdeep gym), gym warps keep objects,
         DoSpecialTrainerBattle STEVEN as a double battle against Maxie + Tabitha
+  - [x] story_e 15-20 (to the Hall of Fame, `make story-e`): Seafloor Cavern, Sky Pillar cracked floors (setholewarp /
+        warphole MAP_UNDEFINED is 0xFFFF in Emerald), Rayquaza scene (StorePlayerCoordsInVars), Juan's thin ice,
+        Victory Road, Elite Four, champion Wallace
+  - [ ] Emerald gaps seen: Script_DoRayquazaScene animation, camera object pans (SpawnCameraObject), Mach bike on
+        cracked floors not modelled in the bot
   - [ ] Steven as partner in the Space Center multi battle (now: the player's party alone, both foes in one party)
 - [x] Hoenn MB_WALK_* / MB_SLIDE_* carry the player (Ruby's Mossdeep gym); the bot's walks respect height levels
   - [ ] Ruby's Mossdeep gym: the offline search finds no way from Tate back to the entrance (story_rs/14 warps out);
