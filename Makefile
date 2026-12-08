@@ -100,6 +100,11 @@ story-rs: build/storybot
 
 story-sa: build/storybot
 	DIR=tests/story_rs PFX=sa tests/story/run_all.sh "$(ROM_SAPPHIRE)" data/sapphire_de_rev1.map
+# Ultra Violet in German: a pack made locally with tools/pack_translate.py (see TODO.md), never distributed
+UV_PACK ?= build/packs/Ultra Violet 1.22 (DE).ember
+story-uv: build/storybot
+	DIR=tests/story_uv PFX=uv tests/story/run_all.sh "$(UV_PACK)" data/firered_de_rev0.map
+
 story-e: build/storybot
 	DIR=tests/story_e PFX=e tests/story/run_all.sh "$(ROM_EMERALD)" data/emerald_de_rev0.map
 
@@ -117,7 +122,7 @@ switch:
 
 clean:
 	rm -rf build build-switch
-.PHONY: all test asan clean switch story story-lg story-rs story-sa story-e story-asan
+.PHONY: all test asan clean switch story story-lg story-rs story-sa story-e story-uv story-asan
 
 # Lua 5.4 (third_party/lua, MIT licence) as a static library
 $(LUALIB): $(LUA_SRC) third_party/lua/*.h

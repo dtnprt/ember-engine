@@ -1036,10 +1036,11 @@ static const char *const dir_names[] = {"none", "south", "north", "west", "east"
 static void write_map(int group, int num, const Map *m, Out *index)
 {
     uint32_t hdr = m->header_off, lay = ptr_at(hdr), cn = ptr_at(hdr + 0x0C);
-    const char *id = map_name(group, num), *layout = write_layout(lay, m);
-    char rel[256];
+    const char *layout = write_layout(lay, m);
+    char rel[256], id[96];                                     /* map_name's buffers rotate: keep our own copy */
     int i;
     Out *f;
+    snprintf(id, sizeof id, "%s", map_name(group, num));
     snprintf(rel, sizeof rel, "maps/%s.lua", id);
     f = open_out(rel);
     oprintf(f, "return {\n  id = \"%s\", group = %d, num = %d, layout = \"%s\",\n", id, group, num, layout);

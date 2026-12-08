@@ -1,0 +1,53 @@
+# Ultra Violet's 4-Points Isle: the girl in Vermilion's southernmost house sends a LETTER and pays the ferry;
+# the letter for the lady by the harbor (BLUE FLUTE), the rockstar's house (LAND DEED for the POKé FLUTE and
+# 20000), Earthquake opens the way to the egg (Jirachi), the odd man's fossils down in the catacombs
+cheat autoheal on
+cheat level 76
+wild run
+goto MAP_VERMILION_CITY_HOUSE3
+answer yes
+talk 4
+wait 3000
+expect map MAP_43_0
+shot four_points
+goto MAP_43_12
+talk 1
+wait 600
+expect item ITEM_BLUE_FLUTE
+expect noitem ITEM_LETTER
+goto MAP_43_14
+answer yes
+talk 1
+wait 600
+expect flag 0x208
+cheat move 0 3 MOVE_EARTHQUAKE
+cheat move 1 2 MOVE_ROCK_SMASH
+goto MAP_43_5
+answer yes
+use 24 15
+wait 600
+expect flag 0x207
+goto MAP_43_6
+answer yes
+talk 1
+wait 600
+expect flag 0x206
+# Dread Mountain's cave: round through the side cave, push the boulder up, smash the rock
+goto MAP_44_8 42 15
+boulder 2 42 13
+# once more up: the boulder to 42,12 frees the way to the rock
+step up
+step up
+walk 43 10
+answer yes
+talk 3
+wait 600
+walk 40 7
+step up
+wait 300
+expect map MAP_44_12
+answer yes
+talk 3
+wait 600
+expect item ITEM_CLAW_FOSSIL
+save @12

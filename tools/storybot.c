@@ -75,14 +75,23 @@ static long cval(const char *s)
     int i;
     if (isdigit((unsigned char)s[0]) || s[0] == '-') return strtol(s, NULL, 0);
     for (i = 0; i < nconsts; i++) if (!strcmp(consts[i].name, s)) return consts[i].val;
+    {
+        int gp, nm;
+        char tail;
+        if (sscanf(s, "MAP_%d_%d%c", &gp, &nm, &tail) == 2) return (gp << 8) | nm;   /* a hack's unnamed map */
+    }
     fprintf(stderr, "line %d: unknown name %s\n", line_no, s);
     exit(2);
 }
 static const char *map_name(int grp, int num)
 {
     int i;
+    static char buf[4][24];
+    static int k;
     for (i = 0; i < nconsts; i++) if (!strncmp(consts[i].name, "MAP_", 4) && consts[i].val == ((grp << 8) | num) && strcmp(consts[i].name, "MAP_GROUPS_COUNT")) return consts[i].name;
-    return "?";
+    k = (k + 1) & 3;
+    snprintf(buf[k], sizeof buf[k], "MAP_%d_%d", grp, num);                          /* a hack's unnamed map */
+    return buf[k];
 }
 
 /* ---- running the game ------------------------------------------------------------------------------ */
