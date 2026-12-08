@@ -1,0 +1,22 @@
+# The cable car up Mt. Chimney: Maxie and the meteorite machine, Jagged Pass down to Lavaridge, Flannery's Heat Badge
+cheat autoheal on
+cheat level 40
+goto MAP_ROUTE112_CABLE_CAR_STATION
+answer yes
+talk 1
+wait 2000
+expect map MAP_MT_CHIMNEY_CABLE_CAR_STATION
+goto MAP_MT_CHIMNEY
+talk 2
+wait 6000
+info
+shot maxie
+expect flag FLAG_DEFEATED_EVIL_TEAM_MT_CHIMNEY
+goto MAP_LAVARIDGE_TOWN
+shot lavaridge
+goto MAP_LAVARIDGE_TOWN_GYM_1F
+talk 1
+wait 4000
+expect flag FLAG_BADGE04_GET
+shot flannery
+save build/story/rs10.esav

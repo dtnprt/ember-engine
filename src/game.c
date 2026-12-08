@@ -276,6 +276,7 @@ static void map_enter(Game *g, int warped)
 {
     int i;
     for (i = 0; i < 16; i++) g->save.vars[i] = 0;              /* VAR_TEMP_0..F */
+    g->weather_now = g->weather_next = -1;                     /* setweather lasts until the next map */
     for (i = 0; i < 4; i++) g->save.flags[i] = 0;              /* temp flags 0x00..0x1F */
     g->saved_music = 0;
     field_default_flash(g);
@@ -339,6 +340,24 @@ int game_obj_index(Game *g, unsigned id)
     if (id == 0xFF) return -1;
     for (k = 0; k < g->map.nobj; k++) if (g->map.obj[k].local_id == id) return k;
     return -2;
+}
+
+/* The GBA spawns an object only when it scrolls into view, and checks its hide flag then; objects already on
+   screen stay. So a flag change reaches the objects outside the view at once (Mt. Chimney: the grunts at the
+   Jagged Pass exit are gone after Maxie, though the script never removes them). */
+void game_flag_changed(Game *g, unsigned flag)
+{
+    int i;
+    if (!flag) return;
+    for (i = 0; i < g->map.nobj; i++) {
+        ObjState *o = &g->objs[i];
+        const ObjectEvent *t = &g->map.obj[i];
+        int on;
+        if (t->flag != flag || (abs(o->x - g->x) <= 8 && abs(o->y - g->y) <= 6)) continue;     /* on screen: stays as it is */
+        on = !flag_get(g, flag) && game_obj_gfx(g, i) < obj_gfx_max(g);
+        if (on && !o->active) { o->x = t->x; o->y = t->y; o->walk_dir = 0; o->hidden = 0; }
+        o->active = on;
+    }
 }
 
 void game_remove_object(Game *g, unsigned id)
@@ -589,15 +608,18 @@ static int check_sight(Game *g)
         if (!o->active || o->hidden || (t->trainer_type != 1 && t->trainer_type != 3) || range <= 0) continue;
         tid = trainer_id_of_script(g, t->script, &type);
         if (tid < 0 || flag_get(g, 0x500 + (unsigned)tid)) continue;
-        dir = o->facing;
-        for (d = 1; d <= range; d++) {
-            int tx = o->x + dx_of[dir] * d, ty = o->y + dy_of[dir] * d;
-            if (tx == g->x && ty == g->y) {
-                g->sight_obj = i; g->sight_state = 1; g->sight_t = 0;
-                game_play_se(g, 0);
-                return 1;
+        for (dir = 1; dir <= 4; dir++) {                        /* TRAINER_TYPE_BURIED (Lavaridge gym) looks every way */
+            if (t->trainer_type == 1 && dir != o->facing) continue;
+            for (d = 1; d <= range; d++) {
+                int tx = o->x + dx_of[dir] * d, ty = o->y + dy_of[dir] * d;
+                if (tx == g->x && ty == g->y) {
+                    o->facing = dir;
+                    g->sight_obj = i; g->sight_state = 1; g->sight_t = 0;
+                    game_play_se(g, 0);
+                    return 1;
+                }
+                if (tile_blocked(g, tx, ty) || object_at(g, tx, ty) >= 0) break;
             }
-            if (tile_blocked(g, tx, ty) || object_at(g, tx, ty) >= 0) break;
         }
     }
     return 0;

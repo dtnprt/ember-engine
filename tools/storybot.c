@@ -291,6 +291,7 @@ static int elev_edge(const Map *m, int ax, int ay, int bx, int by)
 }
 
 static int avoided(const Map *m, int x, int y);
+static int warp_occupied(const Map *m, int i);
 static int passable(int x, int y)
 {
     uint16_t blk = map_block(&g.map, x, y);
@@ -340,7 +341,7 @@ static int goal_reached_at(const Goal *G, int x, int y, int *final_dir)
         WarpEvent *w = &g.map.warp[i];
         int k;
         if (w->num != 127 && (w->group != G->grp || w->num != G->num)) continue;
-        if (warp_dead(&g.map, i)) continue;
+        if (warp_dead(&g.map, i) || warp_occupied(&g.map, i)) continue;
         { int out[4], nl = land_nodes(info(g.map.group, g.map.num), i, out), q, hit = 0; for (q = 0; q < nl; q++) hit |= out[q] == goal_node; if (!hit) continue; }
         if (w->x == x && w->y == y && passable(x, y)) {
             unsigned b = game_behavior_at(&g, x, y);
@@ -683,6 +684,21 @@ static int land_nodes(MInfo *mi, int wi, int *out)
     return n;
 }
 
+/* someone stands on the warp (Lavaridge gym: trainers buried in the hot springs) */
+static int warp_occupied(const Map *m, int i)
+{
+    int x = m->warp[i].x, y = m->warp[i].y, k;
+    if (m->group == g.map.group && m->num == g.map.num) {
+        int o = game_object_at(&g, x, y);
+        return o >= 0 && (g.map.obj[o].movement < 2 || g.map.obj[o].movement > 6) && game_obj_gfx(&g, o) != GF_BALL;
+    }
+    for (k = 0; k < m->nobj; k++) {
+        const ObjectEvent *o = &m->obj[k];
+        if (o->x == x && o->y == y && !(o->flag && flag_get(&g, o->flag)) && o->gfx < (hoenn ? 218 : 152) && o->gfx != GF_BALL && (o->movement < 2 || o->movement > 6)) return 1;
+    }
+    return 0;
+}
+
 /* calls fn(target node, kind, data) for each exit of region c; kind 0 warp (data = warp index), 1 connection, 2 ledge */
 typedef void (*edge_fn)(int src, int dst);
 static void edges(int grp, int num, int c, edge_fn fn)
@@ -693,7 +709,7 @@ static void edges(int grp, int num, int c, edge_fn fn)
     for (i = 0; i < mi->m.nwarp; i++) {
         const WarpEvent *w = &mi->m.warp[i];
         int t, k, near = 0;
-        if (warp_dead(&mi->m, i)) continue;
+        if (warp_dead(&mi->m, i) || warp_occupied(&mi->m, i)) continue;
         for (k = 1; k <= 4; k++) {                           /* a warp is an exit of every region next to it */
             int nx = w->x + DX[k], ny = w->y + DY[k];
             if (nx >= 0 && ny >= 0 && nx < mi->m.w && ny < mi->m.h && mi->comp[ny * mi->m.w + nx] == c) near = 1;
@@ -915,11 +931,13 @@ static void go_to(int tg, int tn, int tx, int ty)
         G.kind = 2; G.grp = nx / 256 / MAXN; G.num = nx / 256 % MAXN; G.x = G.y = 0;
         goal_node = nx;
         if (verbose) fprintf(stderr, "  %s#%d -> %s#%d\n", map_name(g.map.group, g.map.num), s % 256, map_name(G.grp, G.num), nx % 256);
-        if (travel(&G, 20000) || cur_node() == s) {
+        { int tr = travel(&G, 20000);
+          if (verbose) fprintf(stderr, "    now %s#%d at %d,%d (travel %d)\n", map_name(g.map.group, g.map.num), cur_node() % 256, g.x, g.y, tr);
+        if (tr || cur_node() == s) {
             if (cur_node() != s) continue;                          /* ended up elsewhere (script warp) */
             if (nbans < 512) { bans[nbans][0] = s; bans[nbans][1] = nx; nbans++; }
             if (++tries > 40) fail("cannot reach %s", map_name(tg, tn));
-        }
+        } }
     }
 }
 
@@ -1321,6 +1339,7 @@ static void run_line(char *ln)
         for (i = 0; i < g.map.ncoord; i++) printf("    coord %d,%d var %#x=%d\n", g.map.coord[i].x, g.map.coord[i].y, g.map.coord[i].var, g.map.coord[i].value);
         for (i = 0; i < g.map.nbg; i++) printf("    bg %d,%d kind %d\n", g.map.bg[i].x, g.map.bg[i].y, g.map.bg[i].kind);
     }
+    else if (!strcmp(tok[0], "pass") && n >= 3) { int x = atoi(tok[1]), y = atoi(tok[2]); printf("  pass %d,%d: static %d live %d avoided %d beh %#x ledge %d slide %d\n", x, y, static_pass(&g.map, x, y, caps()), passable(x, y), avoided(&g.map, x, y), beh(&g.map, x, y), ledge_of(beh(&g.map, x, y)), slide_tile(beh(&g.map, x, y))); }
     else if (!strcmp(tok[0], "beh") && n >= 3) printf("  behaviour at %s,%s: %#x block %#x\n", tok[1], tok[2], game_behavior_at(&g, atoi(tok[1]), atoi(tok[2])), map_block(&g.map, atoi(tok[1]), atoi(tok[2])));
     else if (!strcmp(tok[0], "route") && n >= 2) {
         long m = cval(tok[1]);

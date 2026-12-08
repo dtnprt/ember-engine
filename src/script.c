@@ -48,7 +48,7 @@ enum {
     C_MONEYBOX, C_HIDEMONEYBOX, C_POKEMART, C_MULTICHOICE, C_MULTICHOICEDEF, C_MULTICHOICEGRID, C_SHOWMONPIC, C_HIDEMONPIC,
     C_PLAYSE, C_PLAYFANFARE, C_WAITFANFARE, C_PLAYBGM, C_SAVEBGM, C_FADEDEFAULTBGM, C_FADENEWBGM, C_FADEOUTBGM,
     C_FADESCREEN, C_FADESCREENSPEED, C_SETRESPAWN, C_CHECKGENDER, C_PLAYMONCRY, C_SETMETATILE, C_SETSTEPCB, C_SETFLASH, C_ANIMFLASH, C_CHECKCOINS, C_ADDCOINS,
-    C_REMOVECOINS, C_COINSBOX, C_HIDECOINSBOX, C_SLOTS, C_SETWEATHER, C_INCGAMESTAT, C_WAITSE, C_WAITMONCRY, C_TEXTCOLOR, C_BUFBOXNAME, C_WAITSTATE, C_MSGAUTO, C_VGOTO, C_VCALL, C_VGOTO_IF, C_VCALL_IF, C_VMESSAGE, C_VBUFMSG, C_VBUFSTRING,
+    C_REMOVECOINS, C_COINSBOX, C_HIDECOINSBOX, C_SLOTS, C_SETWEATHER, C_RESETWEATHER, C_DOWEATHER, C_INCGAMESTAT, C_WAITSE, C_WAITMONCRY, C_TEXTCOLOR, C_BUFBOXNAME, C_WAITSTATE, C_MSGAUTO, C_VGOTO, C_VCALL, C_VGOTO_IF, C_VCALL_IF, C_VMESSAGE, C_VBUFMSG, C_VBUFSTRING,
     C_SETVADDR, C_SETWORLDMAPFLAG, C_SETMYSTERY, C_COMPARESTAT, C_RETURNRAM, C_OPENDOOR, C_CLOSEDOOR, C_WAITDOOR, C_SETFLDARG, C_DOFLDEFF, C_WAITFLDEFF,
     C_COUNT
 };
@@ -92,7 +92,7 @@ static const struct { const char *name; int h; } handlers[] = {
     {"checkplayergender", C_CHECKGENDER}, {"playmoncry", C_PLAYMONCRY}, {"setmetatile", C_SETMETATILE}, {"setstepcallback", C_SETSTEPCB}, {"setflashlevel", C_SETFLASH}, {"setflashradius", C_SETFLASH}, {"animateflash", C_ANIMFLASH},
     {"checkcoins", C_CHECKCOINS}, {"addcoins", C_ADDCOINS}, {"removecoins", C_REMOVECOINS}, {"waitstate", C_WAITSTATE},
     {"showcoinsbox", C_COINSBOX}, {"updatecoinsbox", C_COINSBOX}, {"hidecoinsbox", C_HIDECOINSBOX}, {"playslotmachine", C_SLOTS},
-    {"setweather", C_SETWEATHER}, {"incrementgamestat", C_INCGAMESTAT}, {"waitse", C_WAITSE}, {"waitmoncry", C_WAITMONCRY},
+    {"setweather", C_SETWEATHER}, {"resetweather", C_RESETWEATHER}, {"doweather", C_DOWEATHER}, {"incrementgamestat", C_INCGAMESTAT}, {"waitse", C_WAITSE}, {"waitmoncry", C_WAITMONCRY},
     {"textcolor", C_TEXTCOLOR}, {"bufferboxname", C_BUFBOXNAME},
     {"messageautoscroll", C_MSGAUTO}, {"vgoto", C_VGOTO}, {"vcall", C_VCALL}, {"vgoto_if", C_VGOTO_IF}, {"vcall_if", C_VCALL_IF},
     {"vmessage", C_VMESSAGE}, {"vbuffermessage", C_VBUFMSG}, {"vbufferstring", C_VBUFSTRING}, {"setvaddress", C_SETVADDR},
@@ -412,8 +412,8 @@ void script_run(Game *g)
         case C_CMP_VAR_VAR: { unsigned a = var_get(g, rh(s)), b = var_get(g, rh(s)); s->cmp = a < b ? 0 : a == b ? 1 : 2; break; }
         case C_CMP_LL: { unsigned a = rb(s), b = rb(s); a = a < 4 ? s->data[a] & 0xFF : 0; b = b < 4 ? s->data[b] & 0xFF : 0; s->cmp = a < b ? 0 : a == b ? 1 : 2; break; }
         case C_CMP_LV: { unsigned a = rb(s), b = rb(s); a = a < 4 ? s->data[a] & 0xFF : 0; s->cmp = a < b ? 0 : a == b ? 1 : 2; break; }
-        case C_SETFLAG: case C_SETWORLDMAPFLAG: flag_set(g, rh(s), 1); break;
-        case C_CLEARFLAG: flag_set(g, rh(s), 0); break;
+        case C_SETFLAG: case C_SETWORLDMAPFLAG: { unsigned f = rh(s); flag_set(g, f, 1); game_flag_changed(g, f); break; }
+        case C_CLEARFLAG: { unsigned f = rh(s); flag_set(g, f, 0); game_flag_changed(g, f); break; }
         case C_CHECKFLAG: s->cmp = flag_get(g, rh(s)) ? 1 : 0; break;
         case C_LOCK: s->locked = 1; break;
         case C_RELEASE: game_msg_close(g); s->locked = 0; break;
@@ -608,7 +608,9 @@ void script_run(Game *g)
         case C_COINSBOX: rb(s); rb(s); g->coin_box = 1; break;
         case C_HIDECOINSBOX: rb(s); rb(s); g->coin_box = 0; break;
         case C_SLOTS: specials_play_slots(g, var_or_val(g, rh(s))); s->wait = W_UI; break;
-        case C_SETWEATHER: rh(s); break;
+        case C_SETWEATHER: g->weather_next = (int)var_or_val(g, rh(s)); break;
+        case C_RESETWEATHER: g->weather_next = -1; break;              /* back to the map's own weather */
+        case C_DOWEATHER: g->weather_now = g->weather_next; break;
         case C_INCGAMESTAT: { unsigned st = rb(s); if (st < 64) g->save.game_stats[st]++; break; }
         case C_WAITSE: case C_WAITMONCRY: break;
         case C_TEXTCOLOR: rb(s); break;

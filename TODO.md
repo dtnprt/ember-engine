@@ -98,6 +98,9 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         no longer overwrites VAR_RESULT), Mauville gym barriers (MauvilleGymSpecial1-3), Dynamo Badge
   - [x] 09 Rock Smash, Route 112 / Fiery Path / 113, Fallarbor, Meteor Falls (bot: `avoid MAP VAR` keeps it out of
         the desert without Go-Goggles; field object ids per family: field_gfx)
+  - [x] 10 cable car (CableCar special warps; the ride scene is still missing), Maxie on Mt. Chimney, Jagged Pass,
+        Lavaridge gym (buried trainers look every way; bot skips warps someone stands on), Heat Badge;
+        setweather/resetweather/doweather; objects out of view follow setflag/clearflag
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

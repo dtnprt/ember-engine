@@ -1080,6 +1080,12 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         return 1;
     }
     if (IS("GabbyAndTyGetBattleNum")) { *ret = 0; return 1; }   /* TV: Gabby and Ty have not filmed a battle yet (M7) */
+    if (IS("CableCarWarp")) { *ret = 0; return 1; }              /* CableCar below picks the station from VAR_0x8004 */
+    if (IS("CableCar")) {                                        /* the ride itself (cable_car.c) is a scene: M6; warp now */
+        int down = g->save.svars[4] != 0;                        /* 0: up to Mt. Chimney, 1: down to Route 112 */
+        game_warp(g, 19, down ? 0 : 1, -1, 6, 4);                /* MAP_ROUTE112_CABLE_CAR_STATION 0x1300 / MAP_MT_CHIMNEY_CABLE_CAR_STATION 0x1301 */
+        *ret = 0; return 1;
+    }
     if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial2")) { mauville_gym(g, 2); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial3")) { mauville_gym(g, 3); *ret = 0; return 1; }

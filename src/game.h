@@ -225,6 +225,7 @@ typedef struct Game {
     Battle       bt;
     int          in_battle;                  /* battle ran last frame (field reload on return) */
     int          step_cb;                    /* setstepcallback: 4 = Icefall Cave ice */
+    int      weather_now, weather_next;                        /* field: setweather/doweather (-1 = the map's weather) */
     int          flash_level;                /* dark caves: 0 lit .. max (Ruby 4, FireRed 7), see field_flash_radius */
     int          hole_group, hole_num;       /* setholewarp: where warphole MAP_UNDEFINED drops the player */
     SaveState    save;
@@ -315,6 +316,7 @@ void field_default_flash(Game *g);           /* SetDefaultFlashLevel: on enterin
 /* system flags that FireRed/LeafGreen and Ruby/Sapphire number differently */
 enum { SF_POKEMON_GET, SF_POKEDEX_GET, SF_SAFARI_MODE, SF_GAME_CLEAR, SF_NATIONAL_DEX, SF_USE_STRENGTH, SF_USE_FLASH, SF_BADGE01 };
 unsigned sys_flag(const Game *g, int sf);
+void game_flag_changed(Game *g, unsigned flag);       /* setflag/clearflag: objects out of view follow their flag */
 /* object graphics the engine treats specially: FireRed cut tree 95, rock 96, boulder 97, item ball 92; Ruby 82 86 87 59 */
 enum { OG_TREE, OG_ROCK, OG_BOULDER, OG_ITEM_BALL };
 unsigned field_gfx(const Game *g, int og);           /* SF_BADGE01 + n - 1: FLAG_BADGE0n_GET */

@@ -279,7 +279,7 @@ void field_effect(Game *g, int id)
 }
 
 int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
-int field_weather(const Game *g) { return g->map.weather; }
+int field_weather(const Game *g) { return g->weather_now >= 0 ? g->weather_now : g->map.weather; }
 unsigned field_gfx(const Game *g, int og)
 {
     static const uint8_t fr[4] = { 95, 96, 97, 92 }, rs[4] = { 82, 86, 87, 59 };
