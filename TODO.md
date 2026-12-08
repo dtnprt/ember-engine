@@ -93,6 +93,9 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         cross map connections and take the walking objects along; hideobjectat the player)
   - [x] 06 Granite Cave (cracked floor and holes: step callback 7, setholewarp/warphole), Steven's letter, Brawly's
         dark gym (setflashlevel / animateflash, Ruby's flash radii); system flags and badges per family (sys_flag)
+  - [x] 07 Briney to Slateport (scripted steps update the elevation), Stern's shipyard, Oceanic Museum grunts
+  - [x] 08 Route 110 rival, Rydel's bike (Mach/Acro bikes ride; Acro tricks open), Wally at the gym door (a battle
+        no longer overwrites VAR_RESULT), Mauville gym barriers (MauvilleGymSpecial1-3), Dynamo Badge
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

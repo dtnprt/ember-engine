@@ -10,7 +10,8 @@ static const int dx[5] = {0, 0, 0, -1, 1}, dy[5] = {0, 1, -1, 0, 0};
 
 enum { MV_CUT = 15, MV_FLY = 19, MV_SURF = 57, MV_STRENGTH = 70, MV_FLASH = 148, MV_DIG = 91, MV_TELEPORT = 100,
        MV_SOFTBOILED = 135, MV_MILK_DRINK = 208, MV_SWEET_SCENT = 230, MV_ROCK_SMASH = 249, MV_WATERFALL = 127 };
-enum { SONG_SURF = 305, SONG_CYCLING = 282 };
+#define SONG_SURF (rom_family(g->world->rom) == FAM_RS ? 365 : 305)         /* MUS_SURF */
+#define SONG_CYCLING (rom_family(g->world->rom) == FAM_RS ? 403 : 282)      /* MUS_CYCLING */
 
 static uint32_t script_sym(const Game *g, const char *n) { return world_script(g->world, n); }
 static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }
@@ -445,7 +446,7 @@ void field_use_move(Game *g, int slot, unsigned move)
 int field_use_key_item(Game *g, unsigned item)
 {
     if (item == 362) return vs_seeker_use(g);                          /* VS SEEKER */
-    if (item == 360) {                                                  /* BICYCLE */
+    if (item == 360 || item == 259 || item == 272) {                    /* BICYCLE; Hoenn: MACH BIKE, ACRO BIKE */
         if (g->save.avatar == 2 || !g->map.allow_bike) { note(g, DE(g, "Das kann hier nicht benutzt werden.", "You can't use that here.")); return 1; }
         g->save.avatar = g->save.avatar == 1 ? 0 : 1;
         g->want_music = g->save.avatar == 1 ? SONG_CYCLING : g->map_music;

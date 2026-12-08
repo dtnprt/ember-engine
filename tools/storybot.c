@@ -1293,7 +1293,7 @@ static void run_line(char *ln)
     else if (!strcmp(tok[0], "shot") && n >= 2) shot(tok[1]);
     else if (!strcmp(tok[0], "info")) {
         int i;
-        printf("  map %s %d,%d (%dx%d)  money %u\n", map_name(g.map.group, g.map.num), g.x, g.y, g.map.w, g.map.h, g.save.money);
+        printf("  map %s %d,%d (%dx%d) facing %d elev %d  money %u\n", map_name(g.map.group, g.map.num), g.x, g.y, g.map.w, g.map.h, g.facing, g.elev, g.save.money);
         for (i = 0; i < g.save.nparty; i++) printf("    party %d: species %d lv %d hp %d/%d moves %d %d %d %d\n", i, g.save.party[i].species, g.save.party[i].level, g.save.party[i].hp, g.save.party[i].maxhp,
                                                    g.save.party[i].moves[0], g.save.party[i].moves[1], g.save.party[i].moves[2], g.save.party[i].moves[3]);
         for (i = 0; i < g.map.nobj; i++) if (g.objs[i].active && !g.objs[i].hidden) printf("    obj id %d gfx %d at %d,%d flag %d\n", g.map.obj[i].local_id, g.map.obj[i].gfx, g.objs[i].x, g.objs[i].y, g.map.obj[i].flag);

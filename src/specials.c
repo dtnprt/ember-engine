@@ -613,6 +613,54 @@ static void copy_asset_str(Game *g, const char *n, uint8_t *out)
     out[k] = 0xFF;
 }
 
+/* ---- Hoenn: Mauville gym, the electric barriers (field_specials.c: MauvilleGymSpecial1..3) ---------------------
+   The floor switches sit at 0,9 / 8,11 / 4,15; a switch flips every beam of the puzzle area (x 0..8, y 5..16):
+   on beams block (collision), off beams don't, the poles light up with them. */
+static void put_mt(Game *g, int x, int y, unsigned mt, int solid)
+{
+    if (x >= 0 && y >= 0 && x < g->map.w && y < g->map.h) {
+        uint16_t *c = &g->map.grid[y * g->map.w + x];
+        *c = (uint16_t)((*c & 0xF000) | (mt & 0x3FF) | (solid ? 0xC00 : 0));
+    }
+}
+static unsigned mt_at(const Game *g, int x, int y)
+{
+    return x >= 0 && y >= 0 && x < g->map.w && y < g->map.h ? g->map.grid[y * g->map.w + x] & 0x3FFu : 0;
+}
+static void mauville_gym(Game *g, int which)
+{
+    static const uint8_t sw[3][2] = { { 0, 9 }, { 8, 11 }, { 4, 15 } };
+    /* from, to, solid: MauvilleGymSpecial2 (toggle) */
+    static const uint16_t flip[][3] = {
+        { 0x220, 0x230, 0 }, { 0x221, 0x231, 0 }, { 0x228, 0x238, 0 }, { 0x229, 0x239, 0 },
+        { 0x230, 0x220, 0 }, { 0x231, 0x221, 0 }, { 0x238, 0x228, 1 }, { 0x239, 0x229, 1 },
+        { 0x222, 0x232, 0 }, { 0x223, 0x233, 0 }, { 0x22A, 0x23A, 0 }, { 0x22B, 0x23B, 0 },
+        { 0x232, 0x222, 0 }, { 0x233, 0x223, 0 }, { 0x23A, 0x22A, 1 }, { 0x23B, 0x22B, 1 },
+        { 0x240, 0x242, 1 }, { 0x248, 0x21A, 0 }, { 0x241, 0x243, 1 }, { 0x249, 0x21A, 0 },
+        { 0x242, 0x240, 1 }, { 0x243, 0x241, 1 }, { 0x251, 0x250, 1 }, { 0x250, 0x251, 0 } };
+    /* MauvilleGymSpecial3: everything off */
+    static const uint16_t off[][3] = {
+        { 0x220, 0x230, 0 }, { 0x221, 0x231, 0 }, { 0x228, 0x238, 0 }, { 0x229, 0x239, 0 },
+        { 0x222, 0x232, 0 }, { 0x223, 0x233, 0 }, { 0x22A, 0x23A, 0 }, { 0x22B, 0x23B, 0 },
+        { 0x240, 0x242, 1 }, { 0x241, 0x243, 1 }, { 0x248, 0x21A, 0 }, { 0x249, 0x21A, 0 }, { 0x250, 0x251, 0 } };
+    int i, x, y, k;
+    if (which == 1) {
+        for (i = 0; i < 3; i++) put_mt(g, sw[i][0], sw[i][1], i == g->save.svars[4] ? 0x206 : 0x205, 0);
+        return;
+    }
+    if (which == 3) for (i = 0; i < 3; i++) put_mt(g, sw[i][0], sw[i][1], 0x206, 0);
+    for (y = 5; y < 17; y++)
+        for (x = 0; x < 9; x++) {
+            unsigned m = mt_at(g, x, y);
+            if (which == 2) {
+                if (m == 0x21A) { put_mt(g, x, y, mt_at(g, x, y - 1) == 0x240 ? 0x248 : 0x249, 1); continue; }
+                for (k = 0; k < (int)(sizeof flip / sizeof *flip); k++) if (flip[k][0] == m) { put_mt(g, x, y, flip[k][1], flip[k][2]); break; }
+            } else {
+                for (k = 0; k < (int)(sizeof off / sizeof *off); k++) if (off[k][0] == m) { put_mt(g, x, y, off[k][1], off[k][2]); break; }
+            }
+        }
+}
+
 /* ---- Hoenn: Wally's catching tutorial (field_specials.c, load_save.c, battle_setup.c) ---------------------- */
 static Mon party_backup[6];
 static int nparty_backup;
@@ -1022,6 +1070,9 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     int k;
     *ret = 0;
 #define IS(s) (!strcmp(nm, s))
+    if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
+    if (IS("MauvilleGymSpecial2")) { mauville_gym(g, 2); *ret = 0; return 1; }
+    if (IS("MauvilleGymSpecial3")) { mauville_gym(g, 3); *ret = 0; return 1; }
     if (IS("SavePlayerParty")) { memcpy(party_backup, g->save.party, sizeof party_backup); nparty_backup = g->save.nparty; *ret = 0; return 1; }
     if (IS("LoadPlayerParty")) { memcpy(g->save.party, party_backup, sizeof party_backup); g->save.nparty = nparty_backup; *ret = 0; return 1; }
     if (IS("PutZigzagoonInPlayerParty")) {                       /* Norman's ZIGZAGOON, level 7, TACKLE only */

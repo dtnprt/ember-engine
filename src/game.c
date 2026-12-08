@@ -907,6 +907,7 @@ static void mv_update(Game *g, int idx)
             s->walk_dir = 0; s->parity ^= 1; s->jump = 0;
             if (idx == -1) g->just_warped = 0;
             if (idx == -1 && (g->x < 0 || g->y < 0 || g->x >= g->map.w || g->y >= g->map.h)) { cross_connection(g); return; }
+            if (idx == -1) { uint16_t blk = map_block(&g->map, g->x, g->y); if (blk != 0xFFFF && (blk >> 12) != 15) g->elev = blk >> 12; }   /* stepping off a boat */
             if (idx >= 0 && game_obj_gfx(g, idx) == 97) field_boulder_landed(g, idx);
             if (idx >= 0 && game_obj_gfx(g, idx) == 97 && g->objs[idx].active && !g->script.active) {   /* boulder on a Victory Road switch */
                 int bx = g->objs[idx].x, by = g->objs[idx].y, c;

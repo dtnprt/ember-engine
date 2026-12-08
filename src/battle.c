@@ -3353,7 +3353,7 @@ void bt_finish(Game *g)
     /* items used up by the player's mons stay gone; knocked-off / stolen states are kept as they are */
     if (b->outcome != 1) pickup(g);
     b->active = 0;
-    g->save.svars[0xD] = (uint16_t)(b->outcome < 0 ? 0 : b->outcome);
+    /* VAR_RESULT stays as the script left it (Mauville: Wally's yes/no); GetBattleOutcome reads b->outcome */
     game_msg_close(g);
     g->want_music = g->saved_music > 0 ? g->saved_music : g->map_music;
     g->fade = 16; g->fade_dir = -1;
