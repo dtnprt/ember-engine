@@ -138,6 +138,89 @@ static void field_ice_step(Game *g, unsigned b)
     }
 }
 
+/* ---- Hoenn: the truck ride of a new game (field_special_scene.c: ExecuteTruckSequence) ----------------------
+   The screen starts black, the truck rumbles (camera bob, boxes hop), fades in, brakes (camera sways), and
+   the back door opens. The boxes keep their offsets afterwards (setstepcallback 5, EndTruckSequence). */
+enum { SE_TRUCK_MOVE = 49, SE_TRUCK_STOP = 50, SE_TRUCK_UNLOAD = 51, SE_TRUCK_DOOR = 52 };
+enum { MT_TRUCK_DOOR_TOP = 0x20D, MT_TRUCK_DOOR_MID = 0x215, MT_TRUCK_DOOR_BOTTOM = 0x21D,
+       MT_TRUCK_LIGHT_TOP = 0x208, MT_TRUCK_LIGHT_MID = 0x210, MT_TRUCK_LIGHT_BOTTOM = 0x218 };
+static const int8_t truck_sway[19] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, -1, -1, -1, 0 };
+
+static int truck_bob(int t) { return !(t % 120) ? -1 : (t % 10) <= 4 ? 1 : 0; }      /* GetTruckCameraBobbingY */
+static int truck_box(int t) { return !((t + 120) % 180) ? -1 : 0; }                  /* GetTruckBoxMovement */
+
+static void truck_boxes(Game *g, int x0, int y0, int x1, int y1, int x2, int y2)
+{
+    static const int ids[3] = { 1, 2, 3 };                    /* LOCALID_TRUCK_BOX_TOP, _BOTTOM_L, _BOTTOM_R */
+    const int xy[3][2] = { { x0, y0 }, { x1, y1 }, { x2, y2 } };
+    int k;
+    for (k = 0; k < 3; k++) {
+        int i = game_obj_index(g, (unsigned)ids[k]);
+        if (i >= 0) { g->objs[i].spr_x = xy[k][0]; g->objs[i].spr_y = xy[k][1]; }
+    }
+}
+
+static void truck_door(Game *g, int open)
+{
+    set_mt(g, 4, 1, open ? MT_TRUCK_LIGHT_TOP : MT_TRUCK_DOOR_TOP);
+    set_mt(g, 4, 2, open ? MT_TRUCK_LIGHT_MID : MT_TRUCK_DOOR_MID);
+    set_mt(g, 4, 3, open ? MT_TRUCK_LIGHT_BOTTOM : MT_TRUCK_DOOR_BOTTOM);
+}
+
+int field_truck_update(Game *g)
+{
+    int *d = g->truck_d, x;
+    if (!g->truck) {
+        if (g->step_cb == 5) truck_boxes(g, 3, 3, 0, -3, -3, 0);      /* EndTruckSequence */
+        return 0;
+    }
+    if (g->truck == 1) {                                     /* waiting for the names to be chosen */
+        if (g->ui.mode != UI_NONE) return 1;
+        truck_door(g, 0);
+        g->fade = 16; g->fade_dir = 0;                       /* CpuFastFill(0, gPlttBufferFaded) */
+        g->truck = 2; g->truck_t = 0;
+        return 1;
+    }
+    switch (g->truck) {
+    case 2:                                                  /* still, in the dark */
+        if (++g->truck_t == 90) { g->truck_t = 0; d[0] = 0; g->truck = 3; game_play_se(g, SE_TRUCK_MOVE); }
+        return 1;
+    case 3: case 4:                                          /* driving (Task_Truck1); 4: fading in */
+        truck_boxes(g, 3, truck_box(d[0] + 30) * 4 + 3, 0, truck_box(d[0]) * 2 - 3, -3, truck_box(d[0]) * 4);
+        d[0]++;
+        g->pan_x = 0; g->pan_y = truck_bob(d[0]);
+        g->truck_t++;
+        if (g->truck == 3 && g->truck_t == 150) { g->fade = 16; g->fade_dir = -1; g->truck = 4; g->truck_t = 0; }
+        else if (g->truck == 4 && !g->fade_dir && g->truck_t > 300) {
+            g->truck = 5; d[0] = d[1] = d[2] = 0;
+            game_play_se(g, SE_TRUCK_STOP);
+        }
+        return 1;
+    case 5: case 6:                                          /* braking (Task_Truck2, then Task_Truck3) */
+        if (g->truck == 5) d[2]++;
+        if (++d[0] > 5) { d[0] = 0; d[1]++; }
+        if (d[1] == 19) { g->pan_x = g->pan_y = 0; g->truck = 7; g->truck_t = 0; return 1; }
+        x = truck_sway[d[1]];
+        if (g->truck == 5) {
+            if (x == 2) g->truck = 6;
+            g->pan_x = x; g->pan_y = truck_bob(d[2]);
+            truck_boxes(g, 3 - x, truck_box(d[2] + 30) * 4 + 3, -x, truck_box(d[2]) * 2 - 3, -3 - x, truck_box(d[2]) * 4);
+        } else {
+            g->pan_x = x; g->pan_y = 0;
+            truck_boxes(g, 3 - x, 3, -x, -3, -3 - x, 0);
+        }
+        return 1;
+    case 7:
+        if (++g->truck_t == 90) { game_play_se(g, SE_TRUCK_UNLOAD); g->truck = 8; g->truck_t = 0; }
+        return 1;
+    case 8:
+        if (++g->truck_t == 120) { truck_door(g, 1); game_play_se(g, SE_TRUCK_DOOR); g->truck = 0; return 0; }
+        return 1;
+    }
+    g->truck = 0;
+    return 0;
+}
+
 void field_icefall_cracked(Game *g)              /* special SetIcefallCaveCrackedIceMetatiles */
 {
     int i;

@@ -161,6 +161,7 @@ typedef struct {
     int facing, hidden, walk_dir, t, frames, delay, parity;
     uint32_t mv_pc;
     int x, y, active, removed, mv_type, timer, jump;            /* x,y: current position (templates keep the "perm" one) */
+    int spr_x, spr_y;                                           /* sprite offset in pixels (the moving boxes in Hoenn's truck) */
 } ObjState;
 
 /* Generic list menu used by the start menu, bag, party, shop, multichoice. */
@@ -254,6 +255,8 @@ typedef struct Game {
     int          battle_kind;      /* BK_*: set right before starting a special battle */
     int          shake_t, shake_n, shake_dur, shake_ax, shake_ay, shake_dx, shake_dy;   /* ShakeScreen / elevator */
     int          rng_seed;
+    int          truck, truck_t, truck_d[3];   /* Hoenn: truck ride of a new game (field.c); truck 1 waits for the field */
+    int          pan_x, pan_y;     /* SetCameraPanning */
     int          dbg_view, dbg_noclip, dbg_no_wild;   /* developer tools (src/debug.c) */
 } Game;
 
@@ -297,6 +300,7 @@ void field_boulder_landed(Game *g, int i);
 void field_icefall_cracked(Game *g);     /* a pushed boulder stopped (holes) */
 int  field_forced_dir(Game *g);                 /* direction of a forced step this frame, 0 none */
 void field_arrived(Game *g);                    /* after each step: elevation, spin state */
+int  field_truck_update(Game *g);              /* 1 while the truck ride holds the controls */
 uint32_t field_water_script(Game *g);           /* script when pressing A at water, 0 none */
 void field_effect(Game *g, int id);             /* dofieldeffect */
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y);

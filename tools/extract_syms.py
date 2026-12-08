@@ -18,7 +18,7 @@ def main(readelf_path, out_path):
             continue
         addr = int(val, 16)
         size = int(size, 0)
-        base = addr & ~1
+        base = addr & ~1 if typ == 'FUNC' else addr   # bit 0 marks Thumb code; labels and data keep their address
         if not (0x08000000 <= base < 0x0A000000):
             continue
         if typ == 'NOTYPE':

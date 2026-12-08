@@ -61,6 +61,11 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [ ] RS-only commands: dotimebasedevents, setmaplayoutindex, erasebox, decorations, braille, getpricereduction
 - [ ] M4 data: species/moves/items/trainers table names and layouts per family (gBaseStats etc.)
 - [ ] M5 new game: Birch intro, truck, Littleroot; title screen; main menu
+  - [x] truck ride (ExecuteTruckSequence: dark start, camera bob, hopping boxes, braking sway, door opens)
+  - [x] RS movement action ids translated to FireRed's (src/movement_rs.inc); jump_* moves one tile
+  - [x] objects with Hoenn graphics ids >= 152 appear (Mom); symbol maps: labels at odd addresses were one
+        byte early (tools/extract_syms.py), so EventScript_ResetAllMapFlags did nothing
+  - [ ] wall clock (StartWallClock / ViewWallClock), Littleroot until the starter, Birch speech, title, main menu
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
 - [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald

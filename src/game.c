@@ -6,6 +6,8 @@
 #include "pack.h"
 #include "mod.h"
 #include "debug.h"
+#include "movement_rs.inc"
+#include "romread.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -228,6 +230,12 @@ static void set_music(Game *g)
     g->want_music = g->map.music;
 }
 
+static unsigned obj_gfx_max(const Game *g)                 /* graphics ids the game has (FireRed 152, Ruby 218) */
+{
+    int n = world_object_gfx_count(g->world);
+    return (unsigned)(n > 0 ? n : rom_object_gfx_count(g->world));
+}
+
 static void init_objects(Game *g);
 
 /* ---- map scripts ---------------------------------------------------------------- */
@@ -304,7 +312,7 @@ static void init_objects(Game *g)
         o->mv_type = t->movement;
         o->x = t->x; o->y = t->y;
         o->facing = t->movement == 7 ? DIR_NORTH : t->movement == 9 ? DIR_WEST : t->movement == 10 ? DIR_EAST : DIR_SOUTH;
-        o->active = !(t->flag && flag_get(g, t->flag)) && game_obj_gfx(g, i) < 152;
+        o->active = !(t->flag && flag_get(g, t->flag)) && game_obj_gfx(g, i) < obj_gfx_max(g);
         o->timer = 30 + (int)grnd(g, 90);
     }
 }
@@ -316,7 +324,7 @@ static void spawn_objects(Game *g)
     for (i = 0; i < g->map.nobj; i++) {
         ObjState *o = &g->objs[i];
         const ObjectEvent *t = &g->map.obj[i];
-        if (o->active || o->removed || game_obj_gfx(g, i) >= 152) continue;
+        if (o->active || o->removed || game_obj_gfx(g, i) >= obj_gfx_max(g)) continue;
         if (t->flag && flag_get(g, t->flag)) continue;
         o->active = 1; o->hidden = 0; o->x = t->x; o->y = t->y; o->walk_dir = 0; o->mv_pc = 0;
         o->mv_type = t->movement;
@@ -395,6 +403,7 @@ void game_new(Game *g)
         g->save.respawn_group = 1; g->save.respawn_num = 0; g->save.respawn_x = 5; g->save.respawn_y = 8; /* Littleroot house (set by the story) */
         game_warp(g, 25, 40, -1, -1, -1);                      /* MAP_INSIDE_OF_TRUCK */
         g->facing = DIR_SOUTH;
+        g->truck = 1;                                          /* ExecuteTruckSequence once the field shows */
     }
     naming_open_new_game(g);                                   /* boy/girl, player and rival names */
 }
@@ -878,6 +887,7 @@ static void mv_update(Game *g, int idx)
     for (guard = 0; s->mv_pc && guard < 16; guard++) {
         unsigned a = g->world->code->data[s->mv_pc++];
         int frames = 0, d = -1;
+        if (rom_family(g->world->rom) == FAM_RS) a = mv_rs_to_frlg[a];       /* the engine speaks FireRed's ids */
         if (a == 0xFE || s->mv_pc >= g->world->code->size) { s->mv_pc = 0; return; }
         if (a <= 7) d = dir4[a & 3];                                               /* face (fast) */
         else if (a >= 0x08 && a <= 0x0B) { d = dir4[a - 0x08]; frames = 64; }      /* walk slower */
@@ -892,7 +902,7 @@ static void mv_update(Game *g, int idx)
         else if (a >= 0x39 && a <= 0x3C) { d = dir4[a - 0x39]; frames = 8; }      /* slide */
         else if (a >= 0x3D && a <= 0x40) { d = dir4[a - 0x3D]; frames = 8; }      /* player run */
         else if (a >= 0x41 && a <= 0x44) { d = dir4[a - 0x41]; frames = 16; }
-        else if (a >= 0x46 && a <= 0x49) { d = dir4[a - 0x46]; frames = 16; s->jump = 1; }   /* jump special */
+        else if (a >= 0x46 && a <= 0x49) { d = dir4[a - 0x46]; frames = 16; s->jump = 2; }   /* jump special: one tile */
         else if (a == 0x4A || a == 0x4B) {
             int x, y, dx, dy;
             obj_pos(g, idx, &x, &y);
@@ -901,7 +911,7 @@ static void mv_update(Game *g, int idx)
             d = abs(dx) > abs(dy) ? (dx > 0 ? DIR_EAST : DIR_WEST) : (dy > 0 ? DIR_SOUTH : DIR_NORTH);
             if (a == 0x4B) d = opposite[d];
         }
-        else if (a >= 0x4E && a <= 0x51) { d = dir4[a - 0x4E]; frames = 16; s->jump = 1; }
+        else if (a >= 0x4E && a <= 0x51) { d = dir4[a - 0x4E]; frames = 16; s->jump = 2; }   /* jump: one tile */
         else if (a >= 0x52 && a <= 0x59) { d = dir4[(a - 0x52) & 3]; frames = 16; s->jump = 3; }
         else if (a == 0x60 && idx >= 0) { s->hidden = 1; continue; }
         else if (a == 0x61 && idx >= 0) { s->hidden = 0; continue; }
@@ -963,7 +973,7 @@ static void obj_offset(const ObjState *s, int *ox, int *oy)
 {
     int n = s->jump == 1 ? 32 : s->jump == 3 ? 0 : 16;
     int px = s->walk_dir && s->frames ? s->t * n / s->frames : 0;
-    *ox = dx_of[s->walk_dir] * px; *oy = dy_of[s->walk_dir] * px;
+    *ox = dx_of[s->walk_dir] * px + s->spr_x; *oy = dy_of[s->walk_dir] * px + s->spr_y;
     if (s->walk_dir && s->jump && s->frames) {
         int t = s->t * 16 / s->frames;                    /* 0..16 */
         *oy -= (s->jump == 1 ? 12 : 6) * (t * (16 - t)) / 64;
@@ -1059,6 +1069,7 @@ void game_update(Game *g, unsigned buttons)
         return;
     }
     if (g->sight_state) { sight_update(g); return; }
+    if (field_truck_update(g)) return;
     if (g->door_seq && !g->script.active) {
         switch (g->door_seq) {
         case 1:                                                 /* door opening in front of the player */
@@ -1365,7 +1376,7 @@ void game_render(Game *g, uint32_t *fb)
     if (g->jumping) { ppx += dx_of[g->facing] * g->step_t; ppy += dy_of[g->facing] * g->step_t; }
     { int ox, oy; obj_offset(&g->pl, &ox, &oy); ppx += ox; ppy += oy; }
     camx = ppx - (view_w - 16) / 2; camy = ppy - (view_h - 16) / 2;
-    camx += g->shake_dx; camy += g->shake_dy;
+    camx += g->shake_dx + g->pan_x; camy += g->shake_dy + g->pan_y;
     for (i = 0; i < view_w * view_h; i++) fb[i] = g->map.pri.pal[0][0];
     draw_bg(&g->map, fb, 0, camx, camy);
     draw_bg(&g->map, fb, 1, camx, camy);
