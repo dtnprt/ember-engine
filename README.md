@@ -7,6 +7,8 @@ Native C99 reimplementation of a Gen-3 GBA RPG engine, compatible with Pokémon 
 logic is written in C. On the first start your own ROM dump is converted into a game pack (`<rom>.ember`:
 maps, scripts as Lua, graphics as PNG, sound, data), and the engine plays that pack. This repository contains
 no game code or assets (only names, offsets and checksums).
+Hoenn is in progress: ember-pack converts Ruby (USA Rev 0), Rubin (DE) and Saphir (DE Rev 1), and their maps load
+and can be walked; their story does not play yet.
 
 Features: HD views up to 640x360, scalers and colour correction, texture packs, Lua 5.4 mods, ROM-hack support.
 

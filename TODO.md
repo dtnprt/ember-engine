@@ -47,6 +47,9 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 Goal: the same engine plays the German Rubin (AXVD Rev 0), Saphir (AXPD Rev 1) and Smaragd (BPED) completely.
 Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version in data/.
 - [x] Symbol maps Rubin/Saphir: pret/pokeruby `ruby_de` / `sapphire_de_rev1` build byte-identical (exact maps)
+- [x] Ruby (USA) Rev 0 (AXVE): pret/pokeruby `ruby` builds byte-identical (data/ruby_us_rev0.map); packs, 394 maps,
+      52 tile animations, editor roundtrip identical
+- [ ] other US/EU Ruby/Sapphire revisions: need their dumps (pokeruby builds ruby_rev1/2, sapphire, sapphire_rev1/2)
 - [ ] Symbol map Smaragd (DE): pokeemerald (US) + US->DE matching like FireRed
 - [x] M1 text: RS font (4bpp 8x16, fg 15 / shadow 14), dialogue frame and palette
 - [x] M2 maps: RS metatile attributes (u16), fixed 2x2 border, behaviour ids per family (MB_* -> engine meaning)
