@@ -75,14 +75,16 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [x] early specials: ScrSpecial_HealPlayerParty, DoPCTurnOn/OffEffect (blink), TurnOffTVScreen,
         GetPlayerBigGuyGirlString, GetRivalSonDaughterString
   - [ ] bedroom/player PC uses the FR item PC; RS has its own menu (items, mailbox, decorations, turn off)
-  - [ ] play Littleroot end to end (neighbour, rival's room, Route 101, lab) from a new game
+  - [x] play Littleroot end to end (neighbour, rival's room, Route 101, lab) from a new game (story_rs/01)
   - [x] Prof. Birch's speech (src/birch.c after main_menu.c): floor shadow slide/fade, alpha fades, Azurill and its cry,
         gender with Brendan/May sliding in, preset names or the naming screen, "So it's ...?", shrink-out, then the truck
     - [ ] Azurill pops out of a Poké Ball in the original (here it zooms in); text window uses the engine's frame
   - [ ] RS title screen and main menu (now a plain menu)
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
-- [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald
+- [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald: `make story-rs` (tests/story_rs, src/rsconst.h from
+      tools/gen_consts.py; the bot loads RS constants and Hoenn badge flags for a Ruby/Sapphire pack)
+  - [x] 01 Littleroot: truck, clock, May's room, Route 101 rescue, starter, lab
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players

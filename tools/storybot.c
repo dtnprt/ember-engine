@@ -64,6 +64,7 @@ static void load_consts(const char *path)
     fclose(f);
 }
 
+static int hoenn;                                       /* Ruby/Sapphire pack */
 static long cval(const char *s)
 {
     int i;
@@ -493,13 +494,17 @@ static int caps_now = -1;
 
 static int caps(void)
 {
+    /* badge flags: FireRed FLAG_BADGE01_GET = 0x820 (Soul 5 surf, Cascade 2 cut, Marsh 6 smash, Volcano 7 waterfall);
+       Ruby/Sapphire 0x807 (Balance 5 surf, Stone 1 cut, Dynamo 3 smash, Rain 8 waterfall) */
     int c = 0, k, j;
+    unsigned b = hoenn ? 0x806 : 0x81F;
+    int surf = hoenn ? 5 : 5, cut = hoenn ? 1 : 2, smash = hoenn ? 3 : 6, fall = hoenn ? 8 : 7;
     for (k = 0; k < g.save.nparty; k++) for (j = 0; j < 4; j++) {
         unsigned mv = g.save.party[k].moves[j];
-        if (mv == 57 && flag_get(&g, 2084)) c |= 1;          /* SURF + Soul Badge */
-        if (mv == 15 && flag_get(&g, 2081)) c |= 2;          /* CUT + Cascade Badge */
-        if (mv == 249 && flag_get(&g, 2085)) c |= 4;         /* ROCK SMASH + Marsh Badge */
-        if (mv == 127 && flag_get(&g, 2086)) c |= 8;         /* WATERFALL + Volcano Badge */
+        if (mv == 57 && flag_get(&g, b + surf)) c |= 1;     /* SURF */
+        if (mv == 15 && flag_get(&g, b + cut)) c |= 2;      /* CUT */
+        if (mv == 249 && flag_get(&g, b + smash)) c |= 4;   /* ROCK SMASH */
+        if (mv == 127 && flag_get(&g, b + fall)) c |= 8;    /* WATERFALL */
     }
     return c;
 }
@@ -1357,7 +1362,9 @@ int main(int argc, char **argv)
     if (argc < 4) { fprintf(stderr, "usage: storybot PACK|ROM MAP STEPFILE [--pack PACK] [--load save] [--shots dir] [-v]\n"); return 2; }
     if (tool_world(&W, &rom, pack_dir ? pack_dir : argv[1], argv[2], &err)) { fprintf(stderr, "%s\n", err); return 2; }
     steps = argv[3];
-    load_consts("src/frconst.h"); load_consts("src/mapids.h");
+    if (rom_family(W.rom) == FAM_RS) load_consts("src/rsconst.h");   /* Ruby/Sapphire: flags, vars, map ids by name */
+    else { load_consts("src/frconst.h"); load_consts("src/mapids.h"); }
+    hoenn = rom_family(W.rom) != FAM_FRLG;
     srand(1);
     { const char *sm = getenv("SB_MAP"); int mg = 4, mn = 1; if (sm) { long v = cval(sm); mg = (int)(v >> 8); mn = (int)(v & 0xFF); } if (game_init(&g, &W, mg, mn, 6, 6, &err)) return 2; }
     mod_bind_game(&g);
