@@ -219,15 +219,17 @@ static int cur_node(void);
 
 #define PAD 1
 static int pw, ph;
-static int16_t prev[(256 + 2) * (256 + 2)];
-static uint8_t pdir[(256 + 2) * (256 + 2)];
-static int qbuf[(256 + 2) * (256 + 2)];
+/* planner states are (tile, carried height level): a bridge tile (level 15) keeps the level you came with */
+static int32_t prev[(256 + 2) * (256 + 2) * 16];
+static uint8_t pdir[(256 + 2) * (256 + 2) * 16];
+static int qbuf[(256 + 2) * (256 + 2) * 16];
 static uint8_t bad_edge[(256 + 2) * (256 + 2)];     /* bit per direction learned to fail */
 static int bad_group = -1, bad_num = -1;
 static const int DX[5] = { 0, 0, 0, -1, 1 }, DY[5] = { 0, 1, -1, 0, 0 };     /* DIR_SOUTH 1, NORTH 2, WEST 3, EAST 4 */
 static const unsigned KEY[5] = { 0, BTN_DOWN, BTN_UP, BTN_LEFT, BTN_RIGHT };
 
 static int idx(int x, int y) { return (y + PAD) * pw + (x + PAD); }
+static int seen_tile(int x, int y) { int e; for (e = 0; e < 16; e++) if (prev[idx(x, y) * 16 + e] != -2) return 1; return 0; }
 static int inside(int x, int y) { return x >= -PAD && y >= -PAD && x < g.map.w + PAD && y < g.map.h + PAD; }
 
 static int water(unsigned b) { return (b >= 0x10 && b <= 0x15) || b == 0x17 || b == 0x19 || b == 0x1A || b == 0x1B || (b >= 0x50 && b <= 0x53); }
@@ -288,6 +290,23 @@ static int elev_edge(const Map *m, int ax, int ay, int bx, int by)
     if (ea == 0 || eb == 0 || ea == 15 || eb == 15 || ea == eb) return 1;
     if (water(map_attr(m, A & 0x3FF) & 0x1FF) || water(map_attr(m, B & 0x3FF) & 0x1FF)) return 1;
     return 0;
+}
+
+/* the GBA rules (ObjectEventUpdateElevation, IsElevationMismatchAt) for a walker carrying level e */
+static int lvl(const Map *m, int x, int y) { uint16_t k = map_block(m, x, y); return k == 0xFFFF ? 0 : (k >> 12) & 15; }
+static int elev_step(const Map *m, int e, int ax, int ay, int bx, int by)
+{
+    int t = lvl(m, bx, by);
+    uint16_t A = map_block(m, ax, ay), B = map_block(m, bx, by);
+    if (e == 0 || t == 0 || t == 15 || t == e) return 1;
+    if ((A != 0xFFFF && water(map_attr(m, A & 0x3FF) & 0x1FF)) || (B != 0xFFFF && water(map_attr(m, B & 0x3FF) & 0x1FF))) return 1;
+    return 0;
+}
+static int elev_after(const Map *m, int e, int ax, int ay, int bx, int by)
+{
+    int t = lvl(m, bx, by);
+    if (t == 15 || lvl(m, ax, ay) == 15) return e;
+    return t;
 }
 
 static int avoided(const Map *m, int x, int y);
@@ -360,22 +379,22 @@ static int plan(const Goal *G, int *found, int *final_dir, int *dist)
     int head = 0, tail = 0, s, x, y, d;
     pw = g.map.w + 2 * PAD; ph = g.map.h + 2 * PAD;
     if (bad_group != g.map.group || bad_num != g.map.num) { memset(bad_edge, 0, sizeof bad_edge); bad_group = g.map.group; bad_num = g.map.num; }
-    for (s = 0; s < pw * ph; s++) prev[s] = -2;
+    for (s = 0; s < pw * ph * 16; s++) prev[s] = -2;
     *found = 0; *dist = 0;
-    s = idx(g.x, g.y); prev[s] = -1; qbuf[tail++] = s;
+    s = idx(g.x, g.y) * 16 + (g.elev & 15); prev[s] = -1; qbuf[tail++] = s;
     while (head < tail) {
-        int c = qbuf[head++], fd;
+        int cs = qbuf[head++], c = cs / 16, e = cs % 16, fd;
         x = c % pw - PAD; y = c / pw - PAD;
         if (goal_reached_at(G, x, y, &fd)) {
             int first = 0, n = 0;
             *found = 1; *final_dir = fd;
-            while (prev[c] >= 0) { first = pdir[c]; c = prev[c]; n++; }
+            while (prev[cs] >= 0) { first = pdir[cs]; cs = prev[cs]; n++; }
             *dist = n;
             return first;
         }
         if (x < 0 || y < 0 || x >= g.map.w || y >= g.map.h) continue;      /* do not wander outside */
         for (d = 1; d <= 4; d++) {
-            int nx = x + DX[d], ny = y + DY[d], ni, lb;
+            int nx = x + DX[d], ny = y + DY[d], ni, lb, ne;
             if (bad_edge[c] & (1 << d)) continue;
             if (!inside(nx, ny)) continue;
             lb = ledge_of(game_behavior_at(&g, nx, ny));
@@ -386,15 +405,16 @@ static int plan(const Goal *G, int *found, int *final_dir, int *dist)
                 nx = sx; ny = sy;
             }
             else if (!passable(nx, ny)) continue;
-            else if (!elev_edge(&g.map, x, y, nx, ny)) continue;
-            ni = idx(nx, ny);
+            else if (!elev_step(&g.map, e, x, y, nx, ny)) continue;
+            ne = elev_after(&g.map, e, x, y, nx, ny);
+            ni = idx(nx, ny) * 16 + ne;
             if (prev[ni] != -2) continue;
             if (nx >= 0 && ny >= 0 && nx < g.map.w && ny < g.map.h) {      /* do not step on other warps on the way */
                 int w, fd2, is_warp = 0;
                 for (w = 0; w < g.map.nwarp; w++) if (g.map.warp[w].x == nx && g.map.warp[w].y == ny) is_warp = 1;
                 if (is_warp && !goal_reached_at(G, nx, ny, &fd2)) continue;
             }
-            prev[ni] = (int16_t)c; pdir[ni] = (uint8_t)d; qbuf[tail++] = ni;
+            prev[ni] = cs; pdir[ni] = (uint8_t)d; qbuf[tail++] = ni;
         }
     }
     return 0;
@@ -1365,7 +1385,7 @@ static void run_line(char *ln)
     else if (!strcmp(tok[0], "reach")) {      /* debug: tiles the live planner reaches */
         Goal G = { 0, -100, -100, 0, 0 }; int found, fd, dist, x, y;
         plan(&G, &found, &fd, &dist);
-        for (y = 0; y < g.map.h; y++) { for (x = 0; x < g.map.w; x++) putchar(x == g.x && y == g.y ? '@' : prev[idx(x, y)] != -2 ? '+' : passable(x, y) ? '.' : slide_tile(game_behavior_at(&g, x, y)) ? 's' : '#'); putchar('\n'); }
+        for (y = 0; y < g.map.h; y++) { for (x = 0; x < g.map.w; x++) putchar(x == g.x && y == g.y ? '@' : seen_tile(x, y) ? '+' : passable(x, y) ? '.' : slide_tile(game_behavior_at(&g, x, y)) ? 's' : '#'); putchar('\n'); }
     }
     else if (!strcmp(tok[0], "regions")) {
         MInfo *mi = info(g.map.group, g.map.num);

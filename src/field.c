@@ -279,7 +279,17 @@ void field_effect(Game *g, int id)
 }
 
 int field_outdoors(const Game *g) { return outdoors(map_type(g)); }
-int field_weather(const Game *g) { return g->weather_now >= 0 ? g->weather_now : g->map.weather; }
+/* Ruby/Sapphire WEATHER_ROUTE119_CYCLE (20) and WEATHER_ROUTE123_CYCLE (21) change with the day (TranslateWeatherNum) */
+int field_weather(const Game *g)
+{
+    static const uint8_t r119[4] = { 2, 3, 5, 3 }, r123[4] = { 2, 2, 3, 2 };   /* sunny, light rain, medium rain */
+    int w = g->weather_now >= 0 ? g->weather_now : g->map.weather;
+    if (rom_family(g->world->rom) == FAM_RS && (w == 20 || w == 21)) {
+        int stage = (int)((game_clock_minutes(g) / 1440) & 3);
+        w = (w == 20 ? r119 : r123)[stage];
+    }
+    return w;
+}
 unsigned field_gfx(const Game *g, int og)
 {
     static const uint8_t fr[4] = { 95, 96, 97, 92 }, rs[4] = { 82, 86, 87, 59 };

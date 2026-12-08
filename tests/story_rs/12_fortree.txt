@@ -1,0 +1,29 @@
+# Surf north: Route 118/119, Team Magma in the Weather Institute, the rival hands over Fly, Fortree
+cheat autoheal on
+cheat level 48
+cheat move 0 3 MOVE_SURF
+goto MAP_ROUTE119_WEATHER_INSTITUTE_2F
+talk 3
+wait 4000
+expect var VAR_WEATHER_INSTITUTE_STATE 1
+shot institute
+trigger MAP_ROUTE119 25 31
+wait 6000
+expect flag FLAG_RECEIVED_HM02
+goto MAP_FORTREE_CITY
+shot fortree
+goto MAP_ROUTE120
+talk 31
+wait 6000
+expect flag FLAG_RECEIVED_DEVON_SCOPE
+goto MAP_FORTREE_CITY
+answer yes
+talk 7
+wait 3000
+expect flag FLAG_KECLEON_FLED_FORTREE
+goto MAP_FORTREE_CITY_GYM
+talk 1
+wait 4000
+expect flag FLAG_BADGE06_GET
+shot winona
+save build/story/rs12.esav

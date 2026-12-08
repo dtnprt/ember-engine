@@ -1101,6 +1101,11 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         *ret = 0; return 1;
     }
     if (IS("PetalburgGymOpenDoorsInstantly") || IS("PetalburgGymSlideOpenDoors")) { petalburg_gym_doors(g, g->save.svars[4], 0x21C); *ret = 0; return 1; }
+    if (IS("SetRoute119Weather") || IS("SetRoute123Weather")) { *ret = 0; return 1; }   /* the map's own weather already cycles (field_weather) */
+    if (IS("UpdateCyclingRoadState")) {                       /* left the Cycling Road challenge: drop its state */
+        if (rom_family(g->world->rom) == FAM_RS && (var_value(g, 0x40A9) == 2 || var_value(g, 0x40A9) == 3)) var_set(g, 0x40A9, 0);
+        *ret = 0; return 1;
+    }
     if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial2")) { mauville_gym(g, 2); *ret = 0; return 1; }
     if (IS("MauvilleGymSpecial3")) { mauville_gym(g, 3); *ret = 0; return 1; }

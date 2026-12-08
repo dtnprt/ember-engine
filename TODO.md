@@ -102,6 +102,10 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         Lavaridge gym (buried trainers look every way; bot skips warps someone stands on), Heat Badge;
         setweather/resetweather/doweather; objects out of view follow setflag/clearflag
   - [x] 11 Petalburg gym (sliding doors: PetalburgGymOpenDoorsInstantly / SlideOpenDoors, instant), Balance Badge, HM Surf
+  - [x] 12 Route 118/119 (planner carries the height level over bridges), Weather Institute, rival hands over Fly,
+        Steven's Devon Scope, Kecleon, Winona's Feather Badge; Route 119/123 weather cycles by day
+  - [ ] rotating gates (RotatingGate_InitPuzzle: Fortree gym, Trick House) are missing: the gym is walked straight through
+  - [ ] cable car ride scene (CableCar special only warps)
 
 ## Multiplayer and cloud saves (added 2026-12-07)
 - [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players
