@@ -1,7 +1,7 @@
 CC      ?= gcc
 CFLAGS  ?= -O2 -Wall -Wextra -std=c99
 LDLIBS  ?= -lm
-SRC      = src/packbuild.c src/romread.c src/rom.c src/sha1.c src/gen3text.c src/symmap.c src/lz77.c src/png.c src/deflate.c src/zip.c src/maprender.c src/mp2k.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/gfx.c src/mod.c src/ppu.c src/scene.c src/intro.c src/title.c src/oak.c src/touch.c src/pack.c src/gamedata.c src/debug.c src/dbgfont.c src/launcher.c
+SRC      = src/packbuild.c src/romread.c src/rom.c src/sha1.c src/gen3text.c src/symmap.c src/lz77.c src/png.c src/deflate.c src/zip.c src/maprender.c src/mp2k.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/gfx.c src/mod.c src/ppu.c src/scene.c src/intro.c src/title.c src/oak.c src/birch.c src/touch.c src/pack.c src/gamedata.c src/debug.c src/dbgfont.c src/launcher.c
 LUA_SRC  = $(wildcard third_party/lua/*.c)
 LUALIB   = build/liblua.a
 # your own ROM dumps (not part of this repository)
@@ -63,7 +63,7 @@ asan: tools/worldtest.c $(SRC) src/*.h $(LUALIB)
 CORE_SRC = src/romread.c src/rom.c src/sha1.c src/symmap.c src/lz77.c src/world.c src/game.c src/text.c src/script.c src/mon.c src/battle.c src/battle_ui.c src/items.c src/menu.c src/save.c src/audio.c src/naming.c src/pc.c src/field.c src/learn.c src/daycare.c src/specials.c src/mp2k.c src/gen3text.c src/gfx.c src/mod.c src/pack.c src/gamedata.c src/deflate.c src/zip.c src/debug.c src/dbgfont.c src/ppu.c
 build/scenecheck: tools/scenecheck.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
 	@mkdir -p build
-	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/scenecheck.c $(CORE_SRC) src/packbuild.c src/png.c src/scene.c src/intro.c src/title.c src/oak.c $(LUALIB) -lm
+	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/scenecheck.c $(CORE_SRC) src/packbuild.c src/png.c src/scene.c src/intro.c src/title.c src/oak.c src/birch.c $(LUALIB) -lm
 
 build/launchertest: tools/launchertest.c $(CORE_SRC) src/png.c src/launcher.c src/*.h $(LUALIB)
 	@mkdir -p build

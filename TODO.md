@@ -19,7 +19,7 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
       copyright, Game Freak logo with shooting star, intro movie (Nidorino vs. Gengar), title screen
       (FireRed: Charizard, flames, music), main menu (CONTINUE with player data / NEW GAME), controls guide,
       Pikachu introduction, Prof. Oak's speech (Nidoran♀, gender, names with suggestions, rival, exit).
-  - [ ] LeafGreen title screen (Venusaur, leaves)
+  - [x] LeafGreen title screen (Venusaur, leaves, streaks)
   - [ ] Poké Ball release/return of Nidoran♀ is simplified (zoom + white flash instead of the ball sprite)
   - [ ] the original's text cursor sprite is drawn as a simple triangle; top bar uses the normal font, not the small one
 - [x] Battle engine rewrite: 4 battlers, all 214 move effects, abilities, held items, weather, trainer AI by AI flags,
@@ -76,7 +76,10 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         GetPlayerBigGuyGirlString, GetRivalSonDaughterString
   - [ ] bedroom/player PC uses the FR item PC; RS has its own menu (items, mailbox, decorations, turn off)
   - [ ] play Littleroot end to end (neighbour, rival's room, Route 101, lab) from a new game
-  - [ ] Birch speech, title, main menu
+  - [x] Prof. Birch's speech (src/birch.c after main_menu.c): floor shadow slide/fade, alpha fades, Azurill and its cry,
+        gender with Brendan/May sliding in, preset names or the naming screen, "So it's ...?", shrink-out, then the truck
+    - [ ] Azurill pops out of a Poké Ball in the original (here it zooms in); text window uses the engine's frame
+  - [ ] RS title screen and main menu (now a plain menu)
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
 - [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald

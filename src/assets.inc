@@ -30,6 +30,15 @@
 { "sSlash_Gfx", "tiles:8@gTitleScreen_Slash_Pal" },
 
 { "gSineTable", "bytes" },
+/* Ruby/Sapphire: Prof. Birch's speech (main_menu.c) */
+{ "gBirchIntroShadowGfx", "tiles@gUnknown_081E764C" }, { "gUnknown_081E7834", "map" }, { "gUnknown_081E764C", "pal" },
+{ "gUnknown_081E795C", "pal" }, { "gSpriteImage_839DC14", "tiles:8@gBirchPalette" }, { "gBirchPalette", "pal" },
+{ "gBirchSpeech_Welcome", "text" }, { "gBirchSpeech_ThisIsPokemon", "text" }, { "gBirchSpeech_WorldInhabitedByPokemon", "text" },
+{ "gBirchSpeech_AndYouAre", "text" }, { "gBirchSpeech_AreYouBoyOrGirl", "text" }, { "gBirchSpeech_WhatsYourName", "text" },
+{ "gBirchSpeech_SoItsPlayer", "text" }, { "gBirchSpeech_AhOkayYouArePlayer", "text" }, { "gBirchSpeech_AreYouReady", "text" },
+{ "gBirchText_Boy", "text" }, { "gBirchText_Girl", "text" }, { "gBirchText_NewName", "text" },
+{ "gDefaultBoyName1", "text" }, { "gDefaultBoyName2", "text" }, { "gDefaultBoyName3", "text" }, { "gDefaultBoyName4", "text" },
+{ "gDefaultGirlName1", "text" }, { "gDefaultGirlName2", "text" }, { "gDefaultGirlName3", "text" }, { "gDefaultGirlName4", "text" },
 { "gOtherText_BigGuy", "text" }, { "gOtherText_BigGirl", "text" }, { "gOtherText_Son", "text" }, { "gOtherText_Daughter", "text" },
 { "sCopyright_Gfx", "tiles@sCopyright_Pal" }, { "sCopyright_Map", "map" }, { "sCopyright_Pal", "pal" },
 { "sGameFreakBg_Gfx", "tiles@sGameFreakBg_Pal" }, { "sGameFreakBg_Map", "map" }, { "sGameFreakBg_Pal", "pal" },

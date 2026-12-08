@@ -27,6 +27,7 @@
 #include "intro.h"
 #include "title.h"
 #include "oak.h"
+#include "birch.h"
 #include "frconst.h"
 #include "mod.h"
 #include "pack.h"
@@ -208,10 +209,10 @@ static int mm_update(Title *t, unsigned pressed)
             t->active = 0; t->loaded = 0;
             if (t->choice == 1) {                      /* new game: controls guide, Pikachu, Prof. Oak */
                 game_new(&game);
-                if (rom_family(game.world->rom) == FAM_FRLG) {   /* Hoenn: Birch's intro not done yet, naming only */
-                    memset(&game.ui, 0, sizeof game.ui);
-                    oak_on = 1; oak_start(&game);
-                }
+                memset(&game.ui, 0, sizeof game.ui);
+                oak_on = 1;
+                if (rom_family(game.world->rom) == FAM_FRLG) oak_start(&game);
+                else birch_start(&game);                   /* Hoenn: Prof. Birch's speech */
             }
         }
         return 0;
@@ -226,8 +227,10 @@ static int mm_update(Title *t, unsigned pressed)
 static int boot_step(int *intro_on, int *tscreen_on, Title *menu, unsigned pressed, unsigned held)
 {
     if (oak_on) {
-        if (!oak_update(&game, pressed, held)) {
-            oak_end(); oak_on = 0;
+        int hoenn = rom_family(game.world->rom) != FAM_FRLG;
+        if (!(hoenn ? birch_update(&game, pressed, held) : oak_update(&game, pressed, held))) {
+            if (hoenn) birch_end(); else oak_end();
+            oak_on = 0;
             game.fade = 16; game.fade_dir = -1;            /* the bedroom fades in */
             game_set_music(&game, game.map_music);
         }
@@ -249,7 +252,10 @@ static int boot_step(int *intro_on, int *tscreen_on, Title *menu, unsigned press
 static void boot_render(int intro_on, int tscreen_on)
 {
     gfx_frame_begin(title_fb(), NULL);
-    if (oak_on) oak_render(&game, fb, view_w, view_h, view_w);
+    if (oak_on) {
+        if (rom_family(game.world->rom) == FAM_FRLG) oak_render(&game, fb, view_w, view_h, view_w);
+        else birch_render(&game, fb, view_w, view_h, view_w);
+    }
     else if (intro_on) intro_render(&game, fb, view_w, view_h, view_w);
     else if (tscreen_on) title_render(&game, fb, view_w, view_h, view_w);
 }
