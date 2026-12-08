@@ -75,7 +75,7 @@ static int pal_scroll, list_scroll;
 static char filter[64]; static int filter_focus;
 static char status[256]; static uint32_t status_col;
 static int editing; static char edit_key[64], edit_buf[256];
-enum { MODAL_NONE, MODAL_NEWMAP, MODAL_FIND, MODAL_EXPORT, MODAL_IMPORT_TILES, MODAL_IMPORT_PIC };
+enum { MODAL_NONE, MODAL_NEWMAP, MODAL_FIND, MODAL_EXPORT, MODAL_IMPORT_TILES, MODAL_IMPORT_PIC, MODAL_ANIM_EXPORT, MODAL_ANIM_IMPORT };
 static int modal; static char modal_title[256], modal_buf[160];
 static int quit;
 
@@ -575,6 +575,18 @@ static int ts_copy(Tileset *d, const Tileset *s)
     memcpy(d->pix, s->pix, (size_t)s->ntiles * 64); d->ntiles = s->ntiles;
     memcpy(d->meta, s->meta, (size_t)s->nmeta * 16); memcpy(d->attr, s->attr, (size_t)s->nmeta * 4); d->nmeta = s->nmeta;
     memcpy(d->pal, s->pal, sizeof d->pal);
+    tileset_anim_free(d);                                      /* the animations, deep */
+    d->anim_counter = s->anim_counter; d->anim_applied = 0;
+    if (s->nanim && (d->anim = calloc((size_t)s->nanim, sizeof *d->anim))) {
+        int i;
+        for (i = 0; i < s->nanim; i++) {
+            size_t n = (size_t)s->anim[i].nframes * s->anim[i].ntiles * 64;
+            d->anim[i] = s->anim[i];
+            if ((d->anim[i].frames = malloc(n + 1))) memcpy(d->anim[i].frames, s->anim[i].frames, n);
+            else d->anim[i].nframes = 0;
+        }
+        d->nanim = s->nanim;
+    }
     return 0;
 }
 
@@ -746,6 +758,11 @@ static int save_all(void)
                 if (!out[k]) continue;
                 paths[n] = malloc(200); snprintf(paths[n], 200, "tilesets/%.96s.%s", tsets[i].name, ext[k]);
                 names[n] = paths[n]; data[n] = out[k]; lens[n] = ol[k]; n++;
+            }
+            for (k = 0; k < t->nanim && n < 1196; k++) {          /* the animations' frames */
+                if (!(data[n] = tileanim_encode(t, k, sec, &lens[n]))) continue;
+                paths[n] = malloc(240); snprintf(paths[n], 240, "tilesets/%.96s.anim.%.31s.png", tsets[i].name, t->anim[k].name);
+                names[n] = paths[n]; n++;
             }
         }
     if (docs_check_syntax()) { for (i = 0; i < n; i++) { free(paths[i]); free((void *)data[i]); } return -1; }
@@ -1304,6 +1321,7 @@ static void value_text(int idx, char *buf, size_t n)
 }
 
 static int ts_edit_commit(void);
+static void ts_field(int x, int y, int w, const char *key, const char *val);
 static int d_edit_commit(void);
 
 static void commit_edit(void)
@@ -2300,8 +2318,339 @@ static void ts_modal(int m)
     SDL_StartTextInput();
 }
 
+/* ---- tile animations: those of the map's two tilesets, primary first; played on the map with "play" ---- */
+static int ts_anim = -1, anim_play;
+static unsigned anim_tick[2];
+
+static Tileset *anim_owner(int k, const char **name, int *idx)
+{
+    if (k < 0) return NULL;
+    if (k < M->pri.nanim) { *name = maps[cur].lay->pri; *idx = k; return &M->pri; }
+    if (k < M->pri.nanim + M->sec.nanim) { *name = maps[cur].lay->sec; *idx = k - M->pri.nanim; return &M->sec; }
+    return NULL;
+}
+
+/* the map drawn with the animations at their counters, the tiles put back after (the edited tiles stay as they are) */
+static int anim_preview(void)
+{
+    static Uint32 last;
+    Uint32 now = SDL_GetTicks();
+    uint8_t *keep[2] = { NULL, NULL };
+    int s;
+    if (!anim_play || cur < 0) return 0;
+    if (last && now - last < 50) return 0;
+    for (s = 0; s < 2; s++) {
+        Tileset *t = s ? &M->sec : &M->pri;
+        unsigned max = t->anim_counter ? t->anim_counter : 0x10000u;
+        if (!t->nanim || !(keep[s] = malloc((size_t)t->ntiles * 64 + 1))) continue;
+        memcpy(keep[s], t->pix, (size_t)t->ntiles * 64);
+        anim_tick[s] = (anim_tick[s] + (last ? (now - last) * 60 / 1000 : 0)) % max;
+        tileset_anim_apply(t, anim_tick[s], 1);
+    }
+    last = now;
+    render_map();
+    for (s = 0; s < 2; s++) {
+        Tileset *t = s ? &M->sec : &M->pri;
+        if (keep[s]) { memcpy(t->pix, keep[s], (size_t)t->ntiles * 64); free(keep[s]); }
+    }
+    return 1;
+}
+
+/* a new animation over the selected slot's tile: one frame, the tile as it is */
+static void anim_new(void)
+{
+    const char *n;
+    unsigned tidx;
+    uint16_t *e = ts_entry_ptr();
+    Tileset *t;
+    TileAnim *na, *a;
+    int k;
+    if (!e) return;
+    t = tile_owner(*e & 0x3FF, &n, &tidx);
+    if (tidx >= t->ntiles) { say(C_WARN, "the slot's tile is not in a tileset"); return; }
+    push_ts_undo(n);
+    if (!(na = realloc(t->anim, ((size_t)t->nanim + 1) * sizeof *na))) return;
+    t->anim = na;
+    a = &t->anim[t->nanim];
+    memset(a, 0, sizeof *a);
+    for (k = 1; ; k++) {                                       /* a free name */
+        int i;
+        snprintf(a->name, sizeof a->name, "anim%d", k);
+        for (i = 0; i < t->nanim && strcmp(t->anim[i].name, a->name); i++) ;
+        if (i == t->nanim) break;
+    }
+    a->tile = (uint16_t)tidx; a->ntiles = 1; a->every = 16; a->phase = 0; a->nseq = 1; a->seq[0] = 0; a->nframes = 1;
+    if (!(a->frames = malloc(64))) return;
+    memcpy(a->frames, t->pix + (size_t)tidx * 64, 64);
+    t->nanim++;
+    if (!t->anim_counter) t->anim_counter = 640;
+    ts_anim = (t == &M->sec ? M->pri.nanim : 0) + t->nanim - 1;
+    ts_changed(n);
+    say(C_DIM, "animation %s over tile 0x%03X of %s: paint the tile, \"+ frame\" adds what it shows", a->name, *e & 0x3FF, n);
+}
+
+static void anim_remove(int k)
+{
+    const char *n;
+    int i;
+    Tileset *t = anim_owner(k, &n, &i);
+    if (!t) return;
+    push_ts_undo(n);
+    free(t->anim[i].frames);
+    memmove(t->anim + i, t->anim + i + 1, (size_t)(t->nanim - i - 1) * sizeof *t->anim);
+    t->nanim--;
+    ts_anim = -1;
+    ts_changed(n);
+}
+
+/* a frame from the tiles as the tileset has them now; it goes to the end of the sequence */
+static void anim_add_frame(int k)
+{
+    const char *n;
+    int i;
+    Tileset *t = anim_owner(k, &n, &i);
+    TileAnim *a;
+    uint8_t *fr;
+    if (!t) return;
+    a = &t->anim[i];
+    if (a->nframes >= 255 || a->nseq >= sizeof a->seq) { say(C_WARN, "%s has as many frames as it can", a->name); return; }
+    if (a->tile + a->ntiles > t->ntiles) return;
+    push_ts_undo(n);
+    a = &t->anim[i];
+    if (!(fr = realloc(a->frames, ((size_t)a->nframes + 1) * a->ntiles * 64))) return;
+    a->frames = fr;
+    memcpy(a->frames + (size_t)a->nframes * a->ntiles * 64, t->pix + (size_t)a->tile * 64, (size_t)a->ntiles * 64);
+    a->seq[a->nseq++] = a->nframes++;
+    ts_changed(n);
+}
+
+/* a frame into the tiles, to see or paint it ("+ frame" keeps the painted one as a new frame) */
+static void anim_show_frame(int k, int f)
+{
+    const char *n;
+    int i;
+    Tileset *t = anim_owner(k, &n, &i);
+    TileAnim *a;
+    if (!t) return;
+    a = &t->anim[i];
+    if (f >= a->nframes || a->tile + a->ntiles > t->ntiles) return;
+    if (!memcmp(t->pix + (size_t)a->tile * 64, a->frames + (size_t)f * a->ntiles * 64, (size_t)a->ntiles * 64)) return;
+    push_ts_undo(n);
+    a = &t->anim[i];
+    memcpy(t->pix + (size_t)a->tile * 64, a->frames + (size_t)f * a->ntiles * 64, (size_t)a->ntiles * 64);
+    ts_changed(n);
+}
+
+static int anim_export(const char *path)
+{
+    const char *n;
+    int i;
+    Tileset *t = anim_owner(ts_anim, &n, &i);
+    size_t len;
+    uint8_t *png;
+    FILE *f;
+    if (!t) return -1;
+    if (!(png = tileanim_encode(t, i, t == &M->sec, &len))) return -1;
+    if (!(f = fopen(path, "wb")) || fwrite(png, 1, len, f) != len) { say(C_WARN, "could not write %s", path); if (f) fclose(f); free(png); return -1; }
+    fclose(f); free(png);
+    say(C_DIM, "%u frames of %s written to %s (16 tiles wide, the frames one under the other)", t->anim[i].nframes, t->anim[i].name, path);
+    return 0;
+}
+
+static int anim_import(const char *path)
+{
+    const char *n;
+    int i, inexact;
+    Tileset *t = anim_owner(ts_anim, &n, &i);
+    TileAnim *a;
+    uint16_t *e = ts_entry_ptr();
+    unsigned pal = e ? *e >> 12 : 0, rows, nf, f, q, y;
+    uint32_t w, h;
+    uint8_t *img, *fr;
+    const char *pn;
+    if (!t) return -1;
+    a = &t->anim[i];
+    rows = (a->ntiles + 15u) / 16u;
+    if (!(img = png_to_idx(path, pal_owner(pal, &pn)->pal[pal], &w, &h, &inexact))) { say(C_WARN, "could not read %s", path); return -1; }
+    if (w != 128 || !h || h % (rows * 8)) { say(C_WARN, "%s is %ux%u: 128 wide, %u pixels high per frame", path, w, h, rows * 8); free(img); return -1; }
+    nf = h / (rows * 8);
+    if (nf > 255) nf = 255;
+    if (!(fr = malloc((size_t)nf * a->ntiles * 64 + 1))) { free(img); return -1; }
+    for (f = 0; f < nf; f++)
+        for (q = 0; q < a->ntiles; q++)
+            for (y = 0; y < 8; y++) memcpy(fr + ((size_t)f * a->ntiles + q) * 64 + y * 8, img + ((size_t)f * rows * 8 + (q / 16) * 8 + y) * 128 + (q % 16) * 8, 8);
+    free(img);
+    push_ts_undo(n);
+    a = &t->anim[i];
+    free(a->frames); a->frames = fr; a->nframes = (uint8_t)nf;
+    for (q = 0; q < a->nseq; q++) if (a->seq[q] >= nf) a->seq[q] = 0;
+    ts_changed(n);
+    say(inexact ? C_WARN : C_DIM, "%u frames of %s read from %s%s", nf, a->name, path, inexact ? " - some colours are not in the palette" : "");
+    return 0;
+}
+
+/* the animation fields: "A:<k>:<field>"; the counter "AC:<0|1>" */
+static int anim_commit(void)
+{
+    const char *n;
+    int i, k;
+    char *end, field[16];
+    Tileset *t;
+    TileAnim *a, old;
+    long v;
+    if (!strncmp(edit_key, "AC:", 3)) {
+        t = edit_key[3] == '1' ? &M->sec : &M->pri;
+        n = edit_key[3] == '1' ? maps[cur].lay->sec : maps[cur].lay->pri;
+        v = strtol(edit_buf, &end, 0);
+        if (*end || v < 1 || v > 65535) { say(C_WARN, "the counter runs 1-65535 ticks before it starts again"); return 1; }
+        if ((unsigned)v == t->anim_counter) return 1;
+        push_ts_undo(n); t->anim_counter = (unsigned)v; ts_changed(n);
+        return 1;
+    }
+    if (strncmp(edit_key, "A:", 2)) return 0;
+    k = atoi(edit_key + 2);
+    if (!(t = anim_owner(k, &n, &i)) || !strchr(edit_key + 2, ':')) return 1;
+    snprintf(field, sizeof field, "%s", strchr(edit_key + 2, ':') + 1);
+    a = &t->anim[i]; old = *a;
+    if (!strcmp(field, "name")) {
+        const char *c;
+        int j;
+        for (c = edit_buf; *c && (isalnum((unsigned char)*c) || *c == '_'); c++) ;
+        if (*c || !edit_buf[0] || strlen(edit_buf) >= sizeof a->name) { say(C_WARN, "a name: letters, digits and _"); return 1; }
+        for (j = 0; j < t->nanim; j++) if (j != i && !strcmp(t->anim[j].name, edit_buf)) { say(C_WARN, "%s has an animation %s already", n, edit_buf); return 1; }
+        if (!strcmp(a->name, edit_buf)) return 1;
+        push_ts_undo(n); a = &t->anim[i];
+        snprintf(a->name, sizeof a->name, "%.31s", edit_buf);
+    } else if (!strcmp(field, "frames")) {
+        uint8_t seq[64];
+        int ns = 0;
+        const char *c = edit_buf;
+        while (*c) {
+            while (*c == ' ' || *c == ',') c++;
+            if (!*c) break;
+            v = strtol(c, &end, 10);
+            if (end == c || v < 0 || v >= a->nframes || ns >= 64) { say(C_WARN, "frames: numbers 0-%d, separated by commas (at most 64)", a->nframes - 1); return 1; }
+            seq[ns++] = (uint8_t)v; c = end;
+        }
+        if (!ns) { say(C_WARN, "at least one frame"); return 1; }
+        if (ns == a->nseq && !memcmp(seq, a->seq, (size_t)ns)) return 1;
+        push_ts_undo(n); a = &t->anim[i];
+        memcpy(a->seq, seq, (size_t)ns); a->nseq = (uint8_t)ns;
+    } else {
+        unsigned tilemax = t->ntiles;
+        v = strtol(edit_buf, &end, 0);
+        if (*end || !edit_buf[0] || v < 0) { say(C_WARN, "a number"); return 1; }
+        if (!strcmp(field, "every") && (v < 1 || v > 65535)) { say(C_WARN, "every 1-65535 ticks (60 a second)"); return 1; }
+        if (!strcmp(field, "phase") && v >= a->every) { say(C_WARN, "the phase is below every (%u)", a->every); return 1; }
+        if (!strcmp(field, "tile") && (unsigned long)v + a->ntiles > tilemax) { say(C_WARN, "tiles %ld-%ld are not all in %s (%u tiles)", v, v + a->ntiles - 1, n, tilemax); return 1; }
+        if (!strcmp(field, "tiles") && (v < 1 || (unsigned long)a->tile + (unsigned long)v > tilemax)) { say(C_WARN, "1 to %u tiles from tile %u", tilemax - a->tile, a->tile); return 1; }
+        push_ts_undo(n); a = &t->anim[i];
+        if (!strcmp(field, "every")) { a->every = (uint16_t)v; a->phase %= a->every; }
+        else if (!strcmp(field, "phase")) a->phase = (uint16_t)v;
+        else if (!strcmp(field, "tile")) a->tile = (uint16_t)v;
+        else if (!strcmp(field, "tiles") && v != a->ntiles) {    /* each frame keeps its first tiles; new ones as the tileset has them */
+            uint8_t *fr = malloc((size_t)a->nframes * (size_t)v * 64 + 1);
+            unsigned f, keepn = (unsigned)v < a->ntiles ? (unsigned)v : a->ntiles;
+            if (!fr) return 1;
+            for (f = 0; f < a->nframes; f++) {
+                memcpy(fr + (size_t)f * (size_t)v * 64, a->frames + (size_t)f * a->ntiles * 64, (size_t)keepn * 64);
+                if ((unsigned)v > keepn) memcpy(fr + ((size_t)f * (size_t)v + keepn) * 64, t->pix + ((size_t)a->tile + keepn) * 64, ((size_t)v - keepn) * 64);
+            }
+            free(a->frames); a->frames = fr; a->ntiles = (uint16_t)v;
+        }
+    }
+    (void)old;
+    ts_changed(n);
+    return 1;
+}
+
+static void anim_modal(int m)
+{
+    const char *n;
+    int i;
+    Tileset *t = anim_owner(ts_anim, &n, &i);
+    if (!t) return;
+    modal = m;
+    snprintf(modal_buf, sizeof modal_buf, "%.100s.anim.%.40s.png", n, t->anim[i].name);
+    snprintf(modal_title, sizeof modal_title, "%s the frames of %s (16 tiles wide, the frames one under the other)",
+             m == MODAL_ANIM_EXPORT ? "export" : "import", t->anim[i].name);
+    SDL_StartTextInput();
+}
+
+/* the list of animations with their fields, in the tileset view from y on */
+static void draw_anims(int x0, int y)
+{
+    int k, n = M->pri.nanim + M->sec.nanim, x, s;
+    char key[32], val[300];
+    dbg_text(&scr, x0, y + 6, S, C_TEXT, "tile animations");
+    x = x0 + dbg_text_w("tile animations", S) + 16;
+    if (button(x, y, dbg_text_w("+ anim", S) + 16, 22, "+ anim", 0)) { anim_new(); return; }
+    x += dbg_text_w("+ anim", S) + 22;
+    if (n && button(x, y, 70, 22, anim_play ? "stop" : "play", anim_play)) { anim_play = !anim_play; if (!anim_play) render_map(); }
+    x += 82;
+    for (s = 0; s < 2; s++) {                                  /* the counters */
+        Tileset *t = s ? &M->sec : &M->pri;
+        if (!t->nanim) continue;
+        dbg_textf(&scr, x, y + 6, 1, C_DIM, "%s counter", s ? "2nd" : "1st");
+        snprintf(key, sizeof key, "AC:%d", s); snprintf(val, sizeof val, "%u", t->anim_counter);
+        ts_field(x + 76, y, 70, key, val);
+        x += 160;
+    }
+    y += 28;
+    if (!n) { dbg_text(&scr, x0, y + 4, 1, C_DIM, "none: \"+ anim\" makes one over the selected slot's tile"); return; }
+    for (k = 0; k < n && y + 22 < fbh - BOT_H; k++) {
+        const char *tn;
+        int i;
+        Tileset *t = anim_owner(k, &tn, &i);
+        TileAnim *a = &t->anim[i];
+        unsigned base = t == &M->sec ? (unsigned)M->prim_tiles : 0, q;
+        int cx = x0;
+        if (k == ts_anim) dbg_fill(&scr, x0 - 4, y - 2, fbw - RIGHT_W - x0 - 12, 26, RGB(34, 38, 48));
+        else if (inside(x0 - 4, y - 2, 30, 26) && clicked) { clicked = 0; ts_anim = k; }
+        if (button(cx, y, 22, 22, k == ts_anim ? ">" : "", k == ts_anim)) ts_anim = k;
+        cx += 28;
+#define AFIELD(f, w, fmt, ...) do { snprintf(key, sizeof key, "A:%d:" f, k); snprintf(val, sizeof val, fmt, __VA_ARGS__); ts_field(cx, y, w, key, val); cx += (w) + 4; } while (0)
+        AFIELD("name", 200, "%s", a->name);
+        dbg_textf(&scr, cx, y + 6, 1, C_DIM, "tile 0x%03X", base + a->tile); cx += 70;
+        AFIELD("tile", 54, "%u", a->tile);
+        dbg_text(&scr, cx, y + 6, 1, C_DIM, "tiles"); cx += 36;
+        AFIELD("tiles", 44, "%u", a->ntiles);
+        dbg_text(&scr, cx, y + 6, 1, C_DIM, "every"); cx += 36;
+        AFIELD("every", 44, "%u", a->every);
+        dbg_text(&scr, cx, y + 6, 1, C_DIM, "at"); cx += 18;
+        AFIELD("phase", 40, "%u", a->phase);
+        val[0] = 0;
+        for (q = 0; q < a->nseq; q++) snprintf(val + strlen(val), sizeof val - strlen(val), "%s%u", q ? "," : "", a->seq[q]);
+        snprintf(key, sizeof key, "A:%d:frames", k);
+        dbg_text(&scr, cx, y + 6, 1, C_DIM, "frames"); cx += 44;
+        { char v2[300]; snprintf(v2, sizeof v2, "%s", val); ts_field(cx, y, 150, key, v2); }
+#undef AFIELD
+        cx += 156;
+        if (button(cx, y, 22, 22, "x", 0)) { anim_remove(k); return; }
+        y += 28;
+        if (k == ts_anim) {                                    /* the frames, and what to do with them */
+            int f;
+            cx = x0 + 28;
+            dbg_textf(&scr, cx, y + 6, 1, C_DIM, "%u frames of %s; show one in the tiles:", a->nframes, tn);
+            cx += 250;
+            for (f = 0; f < a->nframes && cx + 30 < fbw - RIGHT_W - 300; f++) {
+                char b[12];
+                snprintf(b, sizeof b, "%d", f);
+                if (button(cx, y, 26, 22, b, 0)) anim_show_frame(k, f);
+                cx += 30;
+            }
+            cx += 8;
+            if (button(cx, y, 80, 22, "+ frame", 0)) { anim_add_frame(k); return; }
+            if (button(cx + 86, y, 70, 22, "export", 0)) anim_modal(MODAL_ANIM_EXPORT);
+            if (button(cx + 162, y, 70, 22, "import", 0)) anim_modal(MODAL_ANIM_IMPORT);
+            y += 28;
+        }
+    }
+}
+
 static int ts_edit_commit(void)                         /* the tileset's text fields; 1 when handled */
 {
+    if (anim_commit()) return 1;
     if (!strcmp(edit_key, "T:beh")) {
         char *end;
         long v = pack_behavior_id(edit_buf);
@@ -2464,6 +2813,7 @@ static void draw_tset_view(void)
         dbg_textf(&scr, x, y + 76, 1, C_DIM, "colour %d", ts_color);
         if (ts_color) ts_field(x + 60, y + 72, 120, "P:col", buf);
     }
+    draw_anims(x0, y + 220);
 }
 
 static void draw_tset_panel(void)
@@ -3223,6 +3573,8 @@ static void modal_done(void)
     if (m == MODAL_EXPORT) ts_export_tiles(modal_buf);
     if (m == MODAL_IMPORT_TILES) ts_import_tiles(modal_buf);
     if (m == MODAL_IMPORT_PIC) ts_import_picture(modal_buf);
+    if (m == MODAL_ANIM_EXPORT) anim_export(modal_buf);
+    if (m == MODAL_ANIM_IMPORT) anim_import(modal_buf);
     if (m == MODAL_FIND && cur_doc()) {
         snprintf(find_text, sizeof find_text, "%.127s", modal_buf);
         if (doc_find(cur_doc(), find_text, 0)) say(C_WARN, "not found: %s", find_text);
@@ -3626,6 +3978,69 @@ static int selftest(void)
             if (!ok) fprintf(stderr, "selftest: picture import failed\n");
             ts_slot = 0;
         }
+        {   /* tile animations: fields edited (bad values refused), the frames out and in again, a new animation with
+               a second frame, played without leaving a trace, the copy in Route 1, saved and loaded again */
+            char tp[1300];
+            Tileset back2;
+            uint8_t *keep;
+            int fl = -1, i, na;
+            for (i = 0; i < t->nanim; i++) if (!strcmp(t->anim[i].name, "flower")) fl = i;
+            ok &= t->nanim == 3 && fl >= 0;
+            if (fl >= 0) {
+                ts_anim = fl;
+#define ASET(f, v) do { editing = 1; snprintf(edit_key, sizeof edit_key, "A:%d:%s", fl, f); snprintf(edit_buf, sizeof edit_buf, "%s", v); commit_edit(); } while (0)
+                ASET("every", "8");
+                ASET("frames", "0,1,2,9");                     /* refused: there is no frame 9 */
+                ASET("phase", "8");                            /* refused: not below every */
+                ASET("frames", "0, 2,4");
+                ok &= t->anim[fl].every == 8 && t->anim[fl].phase == 2 && t->anim[fl].nseq == 3 && t->anim[fl].seq[1] == 2;
+                ok &= maps[r1].m.pri.nanim == 3 && maps[r1].m.pri.anim[fl].every == 8;
+                snprintf(tp, sizeof tp, "%s.test-anim.png", pack_path);
+                ok &= !anim_export(tp) && !anim_import(tp) && t->anim[fl].nframes == 5;
+                remove(tp);
+                if ((keep = malloc((size_t)t->ntiles * 64))) {   /* playing changes nothing */
+                    memcpy(keep, t->pix, (size_t)t->ntiles * 64);
+                    anim_play = 1; anim_tick[0] = 30;
+                    ok &= anim_preview() == 1 && !memcmp(keep, t->pix, (size_t)t->ntiles * 64);
+                    anim_play = 0;
+                    free(keep);
+                }
+            }
+            if (!ok) fprintf(stderr, "selftest: animation fields failed\n");
+            ts_meta = (unsigned)M->prim_meta + 1; ts_slot = 0;   /* a new one over a secondary tile */
+            na = ts2->nanim;
+            anim_new();
+            ok &= ts2->nanim == na + 1 && ts_anim == t->nanim + na && !strcmp(ts2->anim[na].name, na ? ts2->anim[na].name : "anim1");
+            if (ts2->nanim == na + 1) {
+                TileAnim *a = &ts2->anim[na];
+                a->tile = a->tile;                             /* the tile, painted, becomes frame 1 */
+                push_ts_undo(maps[pt].lay->sec);
+                ts2->pix[(size_t)ts2->anim[na].tile * 64] ^= 1;
+                ts_changed(maps[pt].lay->sec);
+                anim_add_frame(ts_anim);
+                a = &ts2->anim[na];
+                ok &= a->nframes == 2 && a->nseq == 2 && a->frames[64] == ts2->pix[(size_t)a->tile * 64] && a->frames[0] != a->frames[64];
+                anim_show_frame(ts_anim, 0);
+                ok &= ts2->pix[(size_t)a->tile * 64] == a->frames[0];
+                editing = 1; snprintf(edit_key, sizeof edit_key, "A:%d:tiles", ts_anim); snprintf(edit_buf, sizeof edit_buf, "2"); commit_edit();
+                editing = 1; snprintf(edit_key, sizeof edit_key, "A:%d:name", ts_anim); snprintf(edit_buf, sizeof edit_buf, "blink"); commit_edit();
+                a = &ts2->anim[na];
+                ok &= a->ntiles == 2 && !strcmp(a->name, "blink");
+            }
+#undef ASET
+            if (!ok) fprintf(stderr, "selftest: new animation failed\n");
+            if (save_all()) ok = 0;
+            memset(&back2, 0, sizeof back2);
+            ok &= !pack_tileset(W.pack, maps[pt].lay->pri, &back2) && back2.nanim == 3 && back2.anim_counter == 640 &&
+                  fl >= 0 && back2.anim[fl].every == 8 && back2.anim[fl].nseq == 3 && back2.anim[fl].nframes == 5 &&
+                  !memcmp(back2.anim[fl].frames, t->anim[fl].frames, (size_t)5 * 4 * 64);
+            tileset_free(&back2);
+            ok &= !pack_tileset(W.pack, maps[pt].lay->sec, &back2) && back2.nanim == na + 1 && !strcmp(back2.anim[na].name, "blink") &&
+                  back2.anim[na].nframes == 2 && back2.anim[na].ntiles == 2;
+            tileset_free(&back2);
+            if (!ok) fprintf(stderr, "selftest: saving animations failed\n");
+            ts_anim = -1;
+        }
         set_mode(MODE_TILES);
     }
     /* data: Bulbasaur's HP 45 -> 50, second type -> TYPE_FIRE (a made-up type is refused), a learnset entry added
@@ -3720,7 +4135,7 @@ static int selftest(void)
 /* --roundtrip: every map file, read and written back by the serialiser, must come out identical */
 static int roundtrip(void)
 {
-    int i, k, same = 0, diff = 0, ldiff = 0, tdiff = 0, ntset = 0, extdiff[4] = { 0, 0, 0, 0 };
+    int i, k, same = 0, diff = 0, ldiff = 0, tdiff = 0, ntset = 0, extdiff[5] = { 0, 0, 0, 0, 0 }, nanims = 0;
     for (i = 0; i < nmaps; i++) {
         char rel[160], *out;
         uint8_t *src;
@@ -3758,6 +4173,15 @@ static int roundtrip(void)
                     if ((f || out[e]) && (!f || !out[e] || fl != ol3[e] || memcmp(f, out[e], fl))) { bad++; extdiff[e]++; }
                     free(f); free(out[e]);
                 }
+                for (e = 0; e < ts.nanim; e++) {               /* the animations' frames */
+                    char tr[240];
+                    uint8_t *png = tileanim_encode(&ts, e, k, &ol3[0]);
+                    snprintf(tr, sizeof tr, "tilesets/%.96s.anim.%.31s.png", tn, ts.anim[e].name);
+                    f = pack_read(W.pack, tr, &fl);
+                    nanims++;
+                    if (!f || !png || fl != ol3[0] || memcmp(f, png, fl)) { bad++; extdiff[4]++; }
+                    free(f); free(png);
+                }
                 if (bad) tdiff++;
                 tileset_free(&ts);
             }
@@ -3768,7 +4192,7 @@ static int roundtrip(void)
         free(out); free(src);
     }
     printf("map files: %d identical, %d differ; layout files differing: %d; tilesets: %d, %d differ\n", same, diff, ldiff, ntset, tdiff);
-    printf("tileset files differing: png %d, meta %d, attr %d, lua %d\n", extdiff[0], extdiff[1], extdiff[2], extdiff[3]);
+    printf("tileset files differing: png %d, meta %d, attr %d, lua %d; animation frames %d of %d\n", extdiff[0], extdiff[1], extdiff[2], extdiff[3], extdiff[4], nanims);
     for (i = 0; i < ntsets; i++) tsets[i].dirty = 0;
     return diff != 0 || ldiff != 0 || tdiff != 0;
 }
@@ -3855,7 +4279,7 @@ int main(int argc, char **argv)
     SDL_StopTextInput();
     while (!quit) {
         SDL_Event e;
-        int got = SDL_WaitEventTimeout(&e, 100);
+        int got = SDL_WaitEventTimeout(&e, anim_play ? 40 : 100);
         clicked = rclicked = 0;
         while (got) {
             redraw = 1;
@@ -3902,6 +4326,7 @@ int main(int argc, char **argv)
             if (want && !SDL_IsTextInputActive()) SDL_StartTextInput();
             if (!want && SDL_IsTextInputActive()) SDL_StopTextInput();
         }
+        if (anim_preview()) redraw = 1;
         if (!redraw || !fb) continue;
         draw();
         if (!tex || texw != fbw || texh != fbh) {

@@ -41,7 +41,12 @@ distributed** (`packs/` is in `.gitignore`). A mod pack that only contains its o
       layouts/<LAYOUT_ID>.lua   size, border, tilesets
       tilesets/<TILESET>.png    tiles, indexed PNG (palette index 0-15 per pixel), 16 tiles per row
       tilesets/<TILESET>.lua    palettes, behaviour names used by the attribute table (MB_* names; values without
-                                a name as numbers, e.g. "0x70")
+                                a name as numbers, e.g. "0x70"); tile animations: anim_counter (the tileset's tick
+                                counter wraps there) and anims = { { name, tile, tiles, every, phase, frames } }:
+                                every `every` ticks at `phase`, frame frames[(counter / every) % #frames + 1] covers
+                                tiles tile..tile+tiles-1 (numbered within the tileset); 60 ticks a second
+      tilesets/<TILESET>.anim.<NAME>.png  an animation's frames: indexed, 16 tiles wide per frame, the frames one
+                                under the other (FireRed/LeafGreen: water, flowers, sand, fountains, steam, doors)
       tilesets/<TILESET>.meta   metatiles: u16[8] each (2 layers x 4 tiles: tile | hflip<<10 | vflip<<11 | pal<<12)
       tilesets/<TILESET>.attr   u32 per metatile: behaviour index (into the .lua's list) | encounter type << 24 |
                                 layer type << 29

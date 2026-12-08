@@ -14,6 +14,7 @@
 #include "../src/romread.h"
 #include "../src/gen3text.h"
 #include "../src/packbuild.h"
+#include "../src/pack.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +27,7 @@
 #define MKDIR(p) mkdir(p, 0755)
 #endif
 
-static const char *const behavior_names[512] = {
+static const char *const behavior_names[512] __attribute__((unused)) = {
 #include "../src/behavior_names.inc"
 };
 
@@ -213,71 +214,88 @@ static void hexcol(Out *f, uint32_t c) { oprintf(f, "\"#%02x%02x%02x\"", c & 0xF
 
 static uint32_t done_ts[512]; static int ndone_ts;
 
+/* FireRed/LeafGreen tile animations (pret pokefirered src/tileset_anims.c): the tileset's callback names the set;
+   the frames come from the frame table, a pointer per step (Celadon Gym's flowers go 0, 1, 2, 1). tile is counted
+   within the tileset (secondary ones start at 640 in VRAM). */
+static const struct { const char *init, *table, *name; uint16_t tile, ntiles, every, phase, counter; uint8_t nseq; } frlg_anims[] = {
+    { "InitTilesetAnim_General", "sTilesetAnims_General_SandWatersEdge", "sand_waters_edge", 464, 18, 8, 0, 640, 8 },
+    { "InitTilesetAnim_General", "sTilesetAnims_General_Water_Current_LandWatersEdge", "water", 416, 48, 16, 1, 640, 8 },
+    { "InitTilesetAnim_General", "sTilesetAnims_General_Flower", "flower", 508, 4, 16, 2, 640, 5 },
+    { "InitTilesetAnim_CeladonCity", "sTilesetAnims_CeladonCity_Fountain", "fountain", 744 - 640, 8, 12, 0, 120, 5 },
+    { "InitTilesetAnim_SilphCo", "sTilesetAnims_SilphCo_Fountain", "fountain", 976 - 640, 8, 10, 0, 160, 4 },
+    { "InitTilesetAnim_MtEmber", "sTilesetAnims_MtEmber_Steam", "steam", 896 - 640, 8, 16, 0, 256, 4 },
+    { "InitTilesetAnim_VermilionGym", "sTilesetAnims_VermilionGym_MotorizedDoor", "door", 880 - 640, 7, 2, 0, 240, 2 },
+    { "InitTilesetAnim_CeladonGym", "sTilesetAnims_CeladonGym_Flowers", "flowers", 739 - 640, 4, 16, 0, 256, 4 },
+};
+
+static void tileset_anims(uint32_t off, Tileset *t)
+{
+    size_t i;
+    uint32_t cb1 = off + 0x14 <= rom.size ? rom_u32(&rom, off + 0x10) : 0, cb2 = off + 0x18 <= rom.size ? rom_u32(&rom, off + 0x14) : 0;
+    if (rom_family(&rom) == FAM_RS || !sym) return;
+    for (i = 0; i < sizeof frlg_anims / sizeof *frlg_anims; i++) {
+        uint32_t init, table, ptrs[64];
+        unsigned k, f;
+        TileAnim *a, *na;
+        if (symmap_lookup(sym, frlg_anims[i].init, &init) || (cb1 != (init | 0x08000001u) && cb2 != (init | 0x08000001u))) continue;
+        if (symmap_lookup(sym, frlg_anims[i].table, &table)) { fprintf(stderr, "warning: %s not in the symbol map\n", frlg_anims[i].table); continue; }
+        if (!(na = realloc(t->anim, ((size_t)t->nanim + 1) * sizeof *t->anim))) die("out of memory");
+        t->anim = na;
+        a = &t->anim[t->nanim];
+        memset(a, 0, sizeof *a);
+        snprintf(a->name, sizeof a->name, "%s", frlg_anims[i].name);
+        a->tile = frlg_anims[i].tile; a->ntiles = frlg_anims[i].ntiles; a->every = frlg_anims[i].every; a->phase = frlg_anims[i].phase;
+        t->anim_counter = frlg_anims[i].counter;
+        for (k = 0; k < frlg_anims[i].nseq; k++) {             /* the distinct frames, in the order they first come */
+            uint32_t pf = ptr_at(table + k * 4);
+            if (pf == 0xFFFFFFFFu || pf + (uint32_t)a->ntiles * 32 > rom.size) die("bad tile animation frame");
+            for (f = 0; f < a->nframes && ptrs[f] != pf; f++) ;
+            if (f == a->nframes) ptrs[a->nframes++] = pf;
+            a->seq[a->nseq++] = (uint8_t)f;
+        }
+        if (!(a->frames = malloc((size_t)a->nframes * a->ntiles * 64))) die("out of memory");
+        for (f = 0; f < a->nframes; f++)                       /* 4bpp, low nibble first */
+            for (k = 0; k < (unsigned)a->ntiles * 32; k++) {
+                uint8_t b = rom.data[ptrs[f] + k];
+                a->frames[(size_t)f * a->ntiles * 64 + k * 2] = b & 15;
+                a->frames[(size_t)f * a->ntiles * 64 + k * 2 + 1] = b >> 4;
+            }
+        if (a->tile + a->ntiles > t->ntiles) fprintf(stderr, "warning: animation %s goes past the tileset's %u tiles\n", a->name, t->ntiles);
+        t->nanim++;
+    }
+}
+
+static uint32_t done_ts[512]; static int ndone_ts;
+
 static void write_tileset(uint32_t off, const Tileset *t, int secondary)
 {
     const char *name = data_name(off, "Tileset");
+    static const char *const ext[4] = { "png", "meta", "attr", "lua" };
     char rel[1400];
-    unsigned rows = (t->ntiles + 15) / 16, i, x, y;
-    uint8_t *img;
-    const char *used[512];
-    static char unnamed[512][8];
-    int nused = 0, idx_of[512];
-    Out *f;
-    for (i = 0; i < (unsigned)ndone_ts; i++) if (done_ts[i] == off) return;
+    uint8_t *out[4];
+    size_t len[4];
+    Tileset c = *t;
+    int i;
+    for (i = 0; i < ndone_ts; i++) if (done_ts[i] == off) return;
     if (ndone_ts < 512) done_ts[ndone_ts++] = off;
-
-    /* tiles: indexed PNG, 16 tiles per row; its palette is only a preview */
-    img = calloc((size_t)128 * rows * 8 + 1, 1);
-    if (!img) die("out of memory");
-    for (i = 0; i < t->ntiles; i++)
-        for (y = 0; y < 8; y++)
-            for (x = 0; x < 8; x++)
-                img[((i / 16) * 8 + y) * 128 + (i % 16) * 8 + x] = t->pix[i * 64 + y * 8 + x];
-    if (rows) {
-        size_t n = 0;
-        uint8_t *png = png_encode_indexed(img, 128, rows * 8, t->pal[secondary ? 7 : 0], 16, 1, &n);
-        if (!png) die("cannot encode tileset png");
-        snprintf(rel, sizeof rel, "tilesets/%s.png", name);
+    c.anim = NULL; c.nanim = 0; c.anim_counter = 0;
+    tileset_anims(off, &c);
+    if (tileset_encode(&c, secondary, out, len)) die("cannot encode a tileset");
+    for (i = 0; i < 4; i++) {
+        if (!out[i]) continue;                                 /* no tiles: no png */
+        snprintf(rel, sizeof rel, "tilesets/%s.%s", name, ext[i]);
+        put_file(rel, out[i], len[i]);
+        free(out[i]);
+    }
+    for (i = 0; i < c.nanim; i++) {
+        size_t n;
+        uint8_t *png = tileanim_encode(&c, i, secondary, &n);
+        if (!png) die("cannot encode tile animation");
+        snprintf(rel, sizeof rel, "tilesets/%s.anim.%s.png", name, c.anim[i].name);
         put_file(rel, png, n);
         free(png);
     }
-    free(img);
-
-    /* metatiles */
-    snprintf(rel, sizeof rel, "tilesets/%s.meta", name);
-    f = open_out(rel);
-    for (i = 0; i < t->nmeta * 8; i++) { oputc(f, t->meta[i] & 0xFF); oputc(f, t->meta[i] >> 8); }
-    close_out(f);
-
-    /* attributes: behaviour index into the name list | encounter << 24 | layer << 29 */
-    for (i = 0; i < 512; i++) idx_of[i] = -1;
-    snprintf(rel, sizeof rel, "tilesets/%s.attr", name);
-    f = open_out(rel);
-    for (i = 0; i < t->nmeta; i++) {
-        uint32_t a = t->attr[i], beh = a & 0x1FF, v;
-        if (idx_of[beh] < 0) {                                 /* unnamed values as numbers: "0x8A" */
-            idx_of[beh] = nused;
-            if (behavior_names[beh]) used[nused] = behavior_names[beh];
-            else { snprintf(unnamed[nused], sizeof unnamed[nused], "0x%02X", (unsigned)beh); used[nused] = unnamed[nused]; }
-            nused++;
-        }
-        v = (uint32_t)idx_of[beh] | (a & 0x07000000u) | (a & 0x60000000u);
-        oputc(f, v & 0xFF); oputc(f, (v >> 8) & 0xFF); oputc(f, (v >> 16) & 0xFF); oputc(f, v >> 24);
-    }
-    close_out(f);
-
-    snprintf(rel, sizeof rel, "tilesets/%s.lua", name);
-    f = open_out(rel);
-    oprintf(f, "return {\n  secondary = %s, tiles = %u, metatiles = %u,\n  palettes = {\n", secondary ? "true" : "false", t->ntiles, t->nmeta);
-    for (i = 0; i < 16; i++) {
-        oprintf(f, "    {");
-        for (x = 0; x < 16; x++) { hexcol(f, t->pal[i][x]); oprintf(f, "%s", x < 15 ? "," : ""); }
-        oprintf(f, "},\n");
-    }
-    oprintf(f, "  },\n  behaviours = {");
-    for (i = 0; i < (unsigned)nused; i++) oprintf(f, "%s\"%s\"", i ? ", " : "", used[i]);
-    oprintf(f, "},\n}\n");
-    close_out(f);
+    tileset_anim_free(&c);
 }
 
 /* ---- layouts and maps ------------------------------------------------------------- */

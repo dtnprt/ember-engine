@@ -13,6 +13,15 @@
 enum { DIR_NONE, DIR_SOUTH, DIR_NORTH, DIR_WEST, DIR_EAST };     /* same numbering as MapConnection */
 enum { LAYER_NORMAL, LAYER_COVERED, LAYER_SPLIT };
 
+/* a tile animation (water, flowers, fountains): every `every` ticks of the tileset's counter, at `phase`, frame
+   seq[(counter / every) % nseq] is copied over tiles tile..tile+ntiles-1 (numbered within the tileset) */
+typedef struct {
+    char      name[32];
+    uint16_t  tile, ntiles, every, phase;
+    uint8_t   nseq, nframes, seq[64];
+    uint8_t  *frames;              /* nframes * ntiles * 64 bytes, 8bpp indices */
+} TileAnim;
+
 typedef struct {
     uint8_t  *pix;                 /* 8bpp palette indices, 64 bytes per 8x8 tile */
     unsigned  ntiles;
@@ -20,6 +29,9 @@ typedef struct {
     uint16_t *meta;                /* metatiles: u16[8] each (2 layers x 4 tiles) */
     uint32_t *attr;                /* per metatile, engine layout: behaviour (0-8), encounter (24-26), layer type (29-30) */
     unsigned  nmeta;
+    TileAnim *anim;                /* tile animations (packs only), anim_counter: the counter wraps there */
+    int       nanim, anim_applied;
+    unsigned  anim_counter;
 } Tileset;
 
 typedef struct { int dir, offset, group, num, w, h; uint16_t *grid; } Connection;
@@ -102,6 +114,8 @@ int      world_surf_blob(const World *w, Sprite *s);
 int      world_doors(const World *w, DoorGfx **doors);
 void     sprite_free(Sprite *s);
 void     map_free(Map *m);
+void     tileset_anim_free(Tileset *t);
+void     tileset_anim_apply(Tileset *t, unsigned counter, int all);
 
 /* Raw map block (metatile | collision<<10 | elevation<<12) at map coordinates; follows
  * connections for coordinates outside the map. Returns 0xFFFF if undefined. */

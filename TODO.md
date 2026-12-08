@@ -199,7 +199,9 @@ Spec: docs/pack-format.md. ROM knowledge only in the converter (ember-pack); pac
   - [x] data editor: keys that other records have are added (moves for a party member, item, double), optional ones removed
   - [x] PNG: tiles exported as an indexed sheet and read back; a picture into a metatile layer or as new metatiles
         (equal and flipped tiles reused), also by dropping it on the window
-  - [ ] tile animations (water, flowers; the engine does not animate tiles yet)
+  - [x] tile animations: ember-pack takes FireRed/LeafGreen's from the ROM (packer 3), the game plays them with the
+        GBA's counters (tools/animtest), the editor lists, plays, edits and makes them, frames through PNG
+  - [ ] tile animations of Ruby/Sapphire (more of them, some with changing targets and palette effects)
 - [x] debug tools in the game (src/debug.c): F3 info + collision/event view, F4 menu (warp, noclip, no wild,
       heal, give/take Pokémon and items, level, species, moves, money, flags, vars), Tab fast forward;
       tools/debugtest drives the menu and checks the results

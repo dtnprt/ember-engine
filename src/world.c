@@ -50,9 +50,33 @@ int world_doors(const World *w, DoorGfx **doors)
     return w->pack ? pack_doors(w->pack, doors) : 0;
 }
 
+void tileset_anim_free(Tileset *t)
+{
+    int i;
+    for (i = 0; i < t->nanim; i++) free(t->anim[i].frames);
+    free(t->anim); t->anim = NULL; t->nanim = 0;
+}
+
+/* the tiles the animations show at counter c: those that change at c, or (all) every animation's current frame */
+void tileset_anim_apply(Tileset *t, unsigned c, int all)
+{
+    int i;
+    for (i = 0; i < t->nanim; i++) {
+        const TileAnim *a = &t->anim[i];
+        unsigned k, f;
+        if (!a->nseq || !a->nframes || a->tile + a->ntiles > t->ntiles) continue;
+        if (all) k = c >= a->phase ? (c - a->phase) / a->every : 0;
+        else if (c % a->every != a->phase) continue;
+        else k = c / a->every;
+        f = a->seq[k % a->nseq];
+        if (f < a->nframes) memcpy(t->pix + (size_t)a->tile * 64, a->frames + (size_t)f * a->ntiles * 64, (size_t)a->ntiles * 64);
+    }
+}
+
 void map_free(Map *m)
 {
     int i;
+    tileset_anim_free(&m->pri); tileset_anim_free(&m->sec);
     free(m->grid); free(m->pri.pix); free(m->sec.pix);
     free(m->pri.meta); free(m->sec.meta); free(m->pri.attr); free(m->sec.attr);
     for (i = 0; i < m->nconn; i++) free(m->conn[i].grid);

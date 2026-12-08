@@ -68,6 +68,10 @@ build/launchertest: tools/launchertest.c $(CORE_SRC) src/png.c src/launcher.c sr
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/launchertest.c $(CORE_SRC) src/launcher.c src/packbuild.c src/png.c $(LUALIB) -lm
 
+build/animtest: tools/animtest.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
+	@mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/animtest.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm
+
 build/debugtest: tools/debugtest.c $(CORE_SRC) src/png.c src/*.h $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wno-format-truncation -o $@ tools/debugtest.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm

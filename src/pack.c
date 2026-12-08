@@ -313,7 +313,56 @@ static int tileset_load(Pack *p, const char *name, Tileset *t)
             beh[nbeh] = behavior_id(lua_tostring(p->L, -1));
             lua_pop(p->L, 1);
         }
+    t->anim_counter = (unsigned)fint(p->L, top, "anim_counter", 0);
+    lua_getfield(p->L, top, "anims");
+    if (lua_istable(p->L, -1)) {
+        int la = lua_gettop(p->L), na = (int)lua_rawlen(p->L, la);
+        if (na > 0 && (t->anim = calloc((size_t)na, sizeof *t->anim)))
+            for (i = 0; i < (unsigned)na; i++) {
+                TileAnim *a = &t->anim[t->nanim];
+                int at;
+                lua_rawgeti(p->L, la, (int)i + 1);
+                at = lua_gettop(p->L);
+                if (lua_istable(p->L, at)) {
+                    fstr(p->L, at, "name", a->name, sizeof a->name);
+                    a->tile = (uint16_t)fint(p->L, at, "tile", 0); a->ntiles = (uint16_t)fint(p->L, at, "tiles", 0);
+                    a->every = (uint16_t)fint(p->L, at, "every", 1); a->phase = (uint16_t)fint(p->L, at, "phase", 0);
+                    if (!a->every) a->every = 1;
+                    a->phase %= a->every;
+                    lua_getfield(p->L, at, "frames");
+                    for (k = 0; lua_istable(p->L, -1) && k < sizeof a->seq; k++) {
+                        lua_rawgeti(p->L, -1, (int)k + 1);
+                        if (!lua_isnumber(p->L, -1)) { lua_pop(p->L, 1); break; }
+                        a->seq[k] = (uint8_t)lua_tointeger(p->L, -1);
+                        lua_pop(p->L, 1);
+                    }
+                    a->nseq = (uint8_t)k;
+                    if (a->name[0] && a->ntiles && a->nseq) t->nanim++;
+                }
+                lua_settop(p->L, la);
+            }
+    }
     lua_settop(p->L, top - 1);
+    for (i = 0; i < (unsigned)t->nanim; i++) {                 /* frames: tilesets/<name>.anim.<anim>.png */
+        TileAnim *a = &t->anim[i];
+        unsigned rows = (a->ntiles + 15u) / 16u, f, q;
+        snprintf(rel, sizeof rel, "tilesets/%s.anim.%s.png", name, a->name);
+        if (!(raw = read_file(p, rel, &len))) continue;
+        img = png_read_indexed_mem(raw, len, &w, &h, NULL);
+        free(raw);
+        if (img && w == 128 && h >= rows * 8) {
+            a->nframes = (uint8_t)(h / (rows * 8) > 255 ? 255 : h / (rows * 8));
+            if ((a->frames = malloc((size_t)a->nframes * a->ntiles * 64 + 1)))
+                for (f = 0; f < a->nframes; f++)
+                    for (q = 0; q < a->ntiles; q++) {
+                        unsigned y, x;
+                        for (y = 0; y < 8; y++) for (x = 0; x < 8; x++)
+                            a->frames[((size_t)f * a->ntiles + q) * 64 + y * 8 + x] = img[((size_t)f * rows * 8 + (q / 16) * 8 + y) * 128 + (q % 16) * 8 + x] & 15;
+                    }
+            if (!a->frames) a->nframes = 0;
+        }
+        free(img);
+    }
 
     snprintf(rel, sizeof rel, "tilesets/%s.png", name);
     if (!(raw = read_file(p, rel, &len))) return -1;
@@ -349,7 +398,23 @@ static int tileset_load(Pack *p, const char *name, Tileset *t)
 
 int pack_tileset(Pack *p, const char *name, Tileset *t) { return tileset_load(p, name, t); }
 
-void tileset_free(Tileset *t) { free(t->pix); free(t->meta); free(t->attr); memset(t, 0, sizeof *t); }
+void tileset_free(Tileset *t) { tileset_anim_free(t); free(t->pix); free(t->meta); free(t->attr); memset(t, 0, sizeof *t); }
+
+/* an animation's frames as a PNG: a sheet 16 tiles wide per frame, the frames one under the other */
+uint8_t *tileanim_encode(const Tileset *t, int k, int secondary, size_t *len)
+{
+    const TileAnim *a = &t->anim[k];
+    unsigned rows = (a->ntiles + 15u) / 16u, f, q, y;
+    uint8_t *img, *png;
+    *len = 0;
+    if (!a->nframes || !rows || !(img = calloc((size_t)128 * rows * 8 * a->nframes, 1))) return NULL;
+    for (f = 0; f < a->nframes; f++)
+        for (q = 0; q < a->ntiles; q++)
+            for (y = 0; y < 8; y++) memcpy(img + ((size_t)f * rows * 8 + (q / 16) * 8 + y) * 128 + (q % 16) * 8, a->frames + ((size_t)f * a->ntiles + q) * 64 + y * 8, 8);
+    png = png_encode_indexed(img, 128, rows * 8 * a->nframes, t->pal[secondary ? 7 : 0], 16, 1, len);
+    free(img);
+    return png;
+}
 
 const char *pack_behavior_name(unsigned id) { return id < 512 ? behavior_names[id] : NULL; }
 
@@ -392,7 +457,7 @@ int tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[
         v = (uint32_t)idx_of[beh] | (a & 0x07000000u) | (a & 0x60000000u);
         out[2][i * 4] = (uint8_t)v; out[2][i * 4 + 1] = (uint8_t)(v >> 8); out[2][i * 4 + 2] = (uint8_t)(v >> 16); out[2][i * 4 + 3] = (uint8_t)(v >> 24);
     }
-    cap = 4096 + (size_t)nused * 48;
+    cap = 4096 + (size_t)nused * 48 + (size_t)t->nanim * 400;
     if ((l = malloc(cap))) {
         n += (size_t)snprintf(l + n, cap - n, "return {\n  secondary = %s, tiles = %u, metatiles = %u,\n  palettes = {\n", secondary ? "true" : "false", t->ntiles, t->nmeta);
         for (i = 0; i < 16; i++) {
@@ -405,7 +470,20 @@ int tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[
         }
         n += (size_t)snprintf(l + n, cap - n, "  },\n  behaviours = {");
         for (i = 0; i < nused; i++) n += (size_t)snprintf(l + n, cap - n, "%s\"%s\"", i ? ", " : "", used[i]);
-        n += (size_t)snprintf(l + n, cap - n, "},\n}\n");
+        n += (size_t)snprintf(l + n, cap - n, "},\n");
+        if (t->nanim) {
+            int k, q;
+            n += (size_t)snprintf(l + n, cap - n, "  anim_counter = %u,\n  anims = {\n", t->anim_counter);
+            for (k = 0; k < t->nanim; k++) {
+                const TileAnim *a = &t->anim[k];
+                n += (size_t)snprintf(l + n, cap - n, "    { name = \"%s\", tile = %u, tiles = %u, every = %u, phase = %u, frames = {",
+                                      a->name, a->tile, a->ntiles, a->every, a->phase);
+                for (q = 0; q < a->nseq; q++) n += (size_t)snprintf(l + n, cap - n, "%s%u", q ? ", " : " ", a->seq[q]);
+                n += (size_t)snprintf(l + n, cap - n, " } },\n");
+            }
+            n += (size_t)snprintf(l + n, cap - n, "  },\n");
+        }
+        n += (size_t)snprintf(l + n, cap - n, "}\n");
     }
     out[3] = (uint8_t *)l; len[3] = n;
     if ((rows && !out[0]) || !out[1] || !out[2] || !out[3]) { for (i = 0; i < 4; i++) free(out[i]); return -1; }

@@ -217,6 +217,11 @@ Tiles des Tilesets als indiziertes PNG (16 Tiles breit, in der Palette des Felds
 Malprogramm bearbeitete Bild zurück. „picture -&gt; layer“ (oder ein PNG, das man aufs Fenster zieht) setzt ein Bild mit
 16×16 Pixeln in die gewählte Ebene des Metatiles; größere Bilder werden zu neuen Metatiles. Gleiche Tiles, auch
 gespiegelte, werden wiederverwendet; Bilder ohne Palette bekommen die nächstliegende Farbe der Palette.</p>
+<p>Darunter stehen die Tile-Animationen der beiden Tilesets (Wasser, Blumen, Springbrunnen …), die das Spiel wie der GBA
+mit 60 Takten pro Sekunde abspielt: welche Tiles, alle wie viele Takte, bei welchem Takt, in welcher Reihenfolge der
+Bilder. „play“ zeigt sie auf der Karte; „+ anim“ legt eine neue über dem Tile des gewählten Felds an, „+ frame“ übernimmt,
+was die Tiles gerade zeigen, als weiteres Bild, eine Bildnummer holt ein Bild zum Bemalen in die Tiles, und
+„export“/„import“ tauschen die Bilder über ein PNG aus.</p>
 <p><kbd>7</kbd> Daten zeigt die Dateien unter <code>data/</code> als Formulare: Pokémon, Attacken, Items, Trainer, wilde
 Begegnungen und mehr. Ein Klick bearbeitet einen Wert; Konstanten wie <code>MOVE_…</code> oder <code>SPECIES_…</code>
 werden geprüft und beim Tippen vorgeschlagen. Listen mit wechselnder Länge (Attacken-Lernlisten, Trainer-Teams) bekommen

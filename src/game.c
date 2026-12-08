@@ -125,6 +125,27 @@ int game_door_start(Game *g, int x, int y, int closing)
     return 0;
 }
 
+/* tile animations: a counter per tileset, as the GBA has them; a newly loaded secondary tileset starts at 0, the
+   primary one goes on (walking into the next town keeps the water moving) */
+static void tile_anim_update(Game *g)
+{
+    Tileset *ts[2] = { &g->map.pri, &g->map.sec };
+    int s;
+    for (s = 0; s < 2; s++) {
+        Tileset *t = ts[s];
+        unsigned max = t->anim_counter ? t->anim_counter : 0x10000u;
+        if (!t->nanim) continue;
+        if (!t->anim_applied) {
+            if (s == 1 || g->tile_anim[s] >= max) g->tile_anim[s] = 0;
+            tileset_anim_apply(t, g->tile_anim[s], 1);
+            t->anim_applied = 1;
+            continue;
+        }
+        if (++g->tile_anim[s] >= max) g->tile_anim[s] = 0;
+        tileset_anim_apply(t, g->tile_anim[s], 0);
+    }
+}
+
 static void door_update(Game *g)
 {
     if (!g->door.active || g->door.done) return;
@@ -1009,6 +1030,7 @@ void game_update(Game *g, unsigned buttons)
     g->frame++;
     g->save.play_frames++;
     door_update(g);
+    tile_anim_update(g);
     g->pressed = buttons & ~g->prev_buttons; g->prev_buttons = buttons; g->held = buttons;
     if (g->ui.note_t > 0) g->ui.note_t--;
     if (g->poison_flash > 0) g->poison_flash--;

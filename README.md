@@ -47,6 +47,10 @@ PNG: "export tiles" writes the tileset's tiles as an indexed sheet (16 tiles wid
 it back after editing elsewhere; "picture -> layer" (or a PNG dropped on the window) puts a 16x16 picture into the
 selected layer of the metatile, larger pictures become new metatiles; equal tiles (also flipped) are reused. Indexed PNGs
 keep their colour indices, other pictures take the nearest colour of the palette.
+Tile animations (water, flowers, fountains; the game plays them as the GBA does, at 60 ticks a second) are listed below:
+tile range, every how many ticks, at which tick, the frame order; "play" shows them on the map, "+ anim" makes one over
+the selected slot's tile, "+ frame" keeps what the tiles show as a new frame, a frame number shows it in the tiles to
+paint on, export/import move the frames through a PNG.
 Data (7) shows the pack's data/*.lua files as forms (species, moves, items, trainers, encounters, ...): a click edits a
 value, constants (MOVE_, SPECIES_, ...) are checked and suggested, lists of varying length get + and x; keys that other records have
 ("+ moves" for a party member, "+ item", "+ double") are added as a copy, keys some records do without get an x. Only the

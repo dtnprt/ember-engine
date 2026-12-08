@@ -237,6 +237,7 @@ typedef struct Game {
     int          want_save;        /* frontend should write the save file */
     struct { int active, x, y, step, timer, closing, done, large, gfx; } door;   /* gfx: index into doors */
     DoorGfx     *doors; int ndoors, doors_loaded;
+    unsigned     tile_anim[2];          /* the tile animation counters of the primary and secondary tileset */
     int          door_seq;
     int          elev;             /* player elevation (Gen-3 collision layers) */
     int          spin_dir, waterfall, hop;      /* forced movement */

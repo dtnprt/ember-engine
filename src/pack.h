@@ -14,6 +14,7 @@ int   pack_reload_maps(Pack *p);
 int   pack_tileset(Pack *p, const char *name, Tileset *t);   /* tilesets/<name>.*, loaded as the game does */
 void  tileset_free(Tileset *t);
 int   tileset_encode(const Tileset *t, int secondary, uint8_t *out[4], size_t len[4]);   /* .png .meta .attr .lua */
+uint8_t *tileanim_encode(const Tileset *t, int k, int secondary, size_t *len);   /* tilesets/<name>.anim.<anim>.png */
 const char *pack_behavior_name(unsigned id);           /* MB_* name of an engine behaviour id, or NULL */
 int   pack_behavior_id(const char *name);              /* -1 if unknown */
 int   pack_file_count(const Pack *p);                  /* the files of a .ember, in name order (0 for a folder) */
