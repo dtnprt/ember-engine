@@ -580,11 +580,237 @@ static void clock_render(Game *g, uint32_t *fb)
     }
 }
 
+/* ---- Hoenn: small field specials (field_specials.c, tv.c) ------------------------------------------------------ */
+static struct { int on, t, n, x, y; unsigned tile[2]; } PCB;          /* DoPCTurnOnEffect: five blinks, 6 frames apart */
+
+static void pc_tiles(Game *g, unsigned *on, unsigned *off, int *x, int *y)
+{
+    static const unsigned tiles[3][2] = { { 0x005, 0x004 }, { 0x27F, 0x25A }, { 0x27E, 0x259 } };   /* Building, Brendan's, May's */
+    unsigned k = g->save.svars[4] < 3 ? g->save.svars[4] : 0;
+    *on = tiles[k][0]; *off = tiles[k][1];
+    *x = g->x + (g->facing == DIR_WEST ? -1 : g->facing == DIR_EAST ? 1 : 0);
+    *y = g->y + (g->facing == DIR_SOUTH ? 0 : -1);
+}
+static void set_mt(Game *g, int x, int y, unsigned mt)
+{
+    if (x >= 0 && y >= 0 && x < g->map.w && y < g->map.h) {
+        uint16_t *c = &g->map.grid[y * g->map.w + x];
+        *c = (uint16_t)((*c & 0xF000) | (mt & 0x3FF) | 0xC00);
+    }
+}
+void specials_field_update(Game *g)
+{
+    if (!PCB.on || ++PCB.t < 6) return;
+    PCB.t = 0;
+    set_mt(g, PCB.x, PCB.y, PCB.tile[PCB.n & 1]);
+    if (++PCB.n == 5) PCB.on = 0;
+}
+static void copy_asset_str(Game *g, const char *n, uint8_t *out)
+{
+    const uint8_t *t = asset_text(g, n);
+    int k = 0;
+    if (t) while (k < 31 && t[k] != 0xFF) { out[k] = t[k]; k++; }
+    out[k] = 0xFF;
+}
+
+/* ---- Hoenn: choosing the starter in Birch's bag (starter_choose.c, ScrSpecial_ChooseStarter) ------------------
+   Bag and grass backgrounds, three bobbing Poké Balls with a pointing hand, a darkened label with the category and
+   name; A zooms the Pokémon out of its ball in a white circle, "Do you choose this POKéMON?". Then the starter
+   joins at level 5 and the first battle starts (CB2_GiveStarter). */
+enum { SPECIES_POOCHYENA_RS = 286, VAR_STARTER_MON_RS = 0x4023 };
+static struct { int sel, stage, hand_t, ball_t, zoom, cx, cy, cs, ms, cursor, closing, loaded; } ST;
+static Ppu st_ppu;
+static uint8_t *st_arrow, *st_circle, st_mon[64 * 32];
+
+static const uint8_t *asset_bytes(const Game *g, const char *n, size_t need)
+{
+    uint32_t off = world_asset(g->world, n);
+    return off && off + need <= g->world->assets->size ? g->world->assets->data + off : NULL;
+}
+static unsigned starter_species(const Game *g, int k)
+{
+    const uint8_t *t = asset_bytes(g, "sStarterMons", 6);
+    return t ? (unsigned)(t[k * 2] | t[k * 2 + 1] << 8) : 0;
+}
+static void st_xy(const Game *g, const char *tab, int k, int *x, int *y)
+{
+    const uint8_t *t = asset_bytes(g, tab, 8);
+    *x = t ? t[k * 2] : 0; *y = t ? t[k * 2 + 1] : 0;
+}
+static int st_sin(const Game *g, int i, int amp)                    /* Sin(index, amplitude): gSineTable, 256 = 1 */
+{
+    const uint8_t *t = asset_bytes(g, "gSineTable", 512);
+    return t ? amp * (int16_t)(t[(i & 255) * 2] | t[(i & 255) * 2 + 1] << 8) / 256 : 0;
+}
+
+static void starter_open(Game *g)
+{
+    const World *w = g->world;
+    size_t n;
+    uint32_t help = world_asset(w, "gBirchHelpGfx"), bag = world_asset(w, "gBirchBagTilemap"), grass = world_asset(w, "gBirchGrassTilemap");
+    uint32_t pal = world_asset(w, "gBirchBagGrassPal"), apal = world_asset(w, "gBirchBallarrow_Pal"), cpal = world_asset(w, "gBirchCircle_Pal");
+    uint32_t arrow = world_asset(w, "gBirchBallarrow_Gfx"), circle = world_asset(w, "gBirchCircle_Gfx");
+    memset(&ST, 0, sizeof ST);
+    ppu_free(&st_ppu); ppu_reset(&st_ppu);
+    free(st_arrow); free(st_circle); st_arrow = st_circle = NULL;
+    if (help && bag && grass && pal && apal && cpal && arrow && circle) {
+        ppu_bg_tiles(&st_ppu, 2, w->assets, help, 1); ppu_bg_map(&st_ppu, 2, w->assets, bag, 1, 0);
+        ppu_bg_tiles(&st_ppu, 3, w->assets, help, 1); ppu_bg_map(&st_ppu, 3, w->assets, grass, 1, 0);
+        st_ppu.bg[2].on = st_ppu.bg[3].on = 1; st_ppu.bg[2].prio = 2; st_ppu.bg[3].prio = 3;
+        ppu_pal(&st_ppu, 0, w->assets, pal, 32);
+        ppu_pal(&st_ppu, 256, w->assets, apal, 16); ppu_pal(&st_ppu, 272, w->assets, cpal, 16);
+        st_arrow = ppu_lz(w->assets, arrow, &n); st_circle = ppu_lz(w->assets, circle, &n);
+        ST.loaded = st_arrow && st_circle;
+    }
+    ST.sel = 1;
+    memset(&g->ui, 0, sizeof g->ui);
+    game_msg_close(g);
+    g->ui.mode = UI_STARTER;
+    g->fade = 16; g->fade_dir = -1;
+}
+
+static void starter_pick_anim(Game *g)                               /* A: the Pokémon comes out in its circle */
+{
+    uint8_t pix[64 * 64]; uint32_t pal[16];
+    uint16_t p15[16];
+    int k, x, y;
+    memset(st_mon, 0, sizeof st_mon);
+    if (!load_mon_pic(g->world, starter_species(g, ST.sel), 1, pix, pal)) {
+        for (y = 0; y < 64; y++) for (x = 0; x < 64; x++) {          /* 8bpp picture -> 4bpp 1D sprite tiles */
+            int t = (y / 8) * 8 + x / 8, o = t * 32 + (y % 8) * 4 + (x % 8) / 2;
+            st_mon[o] |= (uint8_t)((pix[y * 64 + x] & 15) << ((x & 1) * 4));
+        }
+        for (k = 0; k < 16; k++) p15[k] = (uint16_t)(((pal[k] >> 3) & 31) | ((pal[k] >> 11) & 31) << 5 | ((pal[k] >> 19) & 31) << 10);
+        ppu_pal_raw(&st_ppu, 288, p15, 16);
+    }
+    st_xy(g, "gStarterChoose_PokeballCoords", ST.sel, &ST.cx, &ST.cy);
+    ST.cs = 20; ST.ms = 16; ST.zoom = 0;
+    ST.stage = 1;
+}
+
+static int starter_update(Game *g)
+{
+    if (ST.closing) {
+        unsigned sp = starter_species(g, ST.sel);
+        memset(&g->ui, 0, sizeof g->ui);
+        ppu_free(&st_ppu); free(st_arrow); free(st_circle); st_arrow = st_circle = NULL;
+        g->save.svars[0xD] = (uint16_t)ST.sel;                       /* VAR_RESULT */
+        var_set(g, VAR_STARTER_MON_RS, (unsigned)ST.sel);            /* CB2_GiveStarter */
+        game_give_mon(g, sp, 5);
+        g->battle_kind = BK_FIRST;                                   /* CB2_StartFirstBattle: Poochyena, level 2 */
+        battle_start_wild(g, SPECIES_POOCHYENA_RS, 2);
+        g->fade = 0; g->fade_dir = 0;
+        return 1;
+    }
+    if (g->fade_dir) return 1;
+    ST.hand_t = (ST.hand_t + 4) & 255; ST.ball_t++;
+    switch (ST.stage) {
+    case 0:                                                          /* Task_StarterChoose2 */
+        if (g->pressed & BTN_A) starter_pick_anim(g);
+        else if ((g->pressed & BTN_LEFT) && ST.sel > 0) { ST.sel--; ST.ball_t = 0; }
+        else if ((g->pressed & BTN_RIGHT) && ST.sel < 2) { ST.sel++; ST.ball_t = 0; }
+        break;
+    case 1:                                                          /* zoom and move to the top centre (Task_StarterChoose3) */
+        if (ST.zoom < 15) { ST.zoom++; ST.cs += 20; ST.ms += 16; }
+        ST.cx += ST.cx > 120 ? -4 : ST.cx < 120 ? 4 : 0;
+        ST.cy += ST.cy > 64 ? -2 : ST.cy < 64 ? 2 : 0;
+        if (ST.zoom == 15 && ST.cx == 120 && ST.cy == 64) {          /* Task_StarterChoose4 */
+            g->cry = (int)starter_species(g, ST.sel);
+            ST.stage = 2; ST.cursor = 0;
+        }
+        break;
+    case 2:                                                          /* Task_StarterChoose5 */
+        if ((g->pressed & BTN_UP) && ST.cursor) { ST.cursor = 0; game_play_se(g, 5); }
+        if ((g->pressed & BTN_DOWN) && !ST.cursor) { ST.cursor = 1; game_play_se(g, 5); }
+        if ((g->pressed & BTN_A) && !ST.cursor) { game_play_se(g, 5); ST.closing = 1; }
+        else if (g->pressed & (BTN_A | BTN_B)) { game_play_se(g, 5); ST.stage = 0; }
+        break;
+    }
+    return 1;
+}
+
+static void ui_text_lines(Game *g, uint32_t *fb, int x, int y, const uint8_t *t)   /* 0xFE: next line */
+{
+    uint8_t line[96];
+    int n = 0;
+    for (;; t++) {
+        if (*t == 0xFE || *t == 0xFF || n == 95) { line[n] = 0xFF; ui_text(g, fb, x, y, line, UI_FG, UI_SH); if (*t == 0xFF || n == 95) return; y += 16; n = 0; }
+        else line[n++] = *t;
+    }
+}
+
+static void starter_render(Game *g, uint32_t *fb)
+{
+    Ppu *p = &st_ppu;
+    int k, o = 0, x, y, lx, ly;
+    const uint8_t *t;
+    memset(p->obj, 0, sizeof p->obj);
+    p->win_on[0] = 0; p->bld = BLD_NONE;
+    if (ST.loaded) {
+        if (ST.stage >= 1) {                                         /* the Pokémon (in front) and its circle */
+            PpuObj *m = ppu_obj(p, o++), *c = ppu_obj(p, o++);
+            m->on = 1; m->prio = 0; m->pal = 2; m->w = m->h = 64; m->sheet = st_mon; m->tile = 0;
+            m->x = ST.cx - 32; m->y = ST.cy - 32; ppu_obj_scale(m, ST.ms, ST.ms);
+            c->on = 1; c->prio = 1; c->pal = 1; c->w = c->h = 64; c->sheet = st_circle; c->tile = 0;
+            c->dbl = 1; c->x = ST.cx - 64; c->y = ST.cy - 64; ppu_obj_scale(c, ST.cs, ST.cs);
+        }
+        {                                                            /* the hand (sub_810A62C) */
+            PpuObj *h = ppu_obj(p, o++);
+            st_xy(g, "gUnknown_083F76E4", ST.sel, &x, &y);
+            h->on = 1; h->prio = 1; h->pal = 0; h->w = h->h = 32; h->sheet = st_arrow; h->tile = 48;
+            h->x = x - 16; h->y = y + st_sin(g, ST.hand_t, 8) - 16;
+        }
+        for (k = 0; k < 3; k++) {                                    /* the balls; the chosen one wobbles (gSpriteAnim_83F76FC) */
+            static const int seq[17][2] = { {16,4},{0,4},{32,4},{0,4},{16,4},{0,4},{32,4},{0,4},{0,32},{16,8},{0,8},{32,8},{0,8},{16,8},{0,8},{32,8},{0,8} };
+            PpuObj *b = ppu_obj(p, o++);
+            int tile = 0;
+            if (k == ST.sel) { int i, tt = ST.ball_t % 128; for (i = 0; i < 17; i++) { if (tt < seq[i][1]) { tile = seq[i][0]; break; } tt -= seq[i][1]; } }
+            st_xy(g, "gStarterChoose_PokeballCoords", k, &x, &y);
+            b->on = 1; b->prio = 1; b->pal = 0; b->w = b->h = 32; b->sheet = st_arrow; b->tile = tile;
+            b->x = x - 16; b->y = y - 16;
+        }
+        if (ST.stage == 0) {                                         /* label window: everything but BG0 darkened (BLDY 7) */
+            st_xy(g, "gStarterChoose_LabelCoords", ST.sel, &lx, &ly);
+            p->win_on[0] = 1; p->win_l[0] = lx * 8 + 4; p->win_r[0] = (lx + 13) * 8 + 4; p->win_t[0] = ly * 8; p->win_b[0] = (ly + 4) * 8;
+            p->winin[0] = 0x3F; p->winout = 0x1F;
+            p->bld = BLD_DARK; p->t1 = 0x3E; p->evy = 7;
+        }
+    }
+    ppu_step(p);
+    ppu_render(p, fb, fb_stride);
+    if (ST.stage == 0) {
+        const DexEntry *de = dex_entry(g->world, species_to_national(g->world, starter_species(g, ST.sel)));
+        uint8_t nm[16], cat[32];
+        int n = 0;
+        st_xy(g, "gStarterChoose_LabelCoords", ST.sel, &lx, &ly);
+        if (de) { for (; n < 12 && de->category[n] != 0xFF; n++) cat[n] = de->category[n]; }
+        if (!ui_de(g) && (t = asset_text(g, "gOtherText_Poke"))) { cat[n++] = 0; while (*t != 0xFF && n < 30) cat[n++] = *t++; }
+        cat[n] = 0xFF;
+        species_name(g->world, starter_species(g, ST.sel), nm);
+        x = lx * 8 + (112 - text_width(g, cat)) / 2;
+        ui_text(g, fb, x, ly * 8 + 1, cat, 0xFFF8F8F8u, 0xFF606060u);
+        x = lx * 8 + (112 - text_width(g, nm)) / 2;
+        ui_text(g, fb, x, (ly + 2) * 8 + 1, nm, 0xFFF8F8F8u, 0xFF606060u);
+    }
+    if (ST.stage != 1) {                                             /* the text window (2,14)-(27,19) */
+        t = asset_text(g, ST.stage == 2 ? "gOtherText_DoYouChoosePoke" : "gOtherText_BirchInTrouble");
+        ui_box(fb, 16, 112, 208, 48);
+        if (t) ui_text_lines(g, fb, 24, 120, t);
+    }
+    if (ST.stage == 2) {                                             /* DisplayYesNoMenu(21, 7) */
+        ui_box(fb, 168, 56, 56, 48);
+        ui_text_s(g, fb, 184, 64, DE(g, "JA", "YES"), UI_FG, UI_SH);
+        ui_text_s(g, fb, 184, 80, DE(g, "NEIN", "NO"), UI_FG, UI_SH);
+        ui_cursor(fb, 174, 68 + ST.cursor * 16);
+    }
+}
+
 /* UI_TRADE also hosts the Hall of Fame (tr_idx = -1) and the credits (tr_idx = -2). */
 int specials_ui_update(Game *g)
 {
     if (g->ui.mode == UI_SLOTS) return slots_update(g);
     if (g->ui.mode == UI_CLOCK) return clock_update(g);
+    if (g->ui.mode == UI_STARTER) return starter_update(g);
     if (g->ui.tr_idx == -1) return hof_update(g);
     if (g->ui.tr_idx == -2) return credits_update(g);
     return trade_update(g);
@@ -594,6 +820,7 @@ void specials_ui_render(Game *g, uint32_t *fb)
 {
     if (g->ui.mode == UI_SLOTS) { slots_render(g, fb); return; }
     if (g->ui.mode == UI_CLOCK) { clock_render(g, fb); return; }
+    if (g->ui.mode == UI_STARTER) { starter_render(g, fb); return; }
     if (g->ui.tr_idx == -1) { hof_render(g, fb); return; }
     if (g->ui.tr_idx == -2) { credits_render(g, fb); return; }
     trade_render(g, fb);
@@ -791,6 +1018,16 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     int k;
     *ret = 0;
 #define IS(s) (!strcmp(nm, s))
+    if (IS("GetPlayerBigGuyGirlString")) { copy_asset_str(g, g->save.gender ? "gOtherText_BigGirl" : "gOtherText_BigGuy", g->str_var[0]); *ret = 0; return 1; }
+    if (IS("GetRivalSonDaughterString")) { copy_asset_str(g, g->save.gender ? "gOtherText_Son" : "gOtherText_Daughter", g->str_var[0]); *ret = 0; return 1; }
+    if (IS("DoPCTurnOnEffect")) { unsigned on, off; pc_tiles(g, &on, &off, &PCB.x, &PCB.y); PCB.tile[0] = on; PCB.tile[1] = off; PCB.on = 1; PCB.t = 0; PCB.n = 0; *ret = 0; return 1; }
+    if (IS("DoPCTurnOffEffect")) { unsigned on, off; int x, y; pc_tiles(g, &on, &off, &x, &y); PCB.on = 0; set_mt(g, x, y, off); *ret = 0; return 1; }
+    if (IS("TurnOffTVScreen")) {
+        int x, y;
+        for (y = 0; y < g->map.h; y++) for (x = 0; x < g->map.w; x++) if (game_behavior_at(g, x, y) == 0x86) set_mt(g, x, y, 0x002);
+        *ret = 0; return 1;
+    }
+    if (IS("ScrSpecial_ChooseStarter")) { starter_open(g); return 1; }
     if (IS("StartWallClock")) { clock_open(g, 1); return 1; }
     if (IS("ScrSpecial_ViewWallClock")) { clock_open(g, 0); return 1; }
     if (IS("CompareMagikarpSize")) { *ret = compare_size(g, 129, 0x4040); return 1; }

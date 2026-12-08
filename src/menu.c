@@ -34,7 +34,8 @@ int ui_text(Game *g, uint32_t *fb, int x, int y, const uint8_t *t, uint32_t fg, 
     int cx = 0, px, py;
     memset(surf, 0, sizeof surf);
     for (; *t != 0xFF && cx < SCREEN_W - 8; t++) {
-        if (*t == 0xFD || *t == 0xFC) { t++; continue; }
+        if (*t == 0xFD) { t++; continue; }
+        if (*t == 0xFC) { t++; if (*t == 0xFF) break; t += (*t < sizeof text_ext_len ? text_ext_len[*t] : 1) - 1; continue; }
         if (*t >= 0xF7 && *t != 0xFF && *t != 0xF0 && *t != 0xF1 && *t != 0xF2 && *t != 0xF3 && *t != 0xF4 && *t != 0xF5 && *t != 0xF6) break;
         cx += text_draw_glyph(&g->text, surf, SCREEN_W, cx, 0, *t, 0, 2, 3);
     }
@@ -430,7 +431,7 @@ int menu_update(Game *g)
     case UI_FLY: return field_update_ui(g);
     case UI_LEARN: case UI_EVOLVE: return learn_ui_update(g);
     case UI_HATCH: return hatch_update(g);
-    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: return specials_ui_update(g);
+    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: case UI_STARTER: return specials_ui_update(g);
     case UI_OPTIONS:
         if (g->pressed & BTN_UP) { u->cursor = (u->cursor + GO_COUNT - 1) % GO_COUNT; game_play_se(g, 5); }
         if (g->pressed & BTN_DOWN) { u->cursor = (u->cursor + 1) % GO_COUNT; game_play_se(g, 5); }
@@ -786,7 +787,7 @@ void menu_render(Game *g, uint32_t *fb)
     case UI_FLY: field_render_ui(g, fb); break;
     case UI_LEARN: case UI_EVOLVE: learn_ui_render(g, fb); break;
     case UI_HATCH: hatch_render(g, fb); break;
-    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: specials_ui_render(g, fb); break;
+    case UI_TRADE: case UI_SLOTS: case UI_CLOCK: case UI_STARTER: specials_ui_render(g, fb); break;
     case UI_OPTIONS: {
         int i, de = ui_de(g);
         ui_fill(fb, 0xFF483828u);

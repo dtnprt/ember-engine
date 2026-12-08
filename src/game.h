@@ -170,8 +170,8 @@ typedef struct {
 /* Generic list menu used by the start menu, bag, party, shop, multichoice. */
 enum { UI_NONE, UI_START, UI_PARTY, UI_BAG, UI_SUMMARY, UI_MULTI, UI_SHOP, UI_SHOP_QTY, UI_PARTY_ACTION, UI_BAG_ACTION,
        UI_SAVE_CONFIRM, UI_DEX, UI_PICK_MON, UI_TRAINER_CARD, UI_NAMING, UI_GENDER, UI_NICK_ASK, UI_PC, UI_PC_ITEMS, UI_FLY,
-       UI_LEARN, UI_EVOLVE, UI_HATCH, UI_TRADE, UI_SLOTS, UI_OPTIONS, UI_CLOCK };
-enum { BK_NORMAL, BK_LEGENDARY, BK_OLD_MAN, BK_GHOST, BK_GHOST_SEEN, BK_SAFARI };
+       UI_LEARN, UI_EVOLVE, UI_HATCH, UI_TRADE, UI_SLOTS, UI_OPTIONS, UI_CLOCK, UI_STARTER };
+enum { BK_NORMAL, BK_LEGENDARY, BK_OLD_MAN, BK_GHOST, BK_GHOST_SEEN, BK_SAFARI, BK_FIRST };   /* BK_FIRST: Hoenn's first battle */
 enum { LEARN_TM, LEARN_TUTOR, LEARN_RELEARN, LEARN_DELETE, LEARN_LEVEL };
 
 typedef struct {
@@ -305,6 +305,7 @@ void field_icefall_cracked(Game *g);     /* a pushed boulder stopped (holes) */
 int  field_forced_dir(Game *g);                 /* direction of a forced step this frame, 0 none */
 void field_arrived(Game *g);                    /* after each step: elevation, spin state */
 int  field_truck_update(Game *g);              /* 1 while the truck ride holds the controls */
+void specials_field_update(Game *g);           /* Hoenn PC blink and the like */
 uint32_t field_water_script(Game *g);           /* script when pressing A at water, 0 none */
 void field_effect(Game *g, int id);             /* dofieldeffect */
 void field_map_loaded(Game *g, int warped, int prev_group, int prev_num, int prev_x, int prev_y);
@@ -413,6 +414,7 @@ int  menu_bag_list(Game *g, int pocket_filter, int *out_idx, int max);
 
 /* ui helpers (menu.c) */
 void ui_box(uint32_t *fb, int x, int y, int w, int h);
+extern const uint8_t text_ext_len[25];   /* bytes of a 0xFC control code, the code byte included */
 int  ui_text(Game *g, uint32_t *fb, int x, int y, const uint8_t *t, uint32_t fg, uint32_t shadow);
 int  ui_text_s(Game *g, uint32_t *fb, int x, int y, const char *s, uint32_t fg, uint32_t shadow);
 void ui_cursor(uint32_t *fb, int x, int y);

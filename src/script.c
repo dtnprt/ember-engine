@@ -256,7 +256,7 @@ static unsigned do_special(Game *g, unsigned n)
         unsigned ret;
         if (extra_special(g, nm, &ret)) { if (g->ui.mode != UI_NONE) g->script.wait = W_UI; return ret; }
     }
-    if (!strcmp(nm, "HealPlayerParty")) {
+    if (!strcmp(nm, "HealPlayerParty") || !strcmp(nm, "ScrSpecial_HealPlayerParty")) {
         for (k = 0; k < g->save.nparty; k++) {
             Mon *p = &g->save.party[k];
             p->hp = p->maxhp; p->status = 0;

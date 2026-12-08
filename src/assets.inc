@@ -30,6 +30,7 @@
 { "sSlash_Gfx", "tiles:8@gTitleScreen_Slash_Pal" },
 
 { "gSineTable", "bytes" },
+{ "gOtherText_BigGuy", "text" }, { "gOtherText_BigGirl", "text" }, { "gOtherText_Son", "text" }, { "gOtherText_Daughter", "text" },
 { "sCopyright_Gfx", "tiles@sCopyright_Pal" }, { "sCopyright_Map", "map" }, { "sCopyright_Pal", "pal" },
 { "sGameFreakBg_Gfx", "tiles@sGameFreakBg_Pal" }, { "sGameFreakBg_Map", "map" }, { "sGameFreakBg_Pal", "pal" },
 { "sGameFreakLogo_Gfx", "tiles:8@sGameFreakLogo_Pal" }, { "sGameFreakLogo_Pal", "pal" },
@@ -96,4 +97,11 @@
 /* Ruby/Sapphire: wall clock (wallclock.c) */
 { "gMiscClock_Gfx", "tiles@gMiscClockMale_Pal" }, { "gUnknown_08E954B0", "map" }, { "gUnknown_08E95774", "map" },
 { "gMiscClockMale_Pal", "pal" }, { "gMiscClockFemale_Pal", "pal" }, { "ClockGfx_Misc", "tiles:8@gMiscClockMale_Pal" },
-{ "gOtherText_CorrectTimePrompt", "text" }, { "gSineDegreeTable", "bytes" }, { "sClockHandCoords", "bytes" },
+{ "gOtherText_CorrectTimePrompt", "text" },
+/* Ruby/Sapphire: choosing the starter in Birch's bag (starter_choose.c) */
+{ "gBirchHelpGfx", "tiles@gBirchBagGrassPal" }, { "gBirchBagTilemap", "map" }, { "gBirchGrassTilemap", "map" },
+{ "gBirchBagGrassPal", "pal" }, { "gBirchBallarrow_Gfx", "tiles:4@gBirchBallarrow_Pal" }, { "gBirchBallarrow_Pal", "pal" },
+{ "gBirchCircle_Gfx", "tiles:8@gBirchCircle_Pal" }, { "gBirchCircle_Pal", "pal" }, { "sStarterMons", "bytes" },
+{ "gStarterChoose_PokeballCoords", "bytes" }, { "gStarterChoose_LabelCoords", "bytes" }, { "gUnknown_083F76E4", "bytes" },
+{ "gOtherText_BirchInTrouble", "text" }, { "gOtherText_DoYouChoosePoke", "text" }, { "gOtherText_Poke", "text" },
+{ "gSineTable", "bytes" }, { "gSineDegreeTable", "bytes" }, { "sClockHandCoords", "bytes" },

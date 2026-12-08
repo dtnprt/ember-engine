@@ -856,7 +856,7 @@ static int crit_roll(Game *g, MoveCtx *m, int t)
     static const int odds[5] = { 16, 8, 4, 3, 2 };
     int st = 0, p, he = hold(g, m->at, &p), e = m->md.effect, sp = bmon(g, m->at)->species;
     if (abil(g, t) == ABILITY_BATTLE_ARMOR || abil(g, t) == ABILITY_SHELL_ARMOR) return 0;
-    if (b->kind == BK_OLD_MAN) return 0;
+    if (b->kind == BK_OLD_MAN || b->kind == BK_FIRST) return 0;
     if (A->st2 & BS2_FOCUS_ENERGY) st += 2;
     if (e == EFFECT_HIGH_CRITICAL || e == EFFECT_SKY_ATTACK || e == EFFECT_BLAZE_KICK || e == EFFECT_POISON_TAIL) st++;
     if (he == HOLD_EFFECT_SCOPE_LENS) st++;
@@ -2738,7 +2738,7 @@ static void try_run_action(Game *g, int at)
     if (b->trainer) { ctx(at, at); bt_msg(g, STRINGID_NORUNNINGFROMTRAINERS); return; }
     if (hold(g, at, NULL) == HOLD_EFFECT_CAN_ALWAYS_RUN) { ctx(at, at); C.item = bmon(g, at)->item; e = bt_msg(g, STRINGID_PKMNFLEDUSINGITS); e->sound = SE_FLEE; b->outcome = 2; return; }
     if (abil(g, at) == ABILITY_RUN_AWAY) { ctx(at, at); C.scr = at; e = bt_msg(g, STRINGID_PKMNFLEDUSING); e->sound = SE_FLEE; b->outcome = 2; return; }
-    if (!can_switch_out(g, at, 1) && b->kind != BK_GHOST) { ctx(at, at); bt_msg(g, STRINGID_CANTESCAPE); return; }
+    if ((!can_switch_out(g, at, 1) && b->kind != BK_GHOST) || b->kind == BK_FIRST) { ctx(at, at); bt_msg(g, STRINGID_CANTESCAPE); return; }
     b->runs++;
     odds = fs ? ps * 128 / fs + 30 * b->runs : 256;
     if (ps >= fs || odds > 255 || rnd(b, 256) < odds || b->kind == BK_GHOST) {
@@ -3265,6 +3265,8 @@ void battle_start_wild(Game *g, unsigned species, int level)
     if (flag_get(g, 2048) && g->battle_kind == BK_NORMAL) g->battle_kind = BK_SAFARI;
     if (g->battle_kind != BK_OLD_MAN && g->battle_kind != BK_GHOST && g->battle_kind != BK_GHOST_SEEN) wild_item(g, &b->foe[0]);
     b->music = g->battle_kind == BK_LEGENDARY ? (species == SPECIES_MEWTWO ? 340 : species == SPECIES_DEOXYS ? 339 : 341) : 298;
+    if (rom_family(g->world->rom) == FAM_RS) b->music = 457;           /* MUS_VS_WILD (Hoenn legendaries: M7) */
+    b->no_blackout = g->battle_kind == BK_FIRST;                        /* CB2_EndFirstBattle goes back to the script */
     if (!g->save.nparty) return;
     common_start(g);
 }

@@ -67,7 +67,13 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         byte early (tools/extract_syms.py), so EventScript_ResetAllMapFlags did nothing
   - [x] wall clock (StartWallClock / ScrSpecial_ViewWallClock): ROM face, rotated hands, AM/PM disc, "correct time?";
         the time is an offset from the host clock in the save (SaveState.clock_ofs; older saves still load)
-  - [ ] Littleroot until the starter, Birch speech, title, main menu
+  - [x] starter in Birch's bag (ScrSpecial_ChooseStarter): ROM bag/grass, bobbing balls and hand, darkened label,
+        zoom-out in the white circle, yes/no; then the first battle (Poochyena Lv2, no crits, no running, no blackout)
+  - [x] early specials: ScrSpecial_HealPlayerParty, DoPCTurnOn/OffEffect (blink), TurnOffTVScreen,
+        GetPlayerBigGuyGirlString, GetRivalSonDaughterString
+  - [ ] bedroom/player PC uses the FR item PC; RS has its own menu (items, mailbox, decorations, turn off)
+  - [ ] play Littleroot end to end (neighbour, rival's room, Route 101, lab) from a new game
+  - [ ] Birch speech, title, main menu
 - [ ] M6 Hoenn field features: dive, weather, secret bases, berries, contests, Pokénav, mirage, rotating doors ...
 - [ ] M7 battles in RS/E (double battles in the field, Hoenn trainers), Battle Tower / (E) Battle Frontier
 - [ ] M8 story tests (storybot) for Ruby, Sapphire, Emerald

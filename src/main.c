@@ -696,6 +696,7 @@ int main(int argc, char **argv)
         }
         if (open_ui && !strcmp(open_ui, "pcmenu")) pc_open_menu(&game);
         if (open_ui && !strcmp(open_ui, "nick") && game.save.nparty) nick_ask_open(&game, &game.save.party[0]);
+        if (open_ui && !strncmp(open_ui, "special:", 8)) { unsigned r; if (!extra_special(&game, open_ui + 8, &r)) fprintf(stderr, "no special %s\n", open_ui + 8); }
     } else if (direct == 1) game_new(&game);
     else if (direct == 2) { if (save_read(&game, save_path)) { fprintf(stderr, "cannot load %s\n", save_path); return 1; } }
     else {

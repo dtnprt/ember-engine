@@ -673,7 +673,7 @@ static void arrive(Game *g)
 
 /* ---- messages ----------------------------------------------------------------- */
 
-static const uint8_t ext_len[] = { 1, 2, 2, 2, 4, 2, 2, 1, 2, 1, 1, 3, 2, 2, 2, 1, 3, 2, 2, 2, 2, 1, 1, 1, 1 };
+const uint8_t text_ext_len[25] = { 1, 2, 2, 2, 4, 2, 2, 1, 2, 1, 1, 3, 2, 2, 2, 1, 3, 2, 2, 2, 2, 1, 1, 1, 1 };
 
 void game_msg_show(Game *g, const uint8_t *t)
 {
@@ -691,7 +691,7 @@ void game_msg_show(Game *g, const uint8_t *t)
             else if (id >= 7 && id <= 13) src = game_text(g->world, "placeholders", id - 7);   /* team / legendary names */
             for (k = 0; src && k < 31 && src[k] != 0xFF && n < (int)sizeof m->buf - 40; k++) m->buf[n++] = src[k];
         } else if (c == 0xFC) {
-            int len = *t < sizeof ext_len ? ext_len[*t] : 1;
+            int len = *t < sizeof text_ext_len ? text_ext_len[*t] : 1;
             m->buf[n++] = c;
             for (k = 0; k < len; k++) m->buf[n++] = *t++;
         } else {
@@ -729,7 +729,7 @@ void game_msg_update(Game *g)
         else if (c == 0xFC) {
             uint8_t k = m->buf[m->pos];
             if (k == 0x08) m->pause = m->buf[m->pos + 1];
-            m->pos += k < sizeof ext_len ? ext_len[k] : 1;
+            m->pos += k < sizeof text_ext_len ? text_ext_len[k] : 1;
         } else {
             m->x += text_draw_glyph(&g->text, m->surf, MSG_W, m->x, m->line * 16, c, 1, 2, 3);
             m->timer = 1;
@@ -1069,6 +1069,7 @@ void game_update(Game *g, unsigned buttons)
         return;
     }
     if (g->sight_state) { sight_update(g); return; }
+    specials_field_update(g);
     if (field_truck_update(g)) return;
     if (g->door_seq && !g->script.active) {
         switch (g->door_seq) {
@@ -1357,7 +1358,7 @@ static void ui_end(uint32_t *fb)
 
 static int full_screen_ui(int mode)
 {
-    return mode == UI_TRADE || mode == UI_SLOTS || mode == UI_CLOCK || mode == UI_OPTIONS || mode == UI_PARTY || mode == UI_BAG || mode == UI_SUMMARY || mode == UI_PARTY_ACTION || mode == UI_BAG_ACTION ||
+    return mode == UI_TRADE || mode == UI_SLOTS || mode == UI_CLOCK || mode == UI_STARTER || mode == UI_OPTIONS || mode == UI_PARTY || mode == UI_BAG || mode == UI_SUMMARY || mode == UI_PARTY_ACTION || mode == UI_BAG_ACTION ||
            mode == UI_DEX || mode == UI_PICK_MON || mode == UI_TRAINER_CARD || mode == UI_NAMING || mode == UI_GENDER ||
            mode == UI_PC || mode == UI_PC_ITEMS || mode == UI_FLY || mode == UI_LEARN || mode == UI_EVOLVE || mode == UI_HATCH;
 }
