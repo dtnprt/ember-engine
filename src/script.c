@@ -151,6 +151,8 @@ int script_cmd_find(const char *name, const char **sizes)
     return -1;
 }
 /* VarGet semantics: ids that are not variables are literal values */
+int script_quiet;                                     /* game_preview_map: no unimplemented-command reports */
+static int script_debug(void) { return !script_quiet && getenv("POKE_DEBUG"); }
 static unsigned var_or_val(Game *g, unsigned id) { return (id >= 0x4000 && id < 0x4100) || (id >= 0x8000 && id < 0x8020) ? var_get(g, id) : id; }
 
 /* ---- bytecode reading --------------------------------------------------------- */
@@ -219,7 +221,7 @@ void script_start(Game *g, uint32_t addr, int talk_obj)
     Script *s = &g->script;
     script_set_family(rom_family(g->world->rom));
     if (!inited) init_handlers();
-    mod_script_reset();
+    if (!script_quiet) mod_script_reset();               /* a preview must not touch the game's Lua script */
     memset(s, 0, sizeof *s);
     R = g->world->code;
     if (rom_target(addr) == 0xFFFFFFFFu) return;
@@ -322,7 +324,7 @@ static unsigned do_special(Game *g, unsigned n)
         unsigned ret;
         if (daycare_special(g, nm, &ret)) { if (g->ui.mode != UI_NONE) g->script.wait = W_UI; return ret; }
     }
-    if (getenv("POKE_DEBUG")) fprintf(stderr, "script: unimplemented special %s\n", nm);
+    if (script_debug()) fprintf(stderr, "script: unimplemented special %s\n", nm);
     return 0;
 }
 
@@ -376,6 +378,7 @@ void script_run(Game *g)
         unsigned op, i;
         if (s->wait && waiting(g)) return;
         if (!s->active) return;
+        if (script_quiet && (s->pc == MOD_RESUME || (s->pc < R->size && R->data[s->pc] == MOD_OPCODE))) { s->active = 0; break; }   /* preview: Lua runs on the real game only */
         if (s->pc == MOD_RESUME || (s->pc < R->size && R->data[s->pc] == MOD_OPCODE)) {   /* Lua scripts */
             uint32_t pc, push;
             if (s->pc == MOD_RESUME) mod_script_resume(&pc, &push);
@@ -632,7 +635,7 @@ void script_run(Game *g)
             const char *sz = cmd_info[op].sizes;
             if (*sz == 'V') { s->active = 0; break; }
             for (; *sz; sz++) { if (*sz == '1') rb(s); else if (*sz == '2') rh(s); else if (*sz == '4') rw(s); }
-            if (getenv("POKE_DEBUG") && !strstr("textcolor opendoor closedoor waitdooranim signmsg normalmsg", cmd_info[op].name)) fprintf(stderr, "script: unimplemented %s (0x%02x)\n", cmd_info[op].name, op);
+            if (script_debug() && !strstr("textcolor opendoor closedoor waitdooranim signmsg normalmsg", cmd_info[op].name)) fprintf(stderr, "script: unimplemented %s (0x%02x)\n", cmd_info[op].name, op);
         }
         }
     }

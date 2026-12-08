@@ -632,14 +632,20 @@ static MInfo *info(int grp, int num)
     mi = minfo[grp][num];
     if (!mi->loaded) {
         mi->loaded = 1;
-        if (map_load(&W, grp, num, &mi->m)) return mi;
+        if (getenv("NOPREVIEW") ? map_load(&W, grp, num, &mi->m) : game_preview_map(&g, grp, num, &mi->m)) return mi;   /* with its ON_LOAD setmetatiles */
         mi->ok = 1;
         label(mi, cp);
     }
-    {   /* object visibility depends on flags: relabel when they changed since */
+    {   /* object visibility and ON_LOAD metatiles depend on flags and vars: redo them when those changed */
         uint32_t h = 2166136261u; size_t k;
         for (k = 0; k < sizeof g.save.flags; k++) h = (h ^ g.save.flags[k]) * 16777619u;
-        if (mi->ok && mi->fhash != h) { mi->fhash = h; label(mi, cp); }
+        for (k = 16; k < 256; k++) h = (h ^ g.save.vars[k]) * 16777619u;
+        if (mi->ok && mi->fhash != h) {
+            Map nm;
+            mi->fhash = h;
+            if (!getenv("NOPREVIEW") && !(grp == g.map.group && num == g.map.num) && !game_preview_map(&g, grp, num, &nm)) { map_free(&mi->m); mi->m = nm; }
+            label(mi, cp);
+        }
     }
     /* the current map may have been changed by scripts (setmetatile: opened doors, beams, cut grass) */
     if (mi->ok && grp == g.map.group && num == g.map.num && mi->m.w == g.map.w && mi->m.h == g.map.h &&

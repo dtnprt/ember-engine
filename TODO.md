@@ -104,6 +104,8 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [x] 11 Petalburg gym (sliding doors: PetalburgGymOpenDoorsInstantly / SlideOpenDoors, instant), Balance Badge, HM Surf
   - [x] 12 Route 118/119 (planner carries the height level over bridges), Weather Institute, rival hands over Fly,
         Steven's Devon Scope, Kecleon, Winona's Feather Badge; Route 119/123 weather cycles by day
+  - [x] 13 Route 120/121 (Cut), Lilycove, Mt. Pyre (the Blue Orb), Stern's interview, Slateport harbor, Magma hideout
+        (the sub escapes); storybot plans on maps as their ON_LOAD scripts leave them (game_preview_map)
   - [ ] rotating gates (RotatingGate_InitPuzzle: Fortree gym, Trick House) are missing: the gym is walked straight through
   - [ ] cable car ride scene (CableCar special only warps)
 

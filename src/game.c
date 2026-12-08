@@ -288,6 +288,27 @@ static void map_enter(Game *g, int warped)
     g->sight_state = 0;
 }
 
+/* A map as it looks once its ON_TRANSITION and ON_LOAD scripts ran (setmetatile: doors, bridges, cave mouths),
+   worked out on a scratch copy of the game; the caller owns *out (map_free). For planners such as storybot. */
+int game_preview_map(const Game *g, int grp, int num, Map *out)
+{
+    Game *t = malloc(sizeof *t);
+    int i;
+    if (!t) return -1;
+    memcpy(t, g, sizeof *t);
+    if (map_load(g->world, grp, num, &t->map)) { free(t); return -1; }
+    for (i = 0; i < 16; i++) t->save.vars[i] = 0;
+    for (i = 0; i < 4; i++) t->save.flags[i] = 0;
+    t->script.active = 0;
+    script_quiet = 1;
+    run_sync(t, map_script_entry(t, 3));
+    run_sync(t, map_script_entry(t, 1));
+    script_quiet = 0;
+    *out = t->map;
+    free(t);
+    return 0;
+}
+
 static int frame_scripts(Game *g)
 {
     uint32_t s = table_script(g, 2);

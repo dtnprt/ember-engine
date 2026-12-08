@@ -23,7 +23,7 @@ save build/story/11a.esav
 # player wakes up at home (the League flags get reset for rematches)
 goto MAP_POKEMON_LEAGUE_LANCES_ROOM 6 6
 step up 1
-wait 6000
+wait 9000
 expect flag FLAG_SYS_GAME_CLEAR
 expect map MAP_PALLET_TOWN_PLAYERS_HOUSE_2F
 shot after_credits

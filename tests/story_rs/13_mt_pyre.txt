@@ -1,0 +1,26 @@
+# Route 120/121, Lilycove, Mt. Pyre: Team Magma takes the Blue Orb; Slateport harbor: the submarine is stolen
+cheat autoheal on
+cheat level 52
+cheat move 0 2 MOVE_CUT
+goto MAP_LILYCOVE_CITY
+shot lilycove
+goto MAP_MT_PYRE_SUMMIT
+trigger MAP_MT_PYRE_SUMMIT 23 7
+wait 6000
+expect var VAR_MT_PYRE_STATE 1
+expect flag FLAG_MT_PYRE_ORB_STOLEN
+shot pyre
+goto MAP_SLATEPORT_CITY
+# Stern's interview in front of the harbor
+talk 11
+wait 4000
+goto MAP_SLATEPORT_CITY_HARBOR
+trigger MAP_SLATEPORT_CITY_HARBOR 8 11
+wait 6000
+expect var VAR_SLATEPORT_HARBOR_STATE 2
+goto MAP_MAGMA_HIDEOUT_B2F
+talk 1
+wait 6000
+expect flag FLAG_EVIL_TEAM_ESCAPED_IN_SUBMARINE
+shot hideout
+save build/story/rs13.esav
