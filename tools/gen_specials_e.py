@@ -5,6 +5,8 @@ normalised to the one the engine handles where Ruby/FireRed call the same functi
 usage: gen_specials_e.py PRET_POKEEMERALD"""
 import re, sys
 ALIAS = {  # Emerald name -> the engine's (Ruby/Sapphire) name for the same special
+    'MauvilleGymPressSwitch': 'MauvilleGymSpecial1', 'MauvilleGymSetDefaultBarriers': 'MauvilleGymSpecial2',
+    'MauvilleGymDeactivatePuzzle': 'MauvilleGymSpecial3',
 }
 have = set()
 for f in ('src/specials.c', 'src/script.c', 'src/field.c', 'src/game.c', 'src/battle.c'):

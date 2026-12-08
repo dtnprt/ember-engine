@@ -540,7 +540,7 @@ static int caps(void)
     /* badge flags: FireRed FLAG_BADGE01_GET = 0x820 (Soul 5 surf, Cascade 2 cut, Marsh 6 smash, Volcano 7 waterfall);
        Ruby/Sapphire 0x807 (Balance 5 surf, Stone 1 cut, Dynamo 3 smash, Rain 8 waterfall) */
     int c = 0, k, j;
-    unsigned b = hoenn ? 0x806 : 0x81F;
+    unsigned b = rom_family(W.rom) == FAM_E ? 0x866 : hoenn ? 0x806 : 0x81F;   /* FLAG_BADGE01_GET - 1 */
     int surf = hoenn ? 5 : 5, cut = hoenn ? 1 : 2, smash = hoenn ? 3 : 6, fall = hoenn ? 8 : 7;
     for (k = 0; k < g.save.nparty; k++) for (j = 0; j < 4; j++) {
         unsigned mv = g.save.party[k].moves[j];

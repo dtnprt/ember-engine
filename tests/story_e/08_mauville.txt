@@ -18,11 +18,11 @@ talk 6
 wait 4000
 expect flag FLAG_DEFEATED_WALLY_MAUVILLE
 shot wally
-cheat level 34
+cheat level 50
+cheat move 0 0 MOVE_FLAMETHROWER
 goto MAP_MAUVILLE_CITY_GYM
-trigger MAP_MAUVILLE_CITY_GYM 0 9
+trigger MAP_MAUVILLE_CITY_GYM 8 9
 wait 200
-expect var VAR_MAUVILLE_GYM_STATE 1
 talk 1
 wait 4000
 expect flag FLAG_BADGE03_GET

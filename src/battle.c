@@ -167,7 +167,7 @@ static int expand(Game *g, const uint8_t *s, uint8_t *d, int max)
         case 0x1E: case 0x1F: case 0x23: n = cpy(d, n, max, g->save.player_name); break;
         case 0x24: case 0x2E: { const uint8_t *p = rom_ptr(g, b->defeat_text); n = cpy(d, n, max, p); break; }
         case 0x25: case 0x2F: { const uint8_t *p = rom_ptr(g, b->win_text); n = cpy(d, n, max, p); break; }
-        case 0x27: if (rom_family(g->world->rom) == FAM_RS) { n = cpys(d, n, max, flag_get(g, 0x84B) ? (ui_de(g) ? "LANETTES" : "LANETTE's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break; }
+        case 0x27: if (rom_family(g->world->rom) != FAM_FRLG) { n = cpys(d, n, max, flag_get(g, rom_family(g->world->rom) == FAM_E ? 0x8AB : 0x84B) ? (ui_de(g) ? "LANETTES" : "LANETTE's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break; }
             n = cpys(d, n, max, flag_get(g, 0x2B4) ? (ui_de(g) ? "BILLs" : "BILL's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break;
         case 0x28: case 0x2A: case 0x2C: n = cpys(d, n, max, side_of(C.atk) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
         case 0x29: case 0x2B: case 0x2D: n = cpys(d, n, max, side_of(C.def) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
@@ -2647,7 +2647,7 @@ void bt_throw_ball(Game *g, unsigned ball)
                     g->nick_mon = g->last_boxed;
                     mon_name(g->world, &c, g->str_var[2]);
                     { char tb[24]; snprintf(tb, sizeof tb, ui_de(g) ? "BOX %d" : "BOX %d", box + 1); gen3_encode(tb, g->str_var[1], 16); }
-                    ctx(0, t); bt_msg(g, flag_get(g, rom_family(g->world->rom) == FAM_RS ? 0x84B : 0x2B4) ? STRINGID_PKMNTRANSFERREDBILLSPC : STRINGID_PKMNTRANSFERREDSOMEONESPC)->ball = 4;
+                    ctx(0, t); bt_msg(g, flag_get(g, rom_family(g->world->rom) == FAM_RS ? 0x84B : rom_family(g->world->rom) == FAM_E ? 0x8AB : 0x2B4) ? STRINGID_PKMNTRANSFERREDBILLSPC : STRINGID_PKMNTRANSFERREDSOMEONESPC)->ball = 4;
                 } else { ctx(0, t); bt_msg(g, STRINGID_BOXISFULL)->ball = 4; }
             }
         }
@@ -3263,10 +3263,10 @@ void battle_start_wild(Game *g, unsigned species, int level)
     b->trainer_class = 0; b->ai_flags = 0; memset(b->trainer_items, 0, sizeof b->trainer_items);
     b->rng ^= (uint32_t)rand();
     mon_create(g->world, &b->foe[0], species, level, b->rng * 2654435761u + (uint32_t)g->frame);
-    if (flag_get(g, 2048) && g->battle_kind == BK_NORMAL) g->battle_kind = BK_SAFARI;
+    if (flag_get(g, sys_flag(g, SF_SAFARI_MODE)) && g->battle_kind == BK_NORMAL) g->battle_kind = BK_SAFARI;
     if (g->battle_kind != BK_OLD_MAN && g->battle_kind != BK_WALLY && g->battle_kind != BK_GHOST && g->battle_kind != BK_GHOST_SEEN) wild_item(g, &b->foe[0]);
     b->music = g->battle_kind == BK_LEGENDARY ? (species == SPECIES_MEWTWO ? 340 : species == SPECIES_DEOXYS ? 339 : 341) : 298;
-    if (rom_family(g->world->rom) == FAM_RS) b->music = 457;           /* MUS_VS_WILD (Hoenn legendaries: M7) */
+    if (rom_family(g->world->rom) != FAM_FRLG) b->music = rom_family(g->world->rom) == FAM_E ? 474 : 457;   /* MUS_VS_WILD (Hoenn legendaries: M7) */
     b->no_blackout = g->battle_kind == BK_FIRST;                        /* CB2_EndFirstBattle goes back to the script */
     if (!g->save.nparty) return;
     common_start(g);

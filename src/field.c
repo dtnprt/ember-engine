@@ -10,8 +10,9 @@ static const int dx[5] = {0, 0, 0, -1, 1}, dy[5] = {0, 1, -1, 0, 0};
 
 enum { MV_CUT = 15, MV_FLY = 19, MV_SURF = 57, MV_STRENGTH = 70, MV_FLASH = 148, MV_DIG = 91, MV_TELEPORT = 100,
        MV_SOFTBOILED = 135, MV_MILK_DRINK = 208, MV_SWEET_SCENT = 230, MV_ROCK_SMASH = 249, MV_WATERFALL = 127 };
-#define SONG_SURF (rom_family(g->world->rom) == FAM_RS ? 365 : 305)         /* MUS_SURF */
-#define SONG_CYCLING (rom_family(g->world->rom) == FAM_RS ? 403 : 282)      /* MUS_CYCLING */
+#define HOENN(g) (rom_family((g)->world->rom) != FAM_FRLG)   /* Ruby/Sapphire and Emerald */
+#define SONG_SURF (HOENN(g) ? 365 : 305)         /* MUS_SURF */
+#define SONG_CYCLING (HOENN(g) ? 403 : 282)      /* MUS_CYCLING */
 
 static uint32_t script_sym(const Game *g, const char *n) { return world_script(g->world, n); }
 static void note(Game *g, const char *s) { gen3_encode(s, g->ui.note, sizeof g->ui.note); g->ui.note_t = 100; }
@@ -144,7 +145,7 @@ void field_soot_ice_redraw(Game *g)                               /* SetSootopol
 static void field_ice_step(Game *g, unsigned b)
 {
     int i;
-    if (rom_family(g->world->rom) == FAM_RS) {
+    if (HOENN(g)) {
         if (b == 0x26) {
             g->save.vars[0x4022 - 0x4000]++;
             set_mt(g, g->x, g->y, 0x20E); game_play_se(g, 42);
@@ -263,7 +264,7 @@ void field_arrived(Game *g)
     else if (b == 0x23) g->spin_dir = g->facing | 8;                    /* ice: slide on */
     else if (g->spin_dir & 8) g->spin_dir = 0;
     if (g->step_cb == 4) field_ice_step(g, b);
-    if (g->step_cb == 7 && rom_family(g->world->rom) == FAM_RS) {      /* Granite Cave / Sky Pillar cracked floor */
+    if (g->step_cb == 7 && HOENN(g)) {      /* Granite Cave / Sky Pillar cracked floor */
         if (b == 0x66) var_set(g, 0x4022, 0);                         /* MB_CRACKED_FLOOR_HOLE: VAR_ICE_STEP_COUNT */
         else if (b == 0x1D2) {                                        /* MB_CRACKED_FLOOR (engine 0x100 | Ruby id): breaks behind the player */
             unsigned mt = g->map.grid[g->y * g->map.w + g->x] & 0x3FFu;
@@ -291,7 +292,7 @@ static int dive_target(Game *g, int emerge)
 
 uint32_t field_dive_script(Game *g, int emerge)
 {
-    int rs = rom_family(g->world->rom) == FAM_RS;
+    int rs = rom_family(g->world->rom) == FAM_RS;                    /* Emerald: FireRed's label names */
     if (!flag_get(g, field_badge_flag(g, 7)) || !dive_target(g, emerge)) return 0;
     if (emerge) return script_sym(g, rs ? "S_UseDiveUnderwater" : "EventScript_UseDiveUnderwater");
     return script_sym(g, rs ? "UseDiveScript" : "EventScript_UseDive");
@@ -305,12 +306,13 @@ uint32_t field_water_script(Game *g)
     { uint32_t ds = g->save.avatar == 2 ? field_dive_script(g, 0) : 0; if (ds) return ds; }
     if (g->save.avatar != 2) {
         if (b == 0x11 && surf) return script_sym(g, "EventScript_CurrentTooFast");
-        if (flag_get(g, field_badge_flag(g, rom_family(g->world->rom) == FAM_RS ? 5 : 5)) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
+        if (flag_get(g, field_badge_flag(g, HOENN(g) ? 5 : 5)) && surf && field_surfable(b) && b != 0x13 && free_tile(g, tx, ty)) return script_sym(g, "EventScript_UseSurf");
     }
     if (b == 0x13) {
-        int rs = rom_family(g->world->rom) == FAM_RS;              /* RS: S_UseWaterfall / S_CannotUseWaterfall */
-        if (flag_get(g, field_badge_flag(g, rs ? 8 : 7)) && g->save.avatar == 2 && g->facing == DIR_NORTH) return script_sym(g, rs ? "S_UseWaterfall" : "EventScript_Waterfall");
-        return script_sym(g, rs ? "S_CannotUseWaterfall" : "EventScript_CantUseWaterfall");
+        int rs = rom_family(g->world->rom) == FAM_RS, em = rom_family(g->world->rom) == FAM_E;   /* RS: S_UseWaterfall; E: EventScript_UseWaterfall */
+        if (flag_get(g, field_badge_flag(g, rs || em ? 8 : 7)) && g->save.avatar == 2 && g->facing == DIR_NORTH)
+            return script_sym(g, rs ? "S_UseWaterfall" : em ? "EventScript_UseWaterfall" : "EventScript_Waterfall");
+        return script_sym(g, rs ? "S_CannotUseWaterfall" : em ? "EventScript_CannotUseWaterfall" : "EventScript_CantUseWaterfall");
     }
     return 0;
 }
@@ -342,7 +344,7 @@ int field_weather(const Game *g)
 {
     static const uint8_t r119[4] = { 2, 3, 5, 3 }, r123[4] = { 2, 2, 3, 2 };   /* sunny, light rain, medium rain */
     int w = g->weather_now >= 0 ? g->weather_now : g->map.weather;
-    if (rom_family(g->world->rom) == FAM_RS && (w == 20 || w == 21)) {
+    if (HOENN(g) && (w == 20 || w == 21)) {
         int stage = (int)((game_clock_minutes(g) / 1440) & 3);
         w = (w == 20 ? r119 : r123)[stage];
     }
@@ -351,28 +353,28 @@ int field_weather(const Game *g)
 unsigned field_gfx(const Game *g, int og)
 {
     static const uint8_t fr[4] = { 95, 96, 97, 92 }, rs[4] = { 82, 86, 87, 59 };
-    return (rom_family(g->world->rom) == FAM_RS ? rs : fr)[og & 3];
+    return (HOENN(g) ? rs : fr)[og & 3];
 }
 
 unsigned sys_flag(const Game *g, int sf)
 {
     static const uint16_t fr[SF_BADGE01] = { 2088, 2089, 2048, 2092, 2112, 2053, 2054 },
                           rs[SF_BADGE01] = { 2048, 2049, 2092, 2052, 2102, 2089, 2088 };
-    int hoenn = rom_family(g->world->rom) == FAM_RS;
-    if (sf >= SF_BADGE01) return (hoenn ? 2055u : 2080u) + (unsigned)(sf - SF_BADGE01);
-    return hoenn ? rs[sf] : fr[sf];
+    int fam = rom_family(g->world->rom), e = fam == FAM_E ? 96 : 0;    /* Emerald: Ruby's flags, 0x60 later */
+    if (sf >= SF_BADGE01) return fam != FAM_FRLG ? 2055u + (unsigned)e + (unsigned)(sf - SF_BADGE01) : 2080u + (unsigned)(sf - SF_BADGE01);
+    return fam != FAM_FRLG ? (unsigned)(rs[sf] + e) : fr[sf];
 }
 
 /* sFlashLevelPixelRadii: Ruby/Sapphire 200 72 56 40 24 0 (darkest 4); FireRed's dark caves stay at 24 until Flash */
 int field_flash_radius(const Game *g)
 {
     static const int rs[6] = { 0, 72, 56, 40, 24, 0 };
-    if (rom_family(g->world->rom) == FAM_RS) return g->flash_level > 0 && g->flash_level < 6 ? rs[g->flash_level] : 0;
+    if (HOENN(g)) return g->flash_level > 0 && g->flash_level < 6 ? rs[g->flash_level] : 0;
     return g->flash_level > 0 ? 24 : 0;
 }
 void field_default_flash(Game *g)
 {
-    int rs = rom_family(g->world->rom) == FAM_RS;
+    int rs = HOENN(g);
     g->flash_level = !g->map.cave ? 0 : flag_get(g, field_sys_flag(g, 1)) ? (rs ? 1 : 0) : (rs ? 4 : 7);
 }
 int field_map_is_dark(const Game *g) { return field_flash_radius(g) > 0; }
@@ -443,7 +445,7 @@ static int badge_ok(Game *g, unsigned move)
             static const struct { unsigned move; int rs; } hoenn[] = {             /* Ruby/Sapphire's HM badges */
                 { MV_CUT, 1 }, { MV_FLASH, 2 }, { MV_ROCK_SMASH, 3 }, { MV_STRENGTH, 4 }, { MV_SURF, 5 }, { MV_FLY, 6 }, { MV_WATERFALL, 8 } };
             int k;
-            if (rom_family(g->world->rom) == FAM_RS) {
+            if (HOENN(g)) {
                 for (k = 0; k < (int)(sizeof hoenn / sizeof *hoenn); k++) if (hoenn[k].move == move) return flag_get(g, field_badge_flag(g, hoenn[k].rs));
                 return 1;
             }
@@ -490,7 +492,7 @@ void field_use_move(Game *g, int slot, unsigned move)
         return;
     case MV_FLASH:
         if (!g->map.cave || flag_get(g, field_sys_flag(g, 1))) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }
-        flag_set(g, field_sys_flag(g, 1), 1); g->flash_level = rom_family(g->world->rom) == FAM_RS ? 1 : 0; close_ui(g); game_play_se(g, 121);
+        flag_set(g, field_sys_flag(g, 1), 1); g->flash_level = HOENN(g) ? 1 : 0; close_ui(g); game_play_se(g, 121);
         return;
     case MV_FLY:
         if (!outdoors(map_type(g))) { note(g, DE(g, "Das kann hier nicht eingesetzt werden.", "You can't use that here.")); return; }

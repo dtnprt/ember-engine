@@ -1,4 +1,4 @@
-# Briney's boat to Slateport, Stern's shipyard, the Oceanic Museum: Team Magma's grunts, the Devon goods handed over
+# Briney's boat to Slateport, Stern's shipyard, the Oceanic Museum: Team Aqua's grunts, the Devon goods handed over
 goto MAP_DEWFORD_TOWN
 answer 1
 talk 2
@@ -17,7 +17,7 @@ expect var VAR_SLATEPORT_MUSEUM_1F_STATE 1
 goto MAP_SLATEPORT_CITY_OCEANIC_MUSEUM_2F
 talk 1
 wait 8000
-expect flag FLAG_HIDE_EVIL_TEAM_OCEANIC_MUSEUM
+expect flag FLAG_DELIVERED_DEVON_GOODS
 expect item ITEM_DEVON_GOODS 0
 shot museum
 save @07

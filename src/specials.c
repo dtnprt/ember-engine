@@ -625,7 +625,7 @@ static void copy_asset_str(Game *g, const char *n, uint8_t *out)
 }
 
 /* ---- Hoenn: Mauville gym, the electric barriers (field_specials.c: MauvilleGymSpecial1..3) ---------------------
-   The floor switches sit at 0,9 / 8,11 / 4,15; a switch flips every beam of the puzzle area (x 0..8, y 5..16):
+   The floor switches sit at 0,9 / 8,11 / 4,15 (Emerald: four, 0,15 / 4,12 / 3,9 / 8,9); a switch flips every beam of the puzzle area (x 0..8, y 5..16):
    on beams block (collision), off beams don't, the poles light up with them. */
 static void put_mt(Game *g, int x, int y, unsigned mt, int solid)
 {
@@ -654,7 +654,10 @@ static void petalburg_gym_doors(Game *g, unsigned room, unsigned mt)
 
 static void mauville_gym(Game *g, int which)
 {
-    static const uint8_t sw[3][2] = { { 0, 9 }, { 8, 11 }, { 4, 15 } };
+    static const uint8_t sw_rs[3][2] = { { 0, 9 }, { 8, 11 }, { 4, 15 } };
+    static const uint8_t sw_e[4][2] = { { 0, 15 }, { 4, 12 }, { 3, 9 }, { 8, 9 } };   /* Emerald: four switches */
+    int em = rom_family(g->world->rom) == FAM_E, nsw = em ? 4 : 3;
+    const uint8_t (*sw)[2] = em ? sw_e : sw_rs;
     /* from, to, solid: MauvilleGymSpecial2 (toggle) */
     static const uint16_t flip[][3] = {
         { 0x220, 0x230, 0 }, { 0x221, 0x231, 0 }, { 0x228, 0x238, 0 }, { 0x229, 0x239, 0 },
@@ -670,10 +673,10 @@ static void mauville_gym(Game *g, int which)
         { 0x240, 0x242, 1 }, { 0x241, 0x243, 1 }, { 0x248, 0x21A, 0 }, { 0x249, 0x21A, 0 }, { 0x250, 0x251, 0 } };
     int i, x, y, k;
     if (which == 1) {
-        for (i = 0; i < 3; i++) put_mt(g, sw[i][0], sw[i][1], i == g->save.svars[4] ? 0x206 : 0x205, 0);
+        for (i = 0; i < nsw; i++) put_mt(g, sw[i][0], sw[i][1], i == g->save.svars[4] ? 0x206 : 0x205, 0);
         return;
     }
-    if (which == 3) for (i = 0; i < 3; i++) put_mt(g, sw[i][0], sw[i][1], 0x206, 0);
+    if (which == 3) for (i = 0; i < nsw; i++) put_mt(g, sw[i][0], sw[i][1], 0x206, 0);
     for (y = 5; y < 17; y++)
         for (x = 0; x < 9; x++) {
             unsigned m = mt_at(g, x, y);
@@ -1114,7 +1117,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     if (IS("PetalburgGymOpenDoorsInstantly") || IS("PetalburgGymSlideOpenDoors")) { petalburg_gym_doors(g, g->save.svars[4], 0x21C); *ret = 0; return 1; }
     if (IS("SetRoute119Weather") || IS("SetRoute123Weather")) { *ret = 0; return 1; }   /* the map's own weather already cycles (field_weather) */
     if (IS("UpdateCyclingRoadState")) {                       /* left the Cycling Road challenge: drop its state */
-        if (rom_family(g->world->rom) == FAM_RS && (var_value(g, 0x40A9) == 2 || var_value(g, 0x40A9) == 3)) var_set(g, 0x40A9, 0);
+        if (rom_family(g->world->rom) != FAM_FRLG && (var_value(g, 0x40A9) == 2 || var_value(g, 0x40A9) == 3)) var_set(g, 0x40A9, 0);
         *ret = 0; return 1;
     }
     if (IS("MauvilleGymSpecial1")) { mauville_gym(g, 1); *ret = 0; return 1; }
