@@ -8,6 +8,7 @@ LUALIB   = build/liblua.a
 ROMS    ?= ../private/roms
 ROM_DE  ?= $(ROMS)/Pokemon Feuerrote (G).gba
 ROM_US  ?= $(ROMS)/Pokemon - FireRed Version (USA).gba
+ROM_LG  ?= $(ROMS)/Pokemon Blattgrune (G).gba
 
 all: build/romid build/dumpnames build/dumpmons build/mapimg build/mapcheck build/songrender build/songplay build/ember build/ember-edit
 
@@ -88,6 +89,9 @@ build/ember-pack: tools/ember_pack.c src/romread.c src/rom.c src/sha1.c src/symm
 story: build/storybot
 	tests/story/run_all.sh "$(ROM_DE)"
 
+story-lg: build/storybot
+	tests/story/run_all.sh "$(ROM_LG)"
+
 story-asan: $(LUALIB)
 	@mkdir -p build
 	$(CC) -std=c99 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -o build/storybot tools/storybot.c $(CORE_SRC) src/packbuild.c src/png.c $(LUALIB) -lm
@@ -102,7 +106,7 @@ switch:
 
 clean:
 	rm -rf build build-switch
-.PHONY: all test asan clean switch story story-asan
+.PHONY: all test asan clean switch story story-lg story-asan
 
 # Lua 5.4 (third_party/lua, MIT licence) as a static library
 $(LUALIB): $(LUA_SRC) third_party/lua/*.h

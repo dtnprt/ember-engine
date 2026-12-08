@@ -37,6 +37,9 @@ Order: 1. finish the game logic → 2. test every story section → 3. ports (Mi
 - [x] Post-game: Sevii Islands, National Dex (sections 12–15): Bill's trip to One Island, Lostelle, Oak's
       National Dex (`cheat dex 60` stands in for the catching), RUBY (Mt. Ember, Ruby Path boulders), Lorelei in
       Icefall Cave, SAPPHIRE (Dotted Hole, Rocket Warehouse), Celio links the network
+- [x] LeafGreen (DE): `make story-lg` passes 01–15 (needed the symbol fix below)
+- [x] Symbol maps FR/LG: labels at odd addresses were one byte early (extract_syms.py masked bit 0 of every
+      symbol, match_data.py of every pointer); .sym and all five FR/LG maps regenerated, packer 5
 - [ ] Storybot: Seafoam currents as one-way slides (planner avoids them for now)
 
 ## 3. Ports (only once 1+2 are done)

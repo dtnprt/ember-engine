@@ -43,7 +43,11 @@ def main(ref_rom, tgt_rom, symfile, matchfile, out):
             c = votes[r]
             t, v = c.most_common(1)[0]
             total = sum(c.values())
-            f.write(f"{r & ~1:07x} {t & ~1:07x} {v} {total} {','.join(names.get(r & ~1, [])) or '-'}\n")
+            if r in names and r & 1:          # a byte-aligned data label (event script, text) at an odd address
+                rr, tt = r, t
+            else:                             # bit 0 marks a Thumb function pointer
+                rr, tt = r & ~1, t & ~1
+            f.write(f"{rr:07x} {tt:07x} {v} {total} {','.join(names.get(rr, [])) or '-'}\n")
             n_ok += 1
     print(f"distinct ROM pointers seen: {n_ok}")
 
