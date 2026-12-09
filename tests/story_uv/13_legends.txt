@@ -1,0 +1,83 @@
+# The rest of 4-Points Isle: the second fossil, the legendaries under Dread Mountain (Groudon, Kyogre, Rayquaza),
+# the fossil scientists, the three Regi statues in the catacombs, Latias and Latios past the new tunnel.
+# The legendaries are caught with Master Balls (Latios only shows up when Latias was caught).
+cheat autoheal on
+wild run
+answer yes
+talk 3
+wait 600
+expect item ITEM_ROOT_FOSSIL
+cheat item ITEM_MASTER_BALL 10
+wild catch
+goto MAP_44_13
+talk 1
+wait 1500
+expect flag 0x219
+expect item ITEM_MASTER_BALL 9
+goto MAP_44_14
+talk 1
+wait 1500
+expect flag 0x226
+expect item ITEM_MASTER_BALL 8
+# back up to the mountain cave: the way out of the catacombs is a step north from its arrival tile
+goto MAP_44_12 40 8
+step up
+wait 300
+expect map MAP_44_8
+# the smashed rock is back (a temporary flag): smash it again from the north
+step down
+answer yes
+talk 3
+wait 600
+# and the boulder is back at 42,14 too: down this time, then round through the side cave to the ladder
+boulder 2 42 16
+goto MAP_44_11
+talk 1
+wait 1500
+expect flag 0x211
+expect item ITEM_MASTER_BALL 7
+save @13a
+wild run
+goto MAP_43_20
+talk 2
+wait 600
+talk 1
+wait 600
+expect var 0x409A 1
+expect var 0x409B 1
+goto MAP_43_2
+goto MAP_43_20
+talk 2
+wait 600
+talk 1
+wait 600
+expect var 0x409A 0
+expect var 0x409B 0
+wild catch
+goto MAP_43_8
+goto MAP_43_11
+use 5 5
+wait 1500
+expect flag 0x20D
+goto MAP_43_9
+goto MAP_43_11
+use 5 5
+wait 1500
+expect flag 0x20E
+goto MAP_43_10
+goto MAP_43_11
+use 5 5
+wait 1500
+expect flag 0x20F
+expect item ITEM_MASTER_BALL 4
+goto MAP_44_15
+talk 1
+wait 1500
+expect flag 0x221
+expect item ITEM_MASTER_BALL 3
+expect var 0x409D 1
+goto MAP_44_16 4 10
+wait 1500
+expect var 0x409D 4
+expect item ITEM_MASTER_BALL 2
+save @13

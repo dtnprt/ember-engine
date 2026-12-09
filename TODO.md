@@ -163,8 +163,11 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
       FireRed packs: every string and asset the hack kept comes from Feuerrot (DE), the engine plays it as BPRD; the
       hack's ~140 own strings come from a private overrides file (never in this repo). `make story-uv`
       (tests/story_uv: FireRed 01-10, then the League with UV's save question, 4-Points Isle: ferry, letter,
-      house, Earthquake, Jirachi egg, Dread Mountain fossils).
-  - [ ] More of 4-Points Isle: the guardians (Spiral Tower), Meteor Site, Haunted Forest, the fossil scientists
+      house, Earthquake, Jirachi egg, Dread Mountain fossils; 13: Groudon, Kyogre, Rayquaza caught with Master Balls
+      (storybot `wild catch`), the fossil scientists, the three Regis in the catacombs, Latias, then Latios).
+      The hack moved the object graphics table and added the legendaries (152-156): rom_object_gfx_count counts
+      the entries that still look like a GraphicsInfo.
+  - [ ] More of 4-Points Isle: whatever lies past the tunnel and the twin mayors' quests (not looked at yet)
   - [ ] Data garbage after the species table (names like "KARATE" for SPECIES_414+): the packer reads 441 entries
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
 - [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an

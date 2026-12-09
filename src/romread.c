@@ -244,9 +244,21 @@ int rom_map_load(const World *w, int group, int num, Map *m)
     return 0;
 }
 
+/* graphics ids the game has (FireRed 152, Ruby 218, Emerald 239); a hack that moved the table may have added
+   some (Ultra Violet: the Hoenn legendaries 152-156): count the entries that still look like a GraphicsInfo */
 int rom_object_gfx_count(const World *w)
 {
-    switch (rom_family(w->rom)) { case FAM_RS: return 218; case FAM_E: return 239; default: return 152; }
+    const Rom *r = w->rom;
+    int n = rom_family(r) == FAM_RS ? 218 : rom_family(r) == FAM_E ? 239 : 152;
+    while (n < 239) {
+        uint32_t info = ptr_at(r, w->gfx_info_ptrs + (uint32_t)n * 4);
+        int gw, gh;
+        if (info == 0xFFFFFFFFu || info + 0x24 > r->size || rd16(r, info) != 0xFFFF) break;
+        gw = rd16(r, info + 8); gh = rd16(r, info + 10);
+        if ((gw != 16 && gw != 32 && gw != 64) || (gh != 16 && gh != 32 && gh != 64) || ptr_at(r, info + 0x1C) == 0xFFFFFFFFu) break;
+        n++;
+    }
+    return n;
 }
 
 /* 4bpp GBA tiles (tw tiles per row) -> 8bpp image of w*h */

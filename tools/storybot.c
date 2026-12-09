@@ -19,7 +19,8 @@
  *   wait N                run N frames with auto-dialogue
  *   until FLAG [N]        keep pressing through dialogue until FLAG is set (max N frames)
  *   expect flag|noflag NAME / expect map NAME / expect var NAME VALUE / expect party N / expect item ID [QTY]
- *   wild fight|run        what to do in wild battles (default fight)
+ *   wild fight|run|catch  what to do in wild battles (default fight); catch: throw the bag's best ball in
+ *                         scripted ones (legendaries; fight on when there is none), run from the others
  *   whiteout ok|fail      losing all battles is a failure unless allowed (default fail)
  *   cheat level N | heal | autoheal on|off | give SPECIES LV | item ID QTY | flag NAME | money N | move SLOT K MOVE
  *   save PATH / load PATH / shot NAME / echo TEXT */
@@ -111,7 +112,7 @@ static void fail(const char *fmt, const char *a)
     exit(1);
 }
 
-static int allow_whiteout, autoheal, was_battle;
+static int allow_whiteout, autoheal, was_battle, wild_catch;
 static void heal_party(void)
 {
     int k, j;
@@ -150,6 +151,16 @@ static int best_move(void)
     return best < 0 ? 0 : best;
 }
 
+/* position of the best ball in the battle bag list (Master Ball first, then the highest catch bonus), -1 if none */
+static int best_ball(void)
+{
+    static const uint16_t pref[] = { 1, 2, 3, 4 };            /* MASTER, ULTRA, GREAT, POKé BALL */
+    int idx[BAG_SLOTS], n = menu_bag_list(&g, 9, idx, BAG_SLOTS), k, j;
+    for (j = 0; j < 4; j++) for (k = 0; k < n; k++) if (g.save.bag[idx[k]].id == pref[j] && g.save.bag[idx[k]].qty) return k;
+    for (k = 0; k < n; k++) if (item_is_ball(g.save.bag[idx[k]].id) && g.save.bag[idx[k]].qty) return k;
+    return -1;
+}
+
 /* one frame of autopilot when something other than free walking is going on; returns 0 if the player is free */
 static int autopilot(void)
 {
@@ -166,9 +177,14 @@ static int autopilot(void)
             /* scripted battles are fought; so is a wild one we cannot run from (ARENA TRAP, SHADOW TAG) */
             if (wild_run && !b->trainer && b->kind == BK_NORMAL && !g.script.active && runs <= 3) b->cursor = 3;
             if (b->kind == BK_SAFARI) b->cursor = 3;                                                   /* safari: always run */
+            if (wild_catch && !b->trainer && g.script.active && (b->kind == BK_NORMAL || b->kind == BK_LEGENDARY) && best_ball() >= 0) b->cursor = 1;   /* bag */
             tick(flip ? BTN_A : 0); return 1;
         case BP_MOVES: b->move_cursor = best_move(); tick(flip ? BTN_A : 0); return 1;
-        case BP_BAG: tick(flip ? BTN_B : 0); return 1;
+        case BP_BAG: {
+            int i = wild_catch && !b->trainer && g.script.active ? best_ball() : -1;
+            if (i >= 0) b->sub_cursor = i;
+            tick(flip ? (i >= 0 ? BTN_A : BTN_B) : 0); return 1;
+        }
         case BP_PARTY: tick(flip ? (b->forced_switch ? BTN_A : BTN_B) : 0); return 1;
         case BP_LEARN: tick(flip ? ((frames / 2) % 2 ? BTN_A : BTN_B) : 0); return 1;
         default: tick(flip ? BTN_A : 0); return 1;
@@ -639,7 +655,7 @@ static int static_pass(const Map *m, int x, int y, int cp)
     }
     for (i = 0; i < m->nobj; i++) {
         const ObjectEvent *o = &m->obj[i];
-        if (o->x != x || o->y != y || (o->flag && flag_get(&g, o->flag)) || (o->gfx >= (hoenn ? 218 : 152) && o->gfx < 240) || o->gfx == GF_BALL) continue;
+        if (o->x != x || o->y != y || (o->flag && flag_get(&g, o->flag)) || (o->gfx >= (hoenn ? 218 : world_object_gfx_count(g.world)) && o->gfx < 240) || o->gfx == GF_BALL) continue;
         if (o->gfx == GF_TREE) { if (!(cp & 2)) return 0; continue; }   /* cut tree */
         if (o->gfx == GF_ROCK) { if (!(cp & 4)) return 0; continue; }   /* rock smash rock */
         if (o->gfx == GF_BOULDER) return 0;                          /* boulder: `boulder` command */
@@ -794,7 +810,7 @@ static int warp_occupied(const Map *m, int i)
     }
     for (k = 0; k < m->nobj; k++) {
         const ObjectEvent *o = &m->obj[k];
-        if (o->x == x && o->y == y && !(o->flag && flag_get(&g, o->flag)) && o->gfx < (hoenn ? 218 : 152) && o->gfx != GF_BALL && (o->movement < 2 || o->movement > 6)) return 1;
+        if (o->x == x && o->y == y && !(o->flag && flag_get(&g, o->flag)) && o->gfx < (hoenn ? 218 : world_object_gfx_count(g.world)) && o->gfx != GF_BALL && (o->movement < 2 || o->movement > 6)) return 1;
     }
     return 0;
 }
@@ -1328,7 +1344,8 @@ static void run_line(char *ln)
         settle(200);
     } else if ((!strcmp(tok[0], "talk") && n >= 2) || (!strcmp(tok[0], "use") && n >= 3)) {
         Goal G = { 1, 0, 0, 0, 0 };
-        int k;
+        int k, tries = 0;
+      again:
         if (!strcmp(tok[0], "talk")) {
             int id = (int)cval(tok[1]), i = game_obj_index(&g, (unsigned)id);
             if (i < 0 || !g.objs[i].active) fail("object %s not here", tok[1]);
@@ -1347,7 +1364,14 @@ static void run_line(char *ln)
         }
         for (k = 0; k < 4; k++) tick(0);
         tick(BTN_A); tick(0);
-        settle(3000);
+        {   /* a wandering NPC may have stepped away while we walked up: nothing started, so try again */
+            int started = g.script.active || g.msg.state != MSG_IDLE || g.bt.active;
+            settle(3000);
+            if (!started && !strcmp(tok[0], "talk") && ++tries < 6) {
+                int i = game_obj_index(&g, (unsigned)cval(tok[1]));
+                if (i >= 0 && g.objs[i].active && (g.objs[i].x != G.x || g.objs[i].y != G.y)) goto again;
+            }
+        }
     } else if (!strcmp(tok[0], "heal") || !strcmp(tok[0], "counter")) {
         /* heal: talk to the nurse across the counter; counter ID: any object across a counter */
         int i, k, id = n >= 2 ? (int)cval(tok[1]) : -1;
@@ -1439,7 +1463,7 @@ static void run_line(char *ln)
         if (!strcmp(tok[1], "party") && g.save.nparty < atoi(tok[2])) fail("party smaller than %s", tok[2]);
         if (!strcmp(tok[1], "noitem") && bag_count(&g, (unsigned)cval(tok[2])) > 0) fail("item %s still in the bag", tok[2]);
         if (!strcmp(tok[1], "item") && bag_count(&g, (unsigned)cval(tok[2])) < (n >= 4 ? atoi(tok[3]) : 1)) fail("item %s missing", tok[2]);
-    } else if (!strcmp(tok[0], "wild") && n >= 2) wild_run = !strcmp(tok[1], "run");
+    } else if (!strcmp(tok[0], "wild") && n >= 2) { wild_catch = !strcmp(tok[1], "catch"); wild_run = wild_catch || !strcmp(tok[1], "run"); }
     else if (!strcmp(tok[0], "cheat") && n >= 2) {
         int k;
         if (!strcmp(tok[1], "heal")) heal_party();
