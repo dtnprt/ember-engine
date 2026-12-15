@@ -22,3 +22,5 @@ build-android/
 build-linux/
 packs/
 *.ember
+# local archive of all builds and packs (make-free, see deploy/MANIFEST.txt); never public
+deploy/
