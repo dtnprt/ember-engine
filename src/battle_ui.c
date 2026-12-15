@@ -88,9 +88,10 @@ static void begin_event(Game *g)
     if (e->cry) g->cry = e->cry;
     if (e->sound) game_play_se(g, e->sound);
     if (e->hit >= 0) { b->hit_b = e->hit; b->hit_t = 24; }
-    if (e->music) {
-        if (e->music == 257 || e->music == 258 || e->music == 264) game_play_fanfare(g, e->music);
-        else g->want_music = e->music;
+    if (e->music && !(e->music & 0x10000)) {                     /* 0x10000: player vs player, the other side's music */
+        int m = e->music & 0xFFFF;
+        if (m == 257 || m == 258 || m == 264) game_play_fanfare(g, m);
+        else g->want_music = m;
     }
     b->ball_t = 0;
     if (e->learn_slot > 0) {
@@ -157,8 +158,69 @@ static int next_chooser(Game *g, int from)
     return -1;
 }
 
+/* ---- player vs player: each side chooses, the challenger's game plays the step when both have ---------- */
+
+static void wait_msg(Game *g)
+{
+    uint8_t t[96];
+    const uint8_t *nm = g->link_peer ? g->link_peer->save.player_name : NULL;
+    int n = gen3_encode(TX(g, "Warte auf ", "Waiting for "), t, sizeof t), j, k, x = 0;
+    for (j = 0; nm && nm[j] != 0xFF && j < 10; j++) t[n++] = nm[j];
+    n += gen3_encode("...", t + n, sizeof t - (size_t)n);
+    t[n] = 0xFF;
+    memset(g->msg.surf, 1, sizeof g->msg.surf);
+    for (k = 0; t[k] != 0xFF; k++) x += text_draw_glyph(&g->text, g->msg.surf, MSG_W, x, 0, t[k], 1, 2, 3);
+    g->msg.state = MSG_DONE;
+}
+
+/* this side is done (actions in bt[0] / bt[2], replacements in pvp_pick): hand them over and wait */
+static void pvp_submit(Game *g)
+{
+    Battle *b = &g->bt;
+    int s;
+    b->pvp_wait = 1; b->phase = BP_WAIT;
+    wait_msg(g);
+    if (b->pvp == 2 && g->link_peer) {
+        Battle *a = &g->link_peer->bt;
+        for (s = 0; s < 4; s += 2) {
+            Battler *x = &b->bt[s], *y = &a->bt[s ^ 1];
+            y->action = x->action; y->act_move = x->act_move; y->act_slot = x->act_slot; y->act_item = x->act_item;
+            y->act_switch = x->act_switch; y->act_target = x->act_target >= 0 ? x->act_target ^ 1 : x->act_target;
+            if (b->pvp_pick[s] >= 0) a->pvp_pick[s ^ 1] = b->pvp_pick[s];
+        }
+    }
+}
+
+/* both sides have chosen: play the step (a Baton Pass replacement, replacements, or a turn) and show it on both */
+static void pvp_commit(Game *g)
+{
+    Battle *b = &g->bt;
+    Game *p = g->link_peer;
+    int i, any = 0;
+    b->pvp_wait = p->bt.pvp_wait = 0;
+    if (b->baton_pending >= 0) {
+        int c = b->pvp_pick[b->baton_pending];
+        if (c < 0) c = b->bt[b->baton_pending].party;
+        bt_resume_turn(g, c);
+    } else {
+        for (i = 0; i < 4; i++) if (b->need_replace[i]) any = 1;
+        if (any) {
+            b->nev = 0; b->cur_ev = -1;
+            for (i = 0; i < 4; i++) {
+                if (b->need_replace[i] && b->pvp_pick[i] >= 0) bt_replace_fainted(g, i, b->pvp_pick[i]);
+                b->need_replace[i] = 0;
+            }
+            bt_after_replacements(g);
+        } else bt_run_turn(g);
+    }
+    for (i = 0; i < 4; i++) b->pvp_pick[i] = -1;
+    bt_pvp_mirror(p, g);
+    start_events(g); start_events(p);
+}
+
 static void go_turn(Game *g)
 {
+    if (g->bt.pvp) { pvp_submit(g); return; }
     bt_run_turn(g);
     start_events(g);
 }
@@ -193,6 +255,21 @@ static void enter_choice(Game *g)
 {
     Battle *b = &g->bt;
     int i;
+    if (b->pvp) {                                                 /* only this side's battlers; the other player chooses its own */
+        int any = 0;
+        if (b->baton_pending >= 0) {
+            if ((b->baton_pending & 1) || b->pvp_pick[b->baton_pending] >= 0) { pvp_submit(g); return; }
+            b->phase = BP_PARTY; b->forced_switch = 2; b->cur_b = b->baton_pending; b->sub_cursor = first_pickable(g); b->move_cursor = 0; return;
+        }
+        for (i = 0; i < 4; i++) if (b->need_replace[i]) any = 1;
+        if (any) {
+            for (i = 0; i < 4; i += 2) if (b->need_replace[i] && b->pvp_pick[i] < 0) { b->phase = BP_PARTY; b->forced_switch = 1; b->cur_b = i; b->sub_cursor = first_pickable(g); b->move_cursor = 0; return; }
+            pvp_submit(g); return;
+        }
+        for (i = 0; i < 4; i += 2) b->bt[i].action = ACT_NONE;
+        choose_from(g, 0);
+        return;
+    }
     if (b->baton_pending >= 0) { b->phase = BP_PARTY; b->forced_switch = 2; b->cur_b = b->baton_pending; b->sub_cursor = first_pickable(g); b->move_cursor = 0; return; }
     for (i = 0; i < 4; i += 2) if (b->need_replace[i]) { b->phase = BP_PARTY; b->forced_switch = 1; b->cur_b = i; b->sub_cursor = first_pickable(g); b->move_cursor = 0; return; }
     for (i = 0; i < 4; i++) b->bt[i].action = ACT_NONE;
@@ -323,6 +400,7 @@ static int slot_taken(Game *g, int k)
     for (i = 0; i < 4; i += 2) {
         if (b->bt[i].in && b->bt[i].party == k && bmon(g, i)->hp) return 1;
         if (i != b->cur_b && b->bt[i].action == ACT_SWITCH && b->bt[i].act_switch == k) return 1;
+        if (b->pvp && i != b->cur_b && b->pvp_pick[i] == k) return 1;
     }
     return 0;
 }
@@ -360,6 +438,12 @@ static void party_update(Game *g)
     {
         Mon *m = &g->save.party[c];
         if (!m->hp || m->is_egg || slot_taken(g, c)) { game_play_se(g, 7); return; }
+    }
+    if (b->pvp && forced) {                                    /* player vs player: note it, the step runs when both have chosen */
+        b->pvp_pick[b->cur_b] = c;
+        b->forced_switch = 0;
+        enter_choice(g);
+        return;
     }
     if (forced == 2) { b->forced_switch = 0; bt_resume_turn(g, c); start_events(g); return; }
     if (forced == 1) {
@@ -439,7 +523,9 @@ void battle_update(Game *g, unsigned buttons)
         if (b->shown_hp[s] > b->hp[s]) b->shown_hp[s] = (int16_t)(b->shown_hp[s] - b->hp[s] < step ? b->hp[s] : b->shown_hp[s] - step);
         else if (b->shown_hp[s] < b->hp[s]) b->shown_hp[s] = (int16_t)(b->hp[s] - b->shown_hp[s] < step ? b->hp[s] : b->shown_hp[s] + step);
     }
+    if (b->pvp == 1 && b->pvp_wait && g->link_peer && g->link_peer->bt.pvp_wait) pvp_commit(g);
     switch (b->phase) {
+    case BP_WAIT: break;
     case BP_EVENTS:
         if (b->cur_ev < 0 || g->msg.state == MSG_IDLE) {
             b->cur_ev++;
@@ -649,7 +735,7 @@ void battle_render(Game *g, uint32_t *fb)
         return;
     }
     if (b->phase == BP_LEARN && g->ui.mode != UI_NONE) { learn_ui_render(g, fb); return; }
-    if (g->msg.state != MSG_IDLE) text_draw_dialogue(&g->text, fb, g->msg.surf, g->msg.state == MSG_PRINT || b->phase == BP_MENU ? 0 : 2 + ((g->msg.arrow_t >> 4) & 1));
+    if (g->msg.state != MSG_IDLE) text_draw_dialogue(&g->text, fb, g->msg.surf, g->msg.state == MSG_PRINT || b->phase == BP_MENU || b->phase == BP_WAIT ? 0 : 2 + ((g->msg.arrow_t >> 4) & 1));
     if (b->phase == BP_MENU) {
         static const char *dn[4] = { "KAMPF", "BEUTEL", "POKéMON", "FLUCHT" }, *en[4] = { "FIGHT", "BAG", "POKéMON", "RUN" };
         static const char *sdn[4] = { "BALL", "KÖDER", "STEIN", "FLUCHT" }, *sen[4] = { "BALL", "BAIT", "ROCK", "RUN" };

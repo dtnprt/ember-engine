@@ -43,7 +43,8 @@ All players walk in the same world, each with an own party, bag, money and save 
 the story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
 screen splits into two halves or four quarters; when everyone is on the same map and fits into one
 picture, the lines go away and one view follows the group. Press A in front of another player to battle
-(against their team, played by the AI; no experience, no prize money, teams restored afterwards) or to trade.
+(each player chooses for its own team on its own screen; no items, experience or prize money, teams restored
+afterwards) or to trade.
 
 ## Map editor
     ./build/ember-edit path/to/firered.ember     # or a ROM: its pack is made first

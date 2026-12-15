@@ -29,8 +29,8 @@ typedef struct {
     int      was_merged;                /* the last frame showed the shared view */
     /* two players meeting: battle or trade (LINK_*), a = who asked, b = the partner */
     int      link, link_a, link_b, link_kind, link_t;
-    Mon      link_party[6];             /* a's party before a battle (restored after it) */
-    int      link_nparty;
+    Mon      link_party[2][6];          /* a's and b's parties before a battle (restored after it) */
+    int      link_nparty[2];
 } Coop;
 
 /* host_save: the host's save file; the joiners' files are named after it (".p2.esav", ...) */

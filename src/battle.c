@@ -111,16 +111,22 @@ static int cpy(uint8_t *d, int n, int max, const uint8_t *s) { while (s && *s !=
 static int cpys(uint8_t *d, int n, int max, const char *s) { uint8_t t[96]; gen3_encode(s, t, sizeof t); return cpy(d, n, max, t); }
 static const uint8_t *rom_ptr(Game *g, uint32_t w) { const Rom *r = g->world->code; return (w >> 24) == 8 && (w & 0xFFFFFF) < r->size ? r->data + (w & 0xFFFFFF) : NULL; }
 
+/* player vs player: texts are written a second time as the other player reads them (its side is the foe here) */
+static int POV;
+#define PVP_OTHER 0x10000                    /* BtEvent.music: plays for the other player only */
+#define PVP_SELF  0x20000                    /* ... for this player only */
+
 /* nickname with the wild / foe marker: DE appends " (Wild)" / " (Gegner)", EN prefixes "Wild " / "Foe " */
 int bt_name(Game *g, int b, uint8_t *d, int n, int max)
 {
     uint8_t nm[16];
     Mon *m = bmon(g, b);
+    int foe = side_of(b) ^ POV;
     mon_name(g->world, m, nm);
     if (g->bt.kind == BK_GHOST && side_of(b)) { gen3_encode(ui_de(g) ? "GEIST" : "GHOST", nm, sizeof nm); }
-    if (side_of(b) && !ui_de(g)) n = cpys(d, n, max, g->bt.trainer ? "Foe " : "Wild ");
+    if (foe && !ui_de(g)) n = cpys(d, n, max, g->bt.trainer ? "Foe " : "Wild ");
     n = cpy(d, n, max, nm);
-    if (side_of(b) && ui_de(g)) n = cpys(d, n, max, g->bt.trainer ? " (Gegner)" : " (Wild)");
+    if (foe && ui_de(g)) n = cpys(d, n, max, g->bt.trainer ? " (Gegner)" : " (Wild)");
     return n;
 }
 
@@ -144,11 +150,11 @@ static int expand(Game *g, const uint8_t *s, uint8_t *d, int max)
         case 0x01: n = cpy(d, n, max, C.buf[1]); break;
         case 0x30: n = cpy(d, n, max, C.buf[2]); break;
         case 0x02: case 0x03: case 0x04: n = cpy(d, n, max, g->str_var[c - 2]); break;
-        case 0x05: case 0x07: mon_name(g->world, bmon(g, c == 0x05 ? 0 : 2), t); n = cpy(d, n, max, t); break;
-        case 0x06: case 0x08: case 0x0A: case 0x0C: mon_name(g->world, bmon(g, c == 0x06 || c == 0x0A ? 1 : 3), t);
+        case 0x05: case 0x07: mon_name(g->world, bmon(g, (c == 0x05 ? 0 : 2) ^ POV), t); n = cpy(d, n, max, t); break;
+        case 0x06: case 0x08: case 0x0A: case 0x0C: mon_name(g->world, bmon(g, (c == 0x06 || c == 0x0A ? 1 : 3) ^ POV), t);
             if (b->kind == BK_GHOST) gen3_encode(ui_de(g) ? "GEIST" : "GHOST", t, sizeof t);
             n = cpy(d, n, max, t); break;
-        case 0x09: case 0x0B: mon_name(g->world, bmon(g, c == 0x09 ? 0 : 2), t); n = cpy(d, n, max, t); break;
+        case 0x09: case 0x0B: mon_name(g->world, bmon(g, (c == 0x09 ? 0 : 2) ^ POV), t); n = cpy(d, n, max, t); break;
         case 0x0D: n = bt_name(g, C.atk & 1, d, n, max); break;
         case 0x0E: n = bt_name(g, C.atk ^ 2, d, n, max); break;
         case 0x0F: n = bt_name(g, C.atk, d, n, max); break;
@@ -163,14 +169,14 @@ static int expand(Game *g, const uint8_t *s, uint8_t *d, int max)
             int who = c == 0x18 ? C.atk : c == 0x19 ? C.def : c == 0x1A ? C.scr : c == 0x1B ? C.eff : -1;
             ability_name(g->world, who >= 0 ? g->bt.bt[who].ability : (unsigned)C.ab, t); n = cpy(d, n, max, t); break; }
         case 0x1C: if (b->tclass_name[0] == 0xFF) { if (*s == 0x00) s++; } else n = cpy(d, n, max, b->tclass_name); break;
-        case 0x1D: case 0x20: case 0x21: case 0x22: n = cpy(d, n, max, b->tname); break;
-        case 0x1E: case 0x1F: case 0x23: n = cpy(d, n, max, g->save.player_name); break;
+        case 0x1D: case 0x20: case 0x21: case 0x22: n = cpy(d, n, max, POV ? g->save.player_name : b->tname); break;
+        case 0x1E: case 0x1F: case 0x23: n = cpy(d, n, max, POV ? b->tname : g->save.player_name); break;
         case 0x24: case 0x2E: { const uint8_t *p = rom_ptr(g, b->defeat_text); n = cpy(d, n, max, p); break; }
         case 0x25: case 0x2F: { const uint8_t *p = rom_ptr(g, b->win_text); n = cpy(d, n, max, p); break; }
         case 0x27: if (rom_family(g->world->rom) != FAM_FRLG) { n = cpys(d, n, max, flag_get(g, rom_family(g->world->rom) == FAM_E ? 0x8AB : 0x84B) ? (ui_de(g) ? "LANETTES" : "LANETTE's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break; }
             n = cpys(d, n, max, flag_get(g, 0x2B4) ? (ui_de(g) ? "BILLs" : "BILL's") : (ui_de(g) ? "JEMANDES" : "SOMEONE's")); break;
-        case 0x28: case 0x2A: case 0x2C: n = cpys(d, n, max, side_of(C.atk) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
-        case 0x29: case 0x2B: case 0x2D: n = cpys(d, n, max, side_of(C.def) ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
+        case 0x28: case 0x2A: case 0x2C: n = cpys(d, n, max, side_of(C.atk) ^ POV ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
+        case 0x29: case 0x2B: case 0x2D: n = cpys(d, n, max, side_of(C.def) ^ POV ? (ui_de(g) ? "Gegner" : "Foe") : (ui_de(g) ? "Anwender" : "Ally")); break;
         default: break;
         }
     }
@@ -201,25 +207,45 @@ BtEvent *bt_event(Game *g)
     e = &b->ev[b->nev++];
     memset(e, 0, sizeof *e);
     e->ball = -1; e->hit = -1; e->sendout = -1;
-    e->text[0] = 0xFF;
+    e->text[0] = 0xFF; e->text2[0] = 0xFF;
     snap(g, e);
     return e;
 }
+
+/* the text as the other player reads it */
+static void expand2(Game *g, const uint8_t *s, BtEvent *e) { if (g->bt.pvp == 1 && s) { POV = 1; expand(g, s, e->text2, sizeof e->text2); POV = 0; } }
 
 BtEvent *bt_msg(Game *g, int id)
 {
     const uint8_t *s = game_text(g->world, "battle", id);
     BtEvent *e = bt_event(g);
     if (s) expand(g, s, e->text, sizeof e->text);
+    expand2(g, s, e);
     return e;
 }
+
+/* player vs player: what the other player reads instead (a message id) */
+static void alt_msg(Game *g, BtEvent *e, int id) { expand2(g, game_text(g->world, "battle", id), e); }
+
+static void say_raw(Game *g, const char *de, const char *en, uint8_t *raw);
 
 /* free text with the same placeholders: {A} attacker, {D} defender, {S} scr battler, {M} move, {I} item, {P} trainer, {R} player, {0} buf0 */
 BtEvent *bt_say(Game *g, const char *de, const char *en)
 {
     BtEvent *e = bt_event(g);
-    const char *s = ui_de(g) ? de : en;
     uint8_t raw[200];
+    say_raw(g, de, en, raw);
+    expand(g, raw, e->text, sizeof e->text);
+    expand2(g, raw, e);
+    return e;
+}
+
+/* player vs player: what the other player reads instead (free text) */
+static void alt_say(Game *g, BtEvent *e, const char *de, const char *en) { uint8_t raw[200]; say_raw(g, de, en, raw); expand2(g, raw, e); }
+
+static void say_raw(Game *g, const char *de, const char *en, uint8_t *raw)
+{
+    const char *s = ui_de(g) ? de : en;
     int n = 0;
     while (*s && n < 190) {
         if (*s == '{' && s[1] && s[2] == '}') {
@@ -240,8 +266,6 @@ BtEvent *bt_say(Game *g, const char *de, const char *en)
         }
     }
     raw[n] = 0xFF;
-    expand(g, raw, e->text, sizeof e->text);
-    return e;
 }
 
 static void buf_text(int i, const uint8_t *s) { int n = cpy(C.buf[i], 0, 48, s); C.buf[i][n] = 0xFF; }
@@ -413,7 +437,7 @@ static const uint8_t hold_type[17][2] = {
     { HOLD_EFFECT_DRAGON_POWER, TYPE_DRAGON }, { HOLD_EFFECT_NORMAL_POWER, TYPE_NORMAL } };
 
 static int alive_on_side(Game *g, int side) { int n = 0, i; for (i = side; i < 4; i += 2) if (b_alive(g, i)) n++; return n; }
-static int badge_boost(Game *g, int b, int badge) { return side_of(b) == 0 && flag_get(g, sys_flag(g, SF_BADGE01 + badge - 1)) && g->bt.kind != BK_OLD_MAN; }
+static int badge_boost(Game *g, int b, int badge) { return side_of(b) == 0 && flag_get(g, sys_flag(g, SF_BADGE01 + badge - 1)) && g->bt.kind != BK_OLD_MAN && g->bt.kind != BK_LINK; }
 
 /* FR CalculateBaseDamage */
 static int base_damage(Game *g, int at, int df, unsigned move, int power, int type, int crit, int explosion)
@@ -2170,8 +2194,8 @@ static void send_out(Game *g, int b, int slot, int baton)
     BtEvent *e;
     bt_place(g, b, slot, baton);
     ctx(b, b);
-    if (side_of(b) == 0) e = bt_say(g, "Los, {A}!", "Go! {A}!");
-    else if (bb->trainer) e = bt_say(g, "{P} setzt {A} ein!", "{P} sent out {A}!");
+    if (side_of(b) == 0) { e = bt_say(g, "Los, {A}!", "Go! {A}!"); alt_say(g, e, "{P} setzt {A} ein!", "{P} sent out {A}!"); }
+    else if (bb->trainer) { e = bt_say(g, "{P} setzt {A} ein!", "{P} sent out {A}!"); alt_say(g, e, "Los, {A}!", "Go! {A}!"); }
     else e = bt_event(g);
     e->cry = bmon(g, b)->species; e->sendout = b;
 }
@@ -2180,8 +2204,8 @@ static void withdraw(Game *g, int b)
 {
     BtEvent *e;
     ctx(b, b);
-    if (side_of(b) == 0) e = bt_say(g, "{A}, komm zurück!", "{A}, come back!");
-    else e = bt_say(g, "{P} ruft {A} zurück!", "{P} withdrew {A}!");
+    if (side_of(b) == 0) { e = bt_say(g, "{A}, komm zurück!", "{A}, come back!"); alt_say(g, e, "{P} ruft {A} zurück!", "{P} withdrew {A}!"); }
+    else { e = bt_say(g, "{P} ruft {A} zurück!", "{P} withdrew {A}!"); alt_say(g, e, "{A}, komm zurück!", "{A}, come back!"); }
     bt_leave(g, b);
     g->bt.bt[b].in = 0;
     snap(g, e);
@@ -2267,7 +2291,7 @@ static void run_move_action(Game *g, int at)
     /* Baton Pass replacement */
     if (A->act_switch == -2 && b_alive(g, at)) {
         A->act_switch = -1;
-        if (side_of(at) == 0) { b->baton_pending = at; }
+        if (side_of(at) == 0 || b->pvp) { b->baton_pending = at; }
         else { int s = pick_ai_switch(g, at); if (s >= 0) { bt_leave(g, at); send_out(g, at, s, 1); bt_entry(g, at); } }
     }
 }
@@ -2287,7 +2311,7 @@ void bt_run_turn(Game *g)
     if (b->kind == BK_SAFARI) { safari_action(g, b->bt[0].action); finish_check(g); return; }
     if (b->kind == BK_OLD_MAN || (b->kind == BK_WALLY && b->turn > 1)) { bt_throw_ball(g, ITEM_POKE_BALL); finish_check(g); return; }
     if (b->bt[0].action == ACT_ITEM && !b_alive(g, 0) && b->dbl) { bt_use_item(g, 0, (unsigned)b->bt[0].act_item, b->bt[0].act_slot); }
-    for (i = 1; i < 4; i += 2) if (b_alive(g, i)) ai_choose(g, i);
+    if (!b->pvp) for (i = 1; i < 4; i += 2) if (b_alive(g, i)) ai_choose(g, i);
     for (i = 0; i < 4; i++) {
         Battler *x = &b->bt[i];
         x->moved = 0; x->protect = 0; x->endure = 0; x->helping = 0; x->magic_coat = 0; x->snatch = 0; x->flinch = 0;
@@ -3046,10 +3070,11 @@ static int mon_on_field(Game *g, int side, int k)
 }
 
 /* replacements available for the player (not on the field, alive) */
-int player_reserve(Game *g)
+int player_reserve(Game *g) { return side_reserve(g, 0); }
+int side_reserve(Game *g, int side)
 {
     int k, n = 0;
-    for (k = 0; k < g->save.nparty; k++) { Mon *m = &g->save.party[k]; if (m->hp && !m->is_egg && !mon_on_field(g, 0, k)) n++; }
+    for (k = 0; k < party_count(g, side); k++) { Mon *m = party_mon(g, side, k); if (m->hp && !m->is_egg && m->species && !mon_on_field(g, side, k)) n++; }
     return n;
 }
 
@@ -3076,7 +3101,8 @@ static void victory(Game *g)
     if (b->kind == BK_LINK) {                                            /* co-op: no prize money */
         ctx(0, 1);
         e = bt_msg(g, STRINGID_PLAYERDEFEATEDTRAINER1);
-        e->music = rom_family(g->world->rom) == FAM_FRLG ? 310 : 412;   /* MUS_VICTORY_TRAINER */
+        alt_msg(g, e, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER);
+        e->music = (b->pvp ? PVP_SELF : 0) | (rom_family(g->world->rom) == FAM_FRLG ? 310 : 412);   /* MUS_VICTORY_TRAINER */
         e->trainer_pic = 1;
     } else if (b->trainer) {
         unsigned money = 0;
@@ -3109,8 +3135,11 @@ static void defeat(Game *g)
     ctx(0, 1);
     if (b->early_rival && b->win_text) { bt_msg(g, STRINGID_TRAINER1WINTEXT)->trainer_pic = 1; return; }
     buf_num(g, 0, (int)whiteout_money_loss(g));
-    if (b->kind == BK_LINK) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER);
-    else if (b->trainer) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER), bt_msg(g, STRINGID_PLAYERPAIDPRIZEMONEY);
+    if (b->kind == BK_LINK) {
+        BtEvent *e = bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER);
+        alt_msg(g, e, STRINGID_PLAYERDEFEATEDTRAINER1);
+        if (b->pvp) { e->music = PVP_OTHER | (rom_family(g->world->rom) == FAM_FRLG ? 310 : 412); e->trainer_pic = 1; }   /* the other side's victory */
+    } else if (b->trainer) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER), bt_msg(g, STRINGID_PLAYERPAIDPRIZEMONEY);
     else { bt_msg(g, STRINGID_PLAYERWHITEOUT); bt_msg(g, STRINGID_PLAYERWHITEOUT2); }
     if (!b->no_blackout) g->blackout = 1;
 }
@@ -3125,6 +3154,15 @@ static int finish_check(Game *g)
         else if (!side_can_fight(g, 0)) defeat(g);
     }
     if (b->outcome >= 0) { if (!b->nev) bt_event(g); b->ev[b->nev - 1].end = 1; return 1; }
+    if (b->pvp) {                                        /* player vs player: both sides pick their replacements */
+        for (i = 0; i < nbattlers(g); i++) {
+            b->need_replace[i] = 0;
+            if (b->bt[i].in && !bmon(g, i)->hp) { bt_leave(g, i); b->bt[i].in = 0; if (side_reserve(g, side_of(i)) > 0) b->need_replace[i] = 1; }
+        }
+        for (i = 0; i < 2; i++) if (b->dbl && b->need_replace[i] && b->need_replace[i | 2] && side_reserve(g, i) < 2) b->need_replace[i | 2] = 0;
+        if (!b->nev) bt_event(g);
+        return 0;
+    }
     foe_replacements(g);
     for (i = 0; i < 4; i += 2) {
         b->need_replace[i] = 0;
@@ -3146,7 +3184,7 @@ void bt_replace_fainted(Game *g, int b, int slot)
     g->bt.need_replace[b] = 0;
     send_out(g, b, slot, 0);
 }
-void bt_after_replacements(Game *g) { int i; for (i = 0; i < 4; i += 2) if (b_alive(g, i) && g->bt.bt[i].turn_in == 0) bt_entry(g, i); finish_check(g); }
+void bt_after_replacements(Game *g) { int i; for (i = 0; i < 4; i += g->bt.pvp ? 1 : 2) if (b_alive(g, i) && g->bt.bt[i].turn_in == 0) bt_entry(g, i); finish_check(g); }
 
 /* ---- starting ---------------------------------------------------------------------------------------- */
 
@@ -3192,6 +3230,7 @@ static void common_start(Game *g)
     b->nlearn = 0; b->forced_switch = 0; b->hidden_foe = 0; b->sub_cursor = 0; b->pay_day = 0; b->baton_pending = -1;
     b->nev = 0; b->cur_ev = -1; b->wait = 0; b->outcome = -1; b->cur_b = 0;
     b->kind = g->battle_kind; g->battle_kind = BK_NORMAL;
+    b->pvp = g->link_peer && b->kind == BK_LINK; b->pvp_wait = 0; for (k = 0; k < 4; k++) b->pvp_pick[k] = -1;
     if (b->kind == BK_SAFARI) {
         SpeciesData sd; species_data(g->world, b->foe[0].species, &sd);
         b->safari_catch = sd.catch_rate * 100 / 1275; b->safari_flee = sd.safari_flee * 100 / 1275;
@@ -3218,8 +3257,8 @@ static void common_start(Game *g)
         bt_place(g, 1, f0, 0);
         if (b->dbl) bt_place(g, 3, f2, 0);
         ctx(1, 1);
-        if (b->dbl) { C.def = 3; e = bt_say(g, "{P} setzt {A} und {D} ein!", "{P} sent out {A} and {D}!"); e->sendout = 3; }
-        else { e = bt_say(g, "{P} setzt {A} ein!", "{P} sent out {A}!"); e->sendout = 1; }
+        if (b->dbl) { C.def = 3; e = bt_say(g, "{P} setzt {A} und {D} ein!", "{P} sent out {A} and {D}!"); e->sendout = 3; alt_say(g, e, "Los, {A} und {D}!", "Go! {A} and {D}!"); }
+        else { e = bt_say(g, "{P} setzt {A} ein!", "{P} sent out {A}!"); e->sendout = 1; alt_say(g, e, "Los, {A}!", "Go! {A}!"); }
         e->cry = bmon(g, 1)->species; e->trainer_pic = 2;
     } else if (b->kind == BK_GHOST) {
         e = bt_say(g, "Der GEIST erscheint!", "The GHOST appeared!"); e->trainer_pic = 2;
@@ -3244,8 +3283,8 @@ static void common_start(Game *g)
         bt_place(g, 0, p0, 0);
         if (b->dbl && p2 >= 0) bt_place(g, 2, p2, 0);
         ctx(0, 0);
-        if (b->dbl && p2 >= 0) { C.def = 2; e = bt_say(g, "Los, {A} und {D}!", "Go! {A} and {D}!"); e->sendout = 2; }
-        else { e = bt_say(g, "Los, {A}!", "Go! {A}!"); e->sendout = 0; }
+        if (b->dbl && p2 >= 0) { C.def = 2; e = bt_say(g, "Los, {A} und {D}!", "Go! {A} and {D}!"); e->sendout = 2; alt_say(g, e, "{P} setzt {A} und {D} ein!", "{P} sent out {A} and {D}!"); }
+        else { e = bt_say(g, "Los, {A}!", "Go! {A}!"); e->sendout = 0; alt_say(g, e, "{P} setzt {A} ein!", "{P} sent out {A}!"); }
         e->cry = bmon(g, 0)->species;
     }
     for (k = 0; k < 4; k++) if (b_alive(g, k)) bt_load_pic(g, k, bmon(g, k)->species);
@@ -3360,6 +3399,85 @@ void battle_start_link(Game *g, const Mon *party, int n, const uint8_t *name, in
     for (k = 0; k < n; k++) b->foe[k] = party[k];
     g->battle_kind = BK_LINK;
     common_start(g);
+}
+
+/* ---- player vs player ----------------------------------------------------------------------------------- */
+
+static int8_t flip8(int8_t v) { return v >= 0 ? (int8_t)(v ^ 1) : v; }
+static int flipi(int v) { return v >= 0 ? v ^ 1 : v; }
+
+/* dst's view of the battle src runs: the sides swapped (dst's team is side 0), the events as dst reads them.
+ * dst's party is the copy src fights against; the display state (pics, shown HP) stays dst's own. */
+void bt_pvp_mirror(Game *dst, Game *src)
+{
+    Battle *s = &src->bt, *d = &dst->bt;
+    int k, i;
+    d->active = s->active; d->trainer = 1; d->trainer_id = 0; d->kind = s->kind; d->dbl = s->dbl;
+    d->outcome = s->outcome == 0 ? 1 : s->outcome == 1 ? 0 : s->outcome;
+    memcpy(d->foe, src->save.party, sizeof d->foe); d->nfoe = src->save.nparty;
+    memcpy(dst->save.party, s->foe, sizeof s->foe); dst->save.nparty = s->nfoe;
+    for (k = 0; k < 4; k++) {
+        Battler *x = &d->bt[k];
+        *x = s->bt[k ^ 1];
+        x->wrap_by = flip8(x->wrap_by); x->seeded_by = flip8(x->seeded_by); x->attract_to = flip8(x->attract_to);
+        x->mean_look_by = flip8(x->mean_look_by); x->lockon_on = flip8(x->lockon_on); x->bide_target = flip8(x->bide_target);
+        x->phys_by = flipi(x->phys_by); x->spec_by = flipi(x->spec_by); x->act_target = flipi(x->act_target);
+        d->need_replace[k] = s->need_replace[k ^ 1];
+        d->pvp_pick[k] = -1;
+    }
+    for (i = 0; i < 2; i++) {
+        d->side[i] = s->side[i ^ 1];
+        d->side[i].follow_by = flip8(d->side[i].follow_by);
+        for (k = 0; k < 2; k++) d->side[i].fs_by[k] = flipi(d->side[i].fs_by[k]);
+        memcpy(d->used_held[i], s->used_held[i ^ 1], sizeof d->used_held[i]);
+    }
+    d->weather = s->weather; d->weather_t = s->weather_t; d->turn = s->turn; d->first_turn_done = s->first_turn_done;
+    d->baton_pending = flipi(s->baton_pending);
+    d->nev = s->nev; d->cur_ev = -1;
+    for (i = 0; i < s->nev; i++) {
+        const BtEvent *e = &s->ev[i];
+        BtEvent *f = &d->ev[i];
+        *f = *e;
+        for (k = 0; k < 4; k++) {
+            f->hp[k] = e->hp[k ^ 1]; f->maxhp[k] = e->maxhp[k ^ 1]; f->species[k] = e->species[k ^ 1];
+            f->level[k] = e->level[k ^ 1]; f->status[k] = e->status[k ^ 1]; f->present[k] = e->present[k ^ 1];
+        }
+        if (e->text2[0] != 0xFF) memcpy(f->text, e->text2, sizeof f->text);
+        f->text2[0] = 0xFF;
+        f->hit = flipi(e->hit); f->sendout = flipi(e->sendout);
+        f->learn_slot = 0;
+        f->music = e->music & PVP_OTHER ? e->music & 0xFFFF : e->music & PVP_SELF ? 0 : e->music;
+    }
+}
+
+void battle_start_pvp(Game *a, Game *b)
+{
+    Battle *d = &b->bt;
+    int fam = rom_family(a->world->rom), k;
+    unsigned pic = fam == FAM_FRLG ? 135u : fam == FAM_RS ? 0u : 71u;
+    if (!a->save.nparty || !b->save.nparty) return;
+    a->link_peer = b; b->link_peer = a;
+    battle_start_link(a, b->save.party, b->save.nparty, b->save.player_name, b->save.gender);
+    if (!a->bt.active) { a->link_peer = b->link_peer = NULL; return; }
+    /* b's own record of the battle: a as the trainer, its display state fresh */
+    d->phase = BP_EVENTS; d->cursor = d->move_cursor = d->sub_cursor = 0; d->wait = 0; d->forced_switch = 0; d->pending_menu = 0;
+    d->runs = 0; d->cur_b = 0; d->bag_item = 0; d->nlearn = 0; d->pay_day = 0; d->hidden_foe = 0; d->hit_t = 0; d->ball_t = 0;
+    d->trainer_class = 0; d->ai_flags = 0; memset(d->trainer_items, 0, sizeof d->trainer_items);
+    memset(d->leveled, 0, sizeof d->leveled); memset(d->participated, 0, sizeof d->participated); memset(d->participated_any, 0, sizeof d->participated_any);
+    memset(d->trainer_name, 0xFF, sizeof d->trainer_name);
+    memset(d->tclass_name, 0xFF, sizeof d->tclass_name); memset(d->tname, 0xFF, sizeof d->tname);
+    for (k = 0; k < 10 && a->save.player_name[k] != 0xFF; k++) d->trainer_name[k] = d->tname[k] = a->save.player_name[k];
+    d->defeat_text = d->win_text = 0; d->early_rival = 0; d->no_blackout = 1; d->music = a->bt.music;
+    d->tpic_ok = !load_pic_tables(b->world, world_asset(b->world, "gTrainerFrontPicTable"), world_asset(b->world, "gTrainerFrontPicPaletteTable"),
+                                  pic + (a->save.gender ? 1u : 0u), d->tpic, d->tpal);
+    d->ppic_ok = !load_pic_tables(b->world, world_asset(b->world, "gTrainerBackPicTable"), world_asset(b->world, "gTrainerBackPicPaletteTable"),
+                                  b->save.gender ? 1u : 0u, d->ppic, d->ppal);
+    for (k = 0; k < 4; k++) { d->shown_hp[k] = d->hp[k] = 0; d->maxhp[k] = 1; d->species[k] = 0; d->present[k] = 0; d->pic_species[k] = 0; }
+    d->prev_music = b->want_music;
+    d->pvp = 2; d->pvp_wait = 0;
+    bt_pvp_mirror(b, a);
+    b->want_music = d->music;
+    b->fade = 16; b->fade_dir = -2;
 }
 
 void battle_start_trainer(Game *g, unsigned tid, uint32_t defeat_text, uint32_t win_text)

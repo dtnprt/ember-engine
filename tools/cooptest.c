@@ -2,11 +2,15 @@
  * usage: cooptest PACK|ROM map_dir [shot_prefix]      (FireRed: starts on Route 1) */
 #include "../src/coop.h"
 #include "../src/gfx.h"
+#include "../src/gen3text.h"
+#include "../src/gamedata.h"
+#include "../src/battle_int.h"
 #include "../src/png.h"
 #include "../src/view.h"
 #include "toolboot.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(c) do { if (!(c)) { ok = 0; fprintf(stderr, "line %d: check failed: %s\n", __LINE__, #c); } } while (0)
 
@@ -22,6 +26,8 @@ static void frames(int n, const unsigned *b)
 }
 
 static void press(int player, unsigned btn) { unsigned b[COOP_MAX] = { 0 }; b[player] = btn; frames(1, b); frames(6, NULL); }
+
+static int b_moves_slot1(Game *g) { return g->save.party[g->bt.bt[0].party].moves[1] != 0; }
 
 static void shot(const char *name)
 {
@@ -90,17 +96,83 @@ int main(int argc, char **argv)
         exp = host.save.party[0].exp;
 
         host.facing = DIR_EAST;
-        press(0, BTN_A); press(0, BTN_A);                       /* BATTLE */
-        press(1, BTN_A);                                        /* YES */
-        CHECK(host.bt.active && host.bt.kind == BK_LINK);
-        frames(200, NULL);
-        shot("link_battle");
-        for (k = 0; k < 4000 && host.bt.active; k++) { unsigned b[COOP_MAX] = { k & 1 ? BTN_A : 0 }; frames(1, b); }
-        frames(120, NULL);
-        CHECK(!host.bt.active && C.link == 0);
-        CHECK(host.save.money == money && host.save.party[0].exp == exp && host.save.party[0].hp == host.save.party[0].maxhp);
-        CHECK(!host.blackout && host.map.num == 19);
-        printf("  battle: outcome %d after %d frames\n", host.bt.outcome, k);
+        {
+            Mon p2team = C.p[1]->save.party[0];
+            Game *b = C.p[1];
+            press(0, BTN_A); press(0, BTN_A);                   /* BATTLE */
+            press(1, BTN_A);                                    /* YES */
+            CHECK(host.bt.active && host.bt.kind == BK_LINK && host.bt.pvp == 1);
+            CHECK(b->bt.active && b->bt.pvp == 2 && b->link_peer == &host);
+            for (k = 0; k < 900 && (host.bt.phase != BP_MENU || b->bt.phase != BP_MENU); k++) { unsigned bb[COOP_MAX] = { (k & 1) && host.bt.phase != BP_MENU ? BTN_A : 0, (k & 1) && b->bt.phase != BP_MENU ? BTN_A : 0 }; frames(1, bb); }
+            CHECK(host.bt.phase == BP_MENU && b->bt.phase == BP_MENU);
+            /* each sees its own team in front: the other's mon is the foe */
+            CHECK(b->bt.species[0] == host.bt.species[1] && b->bt.species[1] == host.bt.species[0] && b->bt.species[0] == p2team.species);
+            shot("pvp_choose");
+            press(0, BTN_A); press(0, BTN_A);                   /* FIGHT, first move */
+            CHECK(host.bt.phase == BP_WAIT && host.bt.turn == 0);
+            shot("pvp_wait");
+            press(1, BTN_A);
+            CHECK(b->bt.phase == BP_MOVES);
+            press(1, b_moves_slot1(b) ? BTN_RIGHT : 0); press(1, BTN_A);   /* the second move, if it has one */
+            frames(2, NULL);
+            CHECK(host.bt.turn == 1 && host.bt.phase == BP_EVENTS && b->bt.phase == BP_EVENTS);
+            CHECK(host.bt.bt[1].act_slot == (b_moves_slot1(b) ? 1 : 0) && host.bt.bt[1].act_target == 0);
+            printf("  pvp turn 1: p1 move %d, p2 move %d\n", host.bt.bt[0].act_move, host.bt.bt[1].act_move);
+            for (k = 0; k < host.bt.nev && k < b->bt.nev; k++) {                   /* the same turn, as each player reads it */
+                char t1[200], t2[200];
+                gen3_decode(host.bt.ev[k].text, sizeof host.bt.ev[k].text, t1, sizeof t1); gen3_decode(b->bt.ev[k].text, sizeof b->bt.ev[k].text, t2, sizeof t2);
+                if (t1[0] || t2[0]) printf("    p1 \"%s\" | p2 \"%s\"\n", t1, t2);
+            }
+            for (k = 0; k < 20000 && (host.bt.active || b->bt.active); k++) {
+                unsigned bb[COOP_MAX] = { (k % 3) == 0 && host.bt.active ? BTN_A : 0, (k % 5) == 0 && b->bt.active ? BTN_A : 0 };
+                frames(1, bb);
+            }
+            {
+                char t1[200], t2[200];                           /* the last words: one won, the other lost */
+                gen3_decode(host.bt.ev[host.bt.nev - 1].text, 200, t1, sizeof t1); gen3_decode(b->bt.ev[b->bt.nev - 1].text, 200, t2, sizeof t2);
+                printf("    p1 \"%s\" | p2 \"%s\"\n", t1, t2);
+                CHECK(strcmp(t1, t2) != 0);
+            }
+            frames(120, NULL);
+            CHECK(!host.bt.active && !b->bt.active && C.link == 0 && !host.link_peer && !b->link_peer);
+            CHECK(host.bt.outcome + b->bt.outcome == 1);
+            CHECK(b->save.nparty == 1 && b->save.party[0].species == p2team.species && b->save.party[0].hp == p2team.hp && b->save.party[0].exp == p2team.exp);
+            CHECK(host.save.money == money && host.save.party[0].exp == exp && host.save.party[0].hp == host.save.party[0].maxhp);
+            CHECK(!host.blackout && !b->blackout && host.map.num == 19 && b->map.num == 19);
+            printf("  pvp battle: p1 outcome %d, p2 outcome %d, %d turns, %d frames\n", host.bt.outcome, b->bt.outcome, host.bt.turn, k);
+        }
+        /* again with two Pokemon each: player 2 switches in the first turn, the fainted ones are replaced by their players */
+        {
+            Game *b = C.p[1];
+            int switched = 0, replaced[2] = { 0, 0 }, last[2] = { 0, 1 };
+            game_give_mon(&host, 19, 14); game_give_mon(b, 16, 14);           /* Rattata, Pidgey */
+            host.facing = DIR_EAST;
+            press(0, BTN_A); press(0, BTN_A);
+            press(1, BTN_A);
+            CHECK(host.bt.active && b->bt.active);
+            for (k = 0; k < 900 && (host.bt.phase != BP_MENU || b->bt.phase != BP_MENU); k++) { unsigned bb[COOP_MAX] = { (k & 1) && host.bt.phase != BP_MENU ? BTN_A : 0, (k & 1) && b->bt.phase != BP_MENU ? BTN_A : 0 }; frames(1, bb); }
+            press(0, BTN_A); press(0, BTN_A);                                   /* FIGHT */
+            press(1, BTN_DOWN); press(1, BTN_A);                                /* POKEMON */
+            CHECK(b->bt.phase == BP_PARTY);
+            press(1, BTN_DOWN); press(1, BTN_A);                                /* the second one */
+            frames(2, NULL);
+            CHECK(host.bt.turn == 1 && host.bt.bt[1].in && host.bt.bt[1].party == 1 && b->bt.bt[0].party == 1);
+            for (k = 0; k < 30000 && (host.bt.active || b->bt.active); k++) {
+                unsigned bb[COOP_MAX] = { (k % 3) == 0 && host.bt.active ? BTN_A : 0, (k % 5) == 0 && b->bt.active ? BTN_A : 0 };
+                if (host.bt.active && host.bt.bt[1].in && host.bt.bt[1].party == 1) switched = 1;
+                if (host.bt.phase == BP_PARTY && host.bt.forced_switch == 1) replaced[0] = 1;
+                if (b->bt.phase == BP_PARTY && b->bt.forced_switch == 1) replaced[1] = 1;
+                if (host.bt.active && host.bt.bt[0].in) last[0] = host.bt.bt[0].party;
+                if (host.bt.active && host.bt.bt[1].in) last[1] = host.bt.bt[1].party;
+                frames(1, bb);
+            }
+            frames(120, NULL);
+            CHECK(switched && (replaced[0] || replaced[1]));
+            CHECK(!host.bt.active && !b->bt.active && C.link == 0 && host.bt.outcome + b->bt.outcome == 1);
+            CHECK(host.save.nparty == 2 && b->save.nparty == 2 && host.save.party[1].hp == host.save.party[1].maxhp && b->save.party[1].hp == b->save.party[1].maxhp);
+            printf("  pvp 2v2: p1 outcome %d, %d turns, replacements p1 %d p2 %d, last out %d/%d\n", host.bt.outcome, host.bt.turn, replaced[0], replaced[1], last[0], last[1]);
+            host.save.nparty = 1; b->save.nparty = 1;
+        }
     }
 
     /* the story is shared, a player's own state is not */

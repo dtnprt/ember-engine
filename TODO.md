@@ -141,9 +141,12 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   walk round them, players block each other softly (keep pushing to pass). Split view 2 = halves, 3-4 = quarters;
   one shared view without lines when all are on one map and fit into the picture (hysteresis). Join: F5 (keyboard,
   split into halves when its owner has nothing else) or SELECT+START on a pad; F6 leaves. A in front of another
-  player: battle (BK_LINK: their team played by the AI, no exp/money/white-out, teams restored, no items) or trade
+  player: battle (BK_LINK: each player chooses for its own team, no exp/money/white-out, teams restored, no items) or trade
   (the trade scene with trade evolutions; all saves written afterwards).
-  - [ ] Real player-vs-player battles: the partner chooses the foe side's actions (needs a battle UI from the other side)
+  - [x] Real player-vs-player battles: each player chooses for its own team (moves, switches, replacements, Baton
+        Pass); the challenger's game runs the battle (battle_start_pvp), the partner's game holds a mirrored copy
+        (bt_pvp_mirror: sides swapped, every text written a second time from its side) and only chooses; a step
+        runs when both have chosen ("Waiting for ...")
   - [ ] Join from the title screen / an options entry; Switch controls (Joy-Cons split per player)
   - [ ] Music: only player 1's map/battle music plays; per-view music or a rule for the shared view
   - [ ] Several players in one script at once on the same map (the second one's people may jump back)

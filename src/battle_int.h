@@ -82,6 +82,8 @@ void     bt_resume_turn(Game *g, int slot);
 int      bt_use_item(Game *g, int user, unsigned item, int slot);
 void     bt_throw_ball(Game *g, unsigned ball);
 int      player_reserve(Game *g);
+int      side_reserve(Game *g, int side);                     /* mons that can still come in */
+void     bt_pvp_mirror(Game *dst, Game *src);                 /* player vs player: dst's view of src's battle */
 int      side_can_fight(Game *g, int side);
 void     bt_place(Game *g, int b, int slot, int baton);
 void     bt_entry(Game *g, int b);

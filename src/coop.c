@@ -132,10 +132,13 @@ int coop_join(Coop *c, const char **err)
     return i;
 }
 
+enum { LINK_NONE, LINK_ASK, LINK_ANSWER, LINK_BATTLE, LINK_PICK, LINK_TRADE };
+static void link_abort(Coop *c);
 int coop_leave(Coop *c)
 {
     Game *g;
     if (c->n <= 1) return c->n;
+    if (c->link == LINK_BATTLE && (c->link_a == c->n - 1 || c->link_b == c->n - 1)) link_abort(c);
     g = c->p[--c->n];
     if (c->save_path[c->n][0]) save_write(g, c->save_path[c->n]);
     game_free(g); free(g);
@@ -149,7 +152,18 @@ void coop_end(Coop *c) { while (c->n > 1) coop_leave(c); }
 int coop_save_all(Coop *c)
 {
     int i, bad = 0;
-    for (i = 0; i < c->n; i++) if (c->save_path[i][0]) bad |= save_write(c->p[i], c->save_path[i]) != 0;
+    for (i = 0; i < c->n; i++) {
+        Game *g = c->p[i];
+        int k = c->link != LINK_BATTLE ? -1 : i == c->link_a ? 0 : i == c->link_b ? 1 : -1;
+        Mon keep[6]; int nkeep = g->save.nparty;
+        if (!c->save_path[i][0]) continue;
+        if (k >= 0) {                                   /* in a battle with another player: the team as it was before */
+            memcpy(keep, g->save.party, sizeof keep);
+            memcpy(g->save.party, c->link_party[k], sizeof keep); g->save.nparty = c->link_nparty[k];
+        }
+        bad |= save_write(g, c->save_path[i]) != 0;
+        if (k >= 0) { memcpy(g->save.party, keep, sizeof keep); g->save.nparty = nkeep; }
+    }
     return bad ? -1 : 0;
 }
 
@@ -224,7 +238,6 @@ static void sync_mates(Coop *c)
 
 /* ---- battles and trades between players ----------------------------------------------------------------- */
 
-enum { LINK_NONE, LINK_ASK, LINK_ANSWER, LINK_BATTLE, LINK_PICK, LINK_TRADE };
 
 static int idle(const Game *g)
 {
@@ -251,6 +264,28 @@ static void choice(Game *g, const char *const *de, const char *const *en, int n)
 
 static void link_end(Coop *c) { c->link = LINK_NONE; c->link_t = 0; }
 
+/* after a battle between players: both teams as they were, the games apart again */
+static void link_restore(Coop *c)
+{
+    Game *a = c->p[c->link_a], *b = c->p[c->link_b];
+    memcpy(a->save.party, c->link_party[0], sizeof c->link_party[0]); a->save.nparty = c->link_nparty[0];
+    memcpy(b->save.party, c->link_party[1], sizeof c->link_party[1]); b->save.nparty = c->link_nparty[1];
+    a->link_peer = b->link_peer = NULL;
+}
+
+/* a player leaves in the middle of a battle with another one: both games leave it */
+static void link_abort(Coop *c)
+{
+    int k;
+    if (c->link != LINK_BATTLE) return;
+    for (k = 0; k < 2; k++) {
+        Game *g = c->p[k ? c->link_b : c->link_a];
+        if (g->bt.active) { g->bt.active = 0; g->bt.pvp = 0; game_msg_close(g); g->want_music = g->map_music; }
+    }
+    link_restore(c);
+    link_end(c);
+}
+
 static void link_update(Coop *c)
 {
     Game *a, *b;
@@ -272,6 +307,7 @@ static void link_update(Coop *c)
         }
         return;
     }
+    for (i = 0; i < c->n; i++) c->p[i]->coop_talk = 0;        /* busy: no new meeting until this one is over */
     a = c->p[c->link_a]; b = c->p[c->link_b];
     c->link_t++;
     if (c->link_a >= c->n || c->link_b >= c->n) { link_end(c); return; }
@@ -296,10 +332,12 @@ static void link_update(Coop *c)
         b->ui.note_t = 0;
         if (b->save.svars[0xD] != 0) { say(a, "%s möchte nicht.", "%s said no.", b); link_end(c); return; }
         a->ui.note_t = 0;
-        if (c->link_kind == 0) {                                /* battle: a against b's team; both teams as before afterwards */
+        if (c->link_kind == 0) {                                /* battle: each chooses for its own team; both teams as before afterwards */
             if (!a->save.nparty || !b->save.nparty) { link_end(c); return; }
-            memcpy(c->link_party, a->save.party, sizeof c->link_party); c->link_nparty = a->save.nparty;
-            battle_start_link(a, b->save.party, b->save.nparty, b->save.player_name, b->save.gender);
+            memcpy(c->link_party[0], a->save.party, sizeof c->link_party[0]); c->link_nparty[0] = a->save.nparty;
+            memcpy(c->link_party[1], b->save.party, sizeof c->link_party[1]); c->link_nparty[1] = b->save.nparty;
+            battle_start_pvp(a, b);
+            if (!a->bt.active) { link_end(c); return; }
             c->link = LINK_BATTLE;
             return;
         }
@@ -308,8 +346,8 @@ static void link_update(Coop *c)
         c->link = LINK_PICK;
         return;
     case LINK_BATTLE:
-        if (a->bt.active || a->in_battle) return;
-        memcpy(a->save.party, c->link_party, sizeof c->link_party); a->save.nparty = c->link_nparty;
+        if (a->bt.active || a->in_battle || b->bt.active || b->in_battle) return;
+        link_restore(c);
         link_end(c);
         return;
     case LINK_PICK: {

@@ -86,9 +86,10 @@ typedef struct {
     int      learn_slot;          /* >0: party slot+1 that wants to learn learn_move (UI asks) */
     uint16_t learn_move;
     int      sendout;             /* battler that was just sent out (pic slides in), -1 none */
+    uint8_t  text2[200];          /* player vs player: the text as the other side reads it (0xFF: same as text) */
 } BtEvent;
 
-enum { BP_INTRO, BP_MENU, BP_MOVES, BP_EVENTS, BP_END, BP_PARTY, BP_BAG, BP_LEARN, BP_PARTY_ACT, BP_TARGET, BP_SAFARI, BP_EVOLVE };
+enum { BP_INTRO, BP_MENU, BP_MOVES, BP_EVENTS, BP_END, BP_PARTY, BP_BAG, BP_LEARN, BP_PARTY_ACT, BP_TARGET, BP_SAFARI, BP_EVOLVE, BP_WAIT };
 
 /* One of the (up to) four battle positions: 0 player left, 1 foe left, 2 player right, 3 foe right. */
 typedef struct {
@@ -158,6 +159,10 @@ typedef struct {
     int      baton_pending, resume_k, resume_n, resume_ord[4];
     int      need_replace[4];                                 /* player positions waiting for a replacement */
     int      bag_item;                                        /* item picked in the bag, waiting for a target */
+    /* player vs player (co-op): the challenger's game runs the battle (pvp 1); the partner's game (pvp 2) holds a
+     * mirrored copy (its own side is side 0) that is refreshed after every step, and only chooses */
+    int      pvp, pvp_wait;                                   /* pvp_wait: this side has chosen, waiting for the other */
+    int      pvp_pick[4];                                     /* replacements picked (party slot), -1 none */
 } Battle;
 
 typedef struct {
@@ -272,6 +277,7 @@ typedef struct Game {
        above this player (0 = single player), and a camera the co-op view sets (top-left pixel of the view) */
     CoopMate     mates[3];
     int          nmates, coop_color, mate_push;   /* mate_push: frames spent walking into another player */
+    struct Game *link_peer;        /* player vs player battle: the other player's game */
     int          coop_talk;        /* A pressed facing another player: its colour (coop.c answers) */
     int          cam_fixed, cam_x, cam_y;
 } Game;
@@ -374,8 +380,11 @@ void game_reload_map(Game *g);
 void battle_start_wild(Game *g, unsigned species, int level);
 void battle_start_trainer(Game *g, unsigned trainer, uint32_t defeat_text, uint32_t win_text);
 void battle_start_trainers(Game *g, unsigned trainer, unsigned trainer2, uint32_t defeat_text, uint32_t win_text);
-/* co-op: a battle against another player's team (the AI plays it); no experience, no prize money, no white-out */
+/* co-op: a battle against another player's team played by the AI (battle_start_pvp: that player chooses); no experience, no prize money, no white-out */
 void battle_start_link(Game *g, const Mon *party, int n, const uint8_t *name, int gender);
+/* co-op: a battle between two players, each choosing for its own team; a runs it, b gets a mirrored view.
+ * Both parties are only changed in the battle (the caller restores them afterwards). */
+void battle_start_pvp(Game *a, Game *b);
 void battle_update(Game *g, unsigned buttons);
 void battle_render(Game *g, uint32_t *fb);
 int  bt_item_usable_in_battle(Game *g, unsigned item);
