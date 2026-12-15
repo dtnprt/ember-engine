@@ -3,6 +3,7 @@
 #include "game.h"
 #include "battle_int.h"
 #include "frconst.h"
+#include "bstrings.h"
 #include "lz77.h"
 #include <stdio.h>
 #include <string.h>
@@ -261,7 +262,14 @@ static void bmenu_update(Game *g)
         b->phase = BP_MOVES;
         if (!b_moves(g, b->cur_b)[b->move_cursor]) b->move_cursor = 0;
         break; }
-    case 1: b->phase = BP_BAG; b->sub_cursor = 0; b->move_cursor = 0; break;
+    case 1:
+        if (b->kind == BK_LINK) {                          /* co-op battles: no items, as in link battles */
+            b->nev = 0;
+            bt_msg(g, STRINGID_ITEMSCANTBEUSEDNOW);
+            b->pending_menu = BP_MENU; b->cur_ev = 0; b->phase = BP_EVENTS; begin_event(g);
+            break;
+        }
+        b->phase = BP_BAG; b->sub_cursor = 0; b->move_cursor = 0; break;
     case 2: b->phase = BP_PARTY; b->forced_switch = 0; b->sub_cursor = b->bt[b->cur_b].party; b->move_cursor = 0; break;
     default:
         if (b->dbl && b->cur_b == 2) { b->bt[2].action = ACT_NONE; after_choice(g); break; }

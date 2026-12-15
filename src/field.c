@@ -56,8 +56,11 @@ static void bump(Game *g) { if (!g->bump) game_play_se(g, 7); g->bump = 16; }
 
 int field_try_move(Game *g, int dir)
 {
-    int tx = g->x + dx[dir], ty = g->y + dy[dir], o;
+    int tx = g->x + dx[dir], ty = g->y + dy[dir], o, k, mate = 0;
     unsigned b = game_behavior_at(g, tx, ty);
+    for (k = 0; k < g->nmates; k++) mate |= g->mates[k].x == tx && g->mates[k].y == ty;
+    if (!mate) g->mate_push = 0;
+    else if (++g->mate_push < 30) return 1;                            /* co-op: another player is in the way; keep pushing to pass */
     if (g->save.avatar == 2) {                                         /* surfing */
         if (field_surfable(b)) {
             if (b == 0x13 && dir == DIR_NORTH) { bump(g); return 1; } /* up a waterfall: needs the move */

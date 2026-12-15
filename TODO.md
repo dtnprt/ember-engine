@@ -134,8 +134,20 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
   - [ ] cable car ride scene (CableCar special only warps)
 
 ## Multiplayer and cloud saves (added 2026-12-07)
-- [ ] **Local multiplayer**: link-cable features (trades, battles, Union-Room-like) between two players
-  (same device / split view, or LAN between devices)
+- [x] **Local co-op, up to four players on one device** (2026-12-15, src/coop.c, tools/cooptest): one shared world,
+  each player an own Game (party, bag, money, battles, menus, save `<name>.pN.esav`); the host's story flags and
+  variables are merged every frame (except temporary flags/vars, Safari, Strength, Flash, Cycling Road); players
+  on the same map share its people (the one running a script leads); others drawn with a coloured marker, NPCs
+  walk round them, players block each other softly (keep pushing to pass). Split view 2 = halves, 3-4 = quarters;
+  one shared view without lines when all are on one map and fit into the picture (hysteresis). Join: F5 (keyboard,
+  split into halves when its owner has nothing else) or SELECT+START on a pad; F6 leaves. A in front of another
+  player: battle (BK_LINK: their team played by the AI, no exp/money/white-out, teams restored, no items) or trade
+  (the trade scene with trade evolutions; all saves written afterwards).
+  - [ ] Real player-vs-player battles: the partner chooses the foe side's actions (needs a battle UI from the other side)
+  - [ ] Join from the title screen / an options entry; Switch controls (Joy-Cons split per player)
+  - [ ] Music: only player 1's map/battle music plays; per-view music or a rule for the shared view
+  - [ ] Several players in one script at once on the same map (the second one's people may jump back)
+  - [ ] LAN between devices
 - [ ] Reference / idea: FireRed multiplayer co-op mod (r/PokemonROMhacks):
   https://www.reddit.com/r/PokemonROMhacks/comments/1sxwjxr/pokemon_firered_multiplayer_coop_mod/
   (look at how it does co-op: shared world, both players visible, syncing; take ideas only, no code/assets)

@@ -170,7 +170,8 @@ static void tex_name(char *out, size_t n, const char *dir, const Rec *r)
     snprintf(out, n, "%s%dx%d_%08x%08x.png", dir, r->w, r->h, (unsigned)(r->hash >> 32), (unsigned)r->hash);
 }
 
-int gfx_world_fx(void) { return gfx_opt[GO_TEXPACK] || gfx_opt[GO_DAYNIGHT] || gfx_opt[GO_SOFTLIGHT] || gfx_opt[GO_WEATHER] || gfx_opt[GO_SMOOTH]; }
+int gfx_fx_off;
+int gfx_world_fx(void) { return !gfx_fx_off && (gfx_opt[GO_TEXPACK] || gfx_opt[GO_DAYNIGHT] || gfx_opt[GO_SOFTLIGHT] || gfx_opt[GO_WEATHER] || gfx_opt[GO_SMOOTH]); }
 int gfx_recording(void) { return rec_on; }
 
 void gfx_frame_begin(uint32_t *fb, uint32_t *layer)

@@ -1046,6 +1046,7 @@ static void npc_ai(Game *g, int i)
         if (abs(nx - t->x) > t->range_x || abs(ny - t->y) > t->range_y) return;
         if (blocked(g, nx, ny) || (g->moving && g->x + dx_of[g->facing] == nx && g->y + dy_of[g->facing] == ny)) return;
         if (warp_at(&g->map, nx, ny) >= 0) return;
+        { int k; for (k = 0; k < g->nmates; k++) if (abs(g->mates[k].x - nx) + abs(g->mates[k].y - ny) <= 1) return; }   /* co-op players */
         o->walk_dir = d; o->t = 0; o->frames = 16;
     }
 }
@@ -1233,6 +1234,10 @@ void game_update(Game *g, unsigned buttons)
     else if (buttons & BTN_DOWN) want = DIR_SOUTH;
     else if (buttons & BTN_LEFT) want = DIR_WEST;
     else if (buttons & BTN_RIGHT) want = DIR_EAST;
+    if ((g->pressed & BTN_A) && g->nmates) {                    /* co-op: talking to another player */
+        int k, tx = g->x + dx_of[g->facing], ty = g->y + dy_of[g->facing];
+        for (k = 0; k < g->nmates; k++) if (g->mates[k].x == tx && g->mates[k].y == ty) { g->coop_talk = g->mates[k].color; game_play_se(g, 5); return; }
+    }
     if ((g->pressed & BTN_A) && (interact(g) || hidden_item(g))) { game_play_se(g, 5); return; }
     if ((g->pressed & BTN_B) && g->save.avatar == 3) { uint32_t ds = field_dive_script(g, 1); if (ds) { script_start(g, ds, -1); return; } }
     if (!want) { g->turn_delay = 0; return; }
@@ -1450,11 +1455,37 @@ static void ui_end(uint32_t *fb)
     }
 }
 
+int game_full_screen_ui(const Game *g);
 static int full_screen_ui(int mode)
 {
     return mode == UI_TRADE || mode == UI_SLOTS || mode == UI_CLOCK || mode == UI_STARTER || mode == UI_OPTIONS || mode == UI_PARTY || mode == UI_BAG || mode == UI_SUMMARY || mode == UI_PARTY_ACTION || mode == UI_BAG_ACTION ||
            mode == UI_DEX || mode == UI_PICK_MON || mode == UI_TRAINER_CARD || mode == UI_NAMING || mode == UI_GENDER ||
            mode == UI_PC || mode == UI_PC_ITEMS || mode == UI_FLY || mode == UI_LEARN || mode == UI_EVOLVE || mode == UI_HATCH;
+}
+
+int game_full_screen_ui(const Game *g) { return full_screen_ui(g->ui.mode); }
+
+void game_player_pixel(const Game *g, int *px, int *py, int *walking, int *parity)
+{
+    int ox, oy, x = g->x * 16, y = g->y * 16;
+    if (g->moving || g->jumping) { x += dx_of[g->facing] * g->step_t; y += dy_of[g->facing] * g->step_t; }
+    obj_offset(&g->pl, &ox, &oy);
+    *px = x + ox; *py = y + oy;
+    if (walking) *walking = (g->moving && g->step_t < 8) || (g->jumping && g->step_t < 16) || (g->pl.walk_dir && g->pl.t < g->pl.frames / 2);
+    if (parity) *parity = g->pl.walk_dir ? g->pl.parity : g->parity;
+}
+
+/* co-op: a small arrow in the player's colour above the head */
+static void draw_marker(uint32_t *fb, int x, int y, int color)
+{
+    static const uint32_t col[5] = { 0, 0xFF3030E8u, 0xFFE87830u, 0xFF30C040u, 0xFF20C8F0u };   /* red, blue, green, yellow (ABGR) */
+    int r, c;
+    if (color < 1 || color > 4) return;
+    for (r = 0; r < 5; r++) for (c = -4 + r; c <= 4 - r; c++) {
+        int X = x + c, Y = y + r;
+        if (X < 0 || Y < 0 || X >= view_w || Y >= view_h) continue;
+        fb[Y * view_w + X] = (r == 0 || c == -4 + r || c == 4 - r) ? 0xFF000000u : col[color];
+    }
 }
 
 void game_render(Game *g, uint32_t *fb)
@@ -1471,6 +1502,7 @@ void game_render(Game *g, uint32_t *fb)
     if (g->jumping) { ppx += dx_of[g->facing] * g->step_t; ppy += dy_of[g->facing] * g->step_t; }
     { int ox, oy; obj_offset(&g->pl, &ox, &oy); ppx += ox; ppy += oy; }
     camx = ppx - (view_w - 16) / 2; camy = ppy - (view_h - 16) / 2;
+    if (g->cam_fixed) { camx = g->cam_x; camy = g->cam_y; }
     camx += g->shake_dx + g->pan_x; camy += g->shake_dy + g->pan_y;
     for (i = 0; i < view_w * view_h; i++) fb[i] = g->map.pri.pal[0][0];
     draw_bg(&g->map, fb, 0, camx, camy);
@@ -1483,13 +1515,17 @@ void game_render(Game *g, uint32_t *fb)
         order[n] = i; ys[n++] = g->objs[i].y * 16 + dy_of[g->objs[i].walk_dir] * (g->objs[i].walk_dir ? g->objs[i].t * 16 / (g->objs[i].frames ? g->objs[i].frames : 1) : 0);
     }
     order[n] = -1; ys[n++] = ppy;
+    for (i = 0; i < g->nmates; i++) { order[n] = -2 - i; ys[n++] = g->mates[i].py; }
     for (i = 1; i < n; i++) {
         int v = order[i], vy = ys[i], j = i - 1;
         while (j >= 0 && ys[j] > vy) { order[j + 1] = order[j]; ys[j + 1] = ys[j]; j--; }
         order[j + 1] = v; ys[j + 1] = vy;
     }
     for (i = 0; i < n; i++) {
-        if (order[i] < 0) {
+        if (order[i] <= -2) {
+            const CoopMate *m = &g->mates[-2 - order[i]];
+            draw_object(g, fb, (unsigned)m->gfx, m->px, m->py, m->facing, m->walking, m->parity, camx, camy);
+        } else if (order[i] < 0) {
             int ph;
             if (g->door_seq == 2 && g->step_t >= 8) continue;          /* vanished into the door */
             if (g->door_seq == 3) continue;                            /* still inside */
@@ -1514,6 +1550,10 @@ void game_render(Game *g, uint32_t *fb)
         }
     }
     draw_bg(&g->map, fb, 2, camx, camy);
+    if (g->coop_color) {
+        if (!g->pl.hidden && g->door_seq != 3) draw_marker(fb, ppx - camx + 8, ppy - camy - 26, g->coop_color);
+        for (i = 0; i < g->nmates; i++) draw_marker(fb, g->mates[i].px - camx + 8, g->mates[i].py - camy - 26, g->mates[i].color);
+    }
     if (g->dbg_view) debug_draw_field(g, fb, camx, camy);
     gfx_fx.clear = g->map.pri.pal[0][0]; gfx_fx.camx = camx; gfx_fx.camy = camy;
     gfx_fx.outdoor = field_outdoors(g); gfx_fx.weather = field_weather(g);

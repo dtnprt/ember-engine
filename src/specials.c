@@ -82,6 +82,18 @@ static void trade_open(Game *g)
     game_set_music(g, 0x13A);      /* MUS_EVOLUTION as trade music stand-in */
 }
 
+/* co-op: the same scene with another player's Pokémon (tr_idx -3, the incoming one in pc_held) */
+void specials_trade_mon(Game *g, int slot, const Mon *incoming)
+{
+    Ui *u = &g->ui;
+    if (slot < 0 || slot >= g->save.nparty) return;
+    memset(u, 0, sizeof *u);
+    u->mode = UI_TRADE; u->tr_slot = slot; u->tr_idx = -3; u->pc_held = *incoming;
+    load_mon_pic(g->world, g->save.party[slot].species, 1, u->ev_pix[0], u->ev_pal[0]);
+    load_mon_pic(g->world, incoming->species, 1, u->ev_pix[1], u->ev_pal[1]);
+    game_set_music(g, 0x13A);
+}
+
 static int trade_update(Game *g)
 {
     Ui *u = &g->ui;
@@ -101,7 +113,8 @@ static int trade_update(Game *g)
         if (u->lr_msg_t > 90) {
             Mon m;
             uint8_t nm[16];
-            trade_make_mon(g, &m, (unsigned)u->tr_idx, p->level);
+            if (u->tr_idx == -3) m = u->pc_held;                   /* co-op: the other player's Pokémon */
+            else trade_make_mon(g, &m, (unsigned)u->tr_idx, p->level);
             *p = m;
             game_claim_mon(g, p);                                  /* Pokédex only: OT stays the trader's */
             g->save.game_stats[4]++;

@@ -2566,7 +2566,7 @@ static void award_exp(Game *g, int fb)
     SpeciesData fs;
     int k, np = 0, ns = 0, base, fslot = b->bt[fb].party;
     uint32_t me = g->save.trainer_id | (uint32_t)g->save.secret_id << 16;
-    if (b->kind == BK_OLD_MAN || b->kind == BK_SAFARI || species_data(g->world, f->species, &fs)) return;
+    if (b->kind == BK_OLD_MAN || b->kind == BK_SAFARI || b->kind == BK_LINK || species_data(g->world, f->species, &fs)) return;
     for (k = 0; k < g->save.nparty; k++) {
         Mon *p = &g->save.party[k];
         if (!p->hp || p->is_egg) continue;
@@ -3073,7 +3073,12 @@ static void victory(Game *g)
     Battle *b = &g->bt;
     BtEvent *e;
     b->outcome = 0;
-    if (b->trainer) {
+    if (b->kind == BK_LINK) {                                            /* co-op: no prize money */
+        ctx(0, 1);
+        e = bt_msg(g, STRINGID_PLAYERDEFEATEDTRAINER1);
+        e->music = rom_family(g->world->rom) == FAM_FRLG ? 310 : 412;   /* MUS_VICTORY_TRAINER */
+        e->trainer_pic = 1;
+    } else if (b->trainer) {
         unsigned money = 0;
         const TrainerClassEntry *tc = trainer_class_entry(g->world, (unsigned)b->trainer_class);
         int last = b->foe[b->nfoe - 1].level, value = tc->money, k;
@@ -3104,7 +3109,8 @@ static void defeat(Game *g)
     ctx(0, 1);
     if (b->early_rival && b->win_text) { bt_msg(g, STRINGID_TRAINER1WINTEXT)->trainer_pic = 1; return; }
     buf_num(g, 0, (int)whiteout_money_loss(g));
-    if (b->trainer) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER), bt_msg(g, STRINGID_PLAYERPAIDPRIZEMONEY);
+    if (b->kind == BK_LINK) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER);
+    else if (b->trainer) bt_msg(g, STRINGID_PLAYERLOSTAGAINSTENEMYTRAINER), bt_msg(g, STRINGID_PLAYERPAIDPRIZEMONEY);
     else { bt_msg(g, STRINGID_PLAYERWHITEOUT); bt_msg(g, STRINGID_PLAYERWHITEOUT2); }
     if (!b->no_blackout) g->blackout = 1;
 }
@@ -3331,6 +3337,28 @@ void battle_start_trainers(Game *g, unsigned tid, unsigned tid2, uint32_t defeat
     }
     b->nfoe = ntot;
     if (g->battle_kind == BK_SAFARI) g->battle_kind = BK_NORMAL;
+    common_start(g);
+}
+
+void battle_start_link(Game *g, const Mon *party, int n, const uint8_t *name, int gender)
+{
+    Battle *b = &g->bt;
+    int fam = rom_family(g->world->rom), k;
+    unsigned pic = fam == FAM_FRLG ? 135u : fam == FAM_RS ? 0u : 71u;   /* Red / Brendan; +1 Leaf / May */
+    if (!g->save.nparty || n < 1) return;
+    if (n > 6) n = 6;
+    b->trainer_class = 0; b->dbl = 0; b->ai_flags = 7;                   /* check bad moves, try to KO, check viability */
+    memset(b->trainer_items, 0, sizeof b->trainer_items);
+    memset(b->trainer_name, 0xFF, sizeof b->trainer_name);
+    memset(b->tclass_name, 0xFF, sizeof b->tclass_name); memset(b->tname, 0xFF, sizeof b->tname);
+    for (k = 0; k < 10 && name[k] != 0xFF; k++) b->trainer_name[k] = b->tname[k] = name[k];
+    b->trainer = 1; b->trainer_id = 0; b->nfoe = n;
+    b->defeat_text = b->win_text = 0; b->early_rival = 0; b->no_blackout = 1;
+    b->music = fam == FAM_FRLG ? 297 : fam == FAM_RS ? 459 : 476;       /* MUS_VS_TRAINER */
+    b->tpic_ok = !load_pic_tables(g->world, world_asset(g->world, "gTrainerFrontPicTable"), world_asset(g->world, "gTrainerFrontPicPaletteTable"),
+                                  pic + (gender ? 1u : 0u), b->tpic, b->tpal);
+    for (k = 0; k < n; k++) b->foe[k] = party[k];
+    g->battle_kind = BK_LINK;
     common_start(g);
 }
 

@@ -1,0 +1,440 @@
+/* Co-op multiplayer on one device (see coop.h). */
+#include "coop.h"
+#include "view.h"
+#include "gfx.h"
+#include "text.h"
+#include "gen3text.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LINE 2                                  /* split line width (pixels) */
+#define LINE_COLOR 0xFF181818u
+
+static int same_map(const Game *a, const Game *b) { return a->map.group == b->map.group && a->map.num == b->map.num; }
+
+static void bit_off(uint8_t *m, unsigned f) { f &= 0xFFF; m[f >> 3] &= (uint8_t)~(1u << (f & 7)); }
+
+static void build_mask(Coop *c)
+{
+    const Game *h = c->p[0];
+    int fam = rom_family(h->world->rom);
+    unsigned f;
+    memset(c->mask, 0xFF, sizeof c->mask);
+    for (f = 0; f < 0x20; f++) bit_off(c->mask, f);           /* temporary flags (cleared on every map change) */
+    bit_off(c->mask, sys_flag(h, SF_SAFARI_MODE));
+    bit_off(c->mask, sys_flag(h, SF_USE_STRENGTH));
+    bit_off(c->mask, sys_flag(h, SF_USE_FLASH));
+    bit_off(c->mask, fam == FAM_FRLG ? 2096 : fam == FAM_RS ? 2091 : 2091 + 96);   /* FLAG_SYS_(ON_)CYCLING_ROAD */
+}
+
+const char *coop_player_save(const Coop *c, int i) { return c->save_path[i]; }
+
+void coop_init(Coop *c, Game *host, const char *host_save)
+{
+    memset(c, 0, sizeof *c);
+    c->n = 1; c->p[0] = host;
+    snprintf(c->save_path[0], sizeof c->save_path[0], "%s", host_save ? host_save : "");
+    host->coop_color = 0; host->nmates = 0;
+}
+
+static void joiner_path(Coop *c, int i)
+{
+    const char *h = c->save_path[0];
+    size_t l = strlen(h);
+    char *o = c->save_path[i];
+    if (l > 5 && !strcmp(h + l - 5, ".esav")) l -= 5;          /* "x.esav" -> "x.p2.esav", else "x" -> "x.p2.esav" */
+    if (l > sizeof c->save_path[i] - 16) l = sizeof c->save_path[i] - 16;
+    memcpy(o, h, l);
+    o[l++] = '.'; o[l++] = 'p'; o[l++] = (char)('1' + i);
+    memcpy(o + l, ".esav", 6);
+}
+
+/* the starters of the game (FireRed: Bulbasaur, Charmander, Squirtle; Hoenn: Treecko, Torchic, Mudkip) */
+static void starters(const Game *g, unsigned out[3])
+{
+    static const unsigned fr[3] = { 1, 4, 7 }, rs[3] = { 277, 280, 283 };
+    memcpy(out, rom_family(g->world->rom) == FAM_FRLG ? fr : rs, sizeof fr);
+}
+
+/* a new joiner's save: the host's story, an own name, a starter the others do not have, a few items */
+static void new_joiner(Coop *c, Game *g, int i)
+{
+    const Game *h = c->p[0];
+    unsigned st[3], sp = 0;
+    int k, j, lv = 5, de = ui_de(h);
+    char name[16];
+    memset(&g->save, 0, sizeof g->save);
+    memcpy(g->save.flags, h->save.flags, sizeof g->save.flags);
+    memcpy(g->save.vars, h->save.vars, sizeof g->save.vars);
+    memcpy(g->save.rival_name, h->save.rival_name, sizeof g->save.rival_name);
+    snprintf(name, sizeof name, de ? "SPIEL.%d" : "PLAYER%d", i + 1);
+    gen3_encode(name, g->save.player_name, 16);
+    g->save.gender = (h->save.gender + i) & 1;
+    g->save.money = 3000;
+    g->save.trainer_id = (uint16_t)(rand() & 0xFFFF); g->save.secret_id = (uint16_t)(rand() & 0xFFFF);
+    for (k = 0; k < 14; k++) g->save.box_names[k][0] = 0xFF;
+    g->save.respawn_group = h->save.respawn_group; g->save.respawn_num = h->save.respawn_num;
+    g->save.respawn_x = h->save.respawn_x; g->save.respawn_y = h->save.respawn_y;
+    g->save.escape_group = -1;
+    g->save.clock_ofs = h->save.clock_ofs; g->save.clock_set = h->save.clock_set;
+    starters(h, st);
+    for (k = 0; k < 3 && !sp; k++) {                            /* the first starter no other player leads with */
+        int taken = 0;
+        for (j = 0; j < c->n; j++) if (c->p[j] && c->p[j] != g && c->p[j]->save.nparty && c->p[j]->save.party[0].species == st[k]) taken = 1;
+        if (!taken) sp = st[k];
+    }
+    if (!sp) sp = st[i % 3];
+    if (h->save.nparty) lv = h->save.party[0].level;
+    game_give_mon(g, sp, lv);
+    bag_add(g, 4, 5);                                          /* POKé BALL */
+    bag_add(g, 13, 5);                                         /* POTION */
+}
+
+/* a free tile next to (x, y) on g's map that no player stands on, else (x, y) itself */
+static void free_spot(const Coop *c, const Game *g, int x, int y, int *ox, int *oy)
+{
+    static const int d[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+    int k;
+    for (k = 0; k < 8; k++) {
+        int nx = x + d[k][0], ny = y + d[k][1];
+        if (nx < 0 || ny < 0 || nx >= g->map.w || ny >= g->map.h) continue;
+        int j, taken = 0;
+        if (game_tile_blocked(g, nx, ny) || game_object_at(g, nx, ny) >= 0) continue;
+        for (j = 0; j < c->n; j++) if (c->p[j] && c->p[j]->map.group == g->map.group && c->p[j]->map.num == g->map.num && c->p[j]->x == nx && c->p[j]->y == ny) taken = 1;
+        if (taken) continue;
+        *ox = nx; *oy = ny; return;
+    }
+    *ox = x; *oy = y;
+}
+
+int coop_join(Coop *c, const char **err)
+{
+    Game *h = c->p[0], *g;
+    int i = c->n, x, y;
+    if (c->n >= COOP_MAX) { *err = "four players at most"; return -1; }
+    if (!(g = calloc(1, sizeof *g))) { *err = "out of memory"; return -1; }
+    if (c->n == 1) { build_mask(c); memcpy(c->flags, h->save.flags, sizeof c->flags); memcpy(c->vars, h->save.vars, sizeof c->vars); }
+    if (game_init(g, h->world, h->map.group, h->map.num, h->x, h->y, err)) { free(g); return -1; }
+    c->p[i] = g; c->n++;
+    joiner_path(c, i);
+    if (save_read(g, c->save_path[i])) new_joiner(c, g, i);
+    else {                                                     /* an own save: own party and bag, the host's story */
+        int b;
+        for (b = 0; b < 512; b++) g->save.flags[b] = (uint8_t)((g->save.flags[b] & ~c->mask[b]) | (c->flags[b] & c->mask[b]));
+        memcpy(g->save.vars + 0x10, c->vars + 0x10, sizeof c->vars - 0x10 * sizeof c->vars[0]);
+    }
+    g->save.avatar = h->save.avatar == 2 ? 2 : 0;               /* surfing next to a surfing host */
+    c->n--; free_spot(c, h, h->x, h->y, &x, &y); c->n++;        /* (not counting the joiner's own spot) */
+    game_warp(g, h->map.group, h->map.num, -1, x, y);
+    g->facing = h->facing;
+    g->fade = 0; g->fade_dir = 0;
+    return i;
+}
+
+int coop_leave(Coop *c)
+{
+    Game *g;
+    if (c->n <= 1) return c->n;
+    g = c->p[--c->n];
+    if (c->save_path[c->n][0]) save_write(g, c->save_path[c->n]);
+    game_free(g); free(g);
+    c->p[c->n] = NULL;
+    if (c->n == 1) { c->p[0]->coop_color = 0; c->p[0]->nmates = 0; c->p[0]->cam_fixed = 0; c->merged = 0; }
+    return c->n;
+}
+
+void coop_end(Coop *c) { while (c->n > 1) coop_leave(c); }
+
+int coop_save_all(Coop *c)
+{
+    int i, bad = 0;
+    for (i = 0; i < c->n; i++) if (c->save_path[i][0]) bad |= save_write(c->p[i], c->save_path[i]) != 0;
+    return bad ? -1 : 0;
+}
+
+/* ---- the shared world ------------------------------------------------------------------------------- */
+
+static void sync_story(Coop *c)
+{
+    int i, b, v;
+    for (b = 0; b < 512; b++) {
+        uint8_t base = c->flags[b], nb = base, m = c->mask[b];
+        for (i = 0; i < c->n; i++) {
+            uint8_t ch = (uint8_t)((c->p[i]->save.flags[b] ^ base) & m);
+            nb = (uint8_t)((nb & ~ch) | (c->p[i]->save.flags[b] & ch));
+        }
+        c->flags[b] = nb;
+        for (i = 0; i < c->n; i++) {
+            Game *g = c->p[i];
+            uint8_t old = g->save.flags[b], now = (uint8_t)((old & ~m) | (nb & m));
+            if (old == now) continue;
+            g->save.flags[b] = now;
+            for (v = 0; v < 8; v++) if ((old ^ now) & (1 << v)) game_flag_changed(g, (unsigned)(b * 8 + v));
+        }
+    }
+    for (v = 0x10; v < 0x100; v++) {                           /* VAR_TEMP_0..F stay each player's own */
+        uint16_t nv = c->vars[v];
+        for (i = 0; i < c->n; i++) if (c->p[i]->save.vars[v] != c->vars[v]) nv = c->p[i]->save.vars[v];
+        c->vars[v] = nv;
+        for (i = 0; i < c->n; i++) c->p[i]->save.vars[v] = nv;
+    }
+}
+
+/* players on the same map: the people of the one running a script there (else the first) for all others
+   that are not running one */
+static void sync_people(Coop *c)
+{
+    int i, j, done[COOP_MAX] = { 0 };
+    for (i = 0; i < c->n; i++) {
+        int grp[COOP_MAX], ng = 0, auth = -1, k;
+        if (done[i]) continue;
+        for (j = i; j < c->n; j++) if (!done[j] && same_map(c->p[i], c->p[j]) && c->p[j]->map.nobj == c->p[i]->map.nobj) { grp[ng++] = j; done[j] = 1; }
+        if (ng < 2) continue;
+        for (k = 0; k < ng && auth < 0; k++) if (c->p[grp[k]]->script.active) auth = grp[k];
+        if (auth < 0) auth = grp[0];
+        for (k = 0; k < ng; k++) {
+            Game *g = c->p[grp[k]];
+            if (grp[k] == auth || g->script.active) continue;
+            memcpy(g->objs, c->p[auth]->objs, sizeof g->objs);
+        }
+    }
+}
+
+static int visible_player(const Game *g) { return !g->pl.hidden && g->door_seq != 3; }
+
+static void sync_mates(Coop *c)
+{
+    int i, j;
+    for (i = 0; i < c->n; i++) {
+        Game *g = c->p[i];
+        g->coop_color = c->n > 1 ? i + 1 : 0;
+        g->nmates = 0;
+        for (j = 0; j < c->n; j++) {
+            const Game *o = c->p[j];
+            CoopMate *m;
+            if (j == i || !same_map(g, o) || !visible_player(o) || g->nmates >= 3) continue;
+            m = &g->mates[g->nmates++];
+            m->x = o->x; m->y = o->y; m->facing = o->facing; m->color = j + 1;
+            m->gfx = field_player_gfx(o);
+            game_player_pixel(o, &m->px, &m->py, &m->walking, &m->parity);
+        }
+    }
+}
+
+/* ---- battles and trades between players ----------------------------------------------------------------- */
+
+enum { LINK_NONE, LINK_ASK, LINK_ANSWER, LINK_BATTLE, LINK_PICK, LINK_TRADE };
+
+static int idle(const Game *g)
+{
+    return !g->script.active && g->msg.state == MSG_IDLE && g->ui.mode == UI_NONE && !g->bt.active && !g->fade && !g->fade_dir && !g->moving && !g->yesno;
+}
+
+static void say(Game *g, const char *de, const char *en, const Game *about)
+{
+    char t[96], nm[32];
+    gen3_decode(about->save.player_name, sizeof about->save.player_name, nm, sizeof nm);
+    snprintf(t, sizeof t, ui_de(g) ? de : en, nm);
+    gen3_encode(t, g->ui.note, sizeof g->ui.note);
+    g->ui.note_t = 240;
+}
+
+static void choice(Game *g, const char *const *de, const char *const *en, int n)
+{
+    uint8_t txt[4][24];
+    const uint8_t *tp[4];
+    int k;
+    for (k = 0; k < n; k++) { gen3_encode(ui_de(g) ? de[k] : en[k], txt[k], 24); tp[k] = txt[k]; }
+    menu_open_choice(g, 160, 8, tp, NULL, n, 1);
+}
+
+static void link_end(Coop *c) { c->link = LINK_NONE; c->link_t = 0; }
+
+static void link_update(Coop *c)
+{
+    Game *a, *b;
+    int i;
+    if (c->link == LINK_NONE) {
+        for (i = 0; i < c->n; i++) {
+            Game *g = c->p[i];
+            int j = g->coop_talk - 1;
+            g->coop_talk = 0;
+            if (j < 0 || j >= c->n || j == i) continue;
+            if (!idle(c->p[j])) { say(g, "%s ist gerade beschäftigt.", "%s is busy right now.", c->p[j]); continue; }
+            {
+                static const char *const de[3] = { "KAMPF", "TAUSCH", "ZURÜCK" }, *const en[3] = { "BATTLE", "TRADE", "CANCEL" };
+                choice(g, de, en, 3);
+                say(g, "Was möchtest du mit %s machen?", "What do you want to do with %s?", c->p[j]);
+            }
+            c->link = LINK_ASK; c->link_a = i; c->link_b = j; c->link_t = 0;
+            break;
+        }
+        return;
+    }
+    a = c->p[c->link_a]; b = c->p[c->link_b];
+    c->link_t++;
+    if (c->link_a >= c->n || c->link_b >= c->n) { link_end(c); return; }
+    switch (c->link) {
+    case LINK_ASK:
+        if (a->ui.mode != UI_NONE) return;
+        c->link_kind = a->save.svars[0xD];
+        a->ui.note_t = 0;
+        if (c->link_kind > 1) { link_end(c); return; }
+        if (!idle(b)) { say(a, "%s ist gerade beschäftigt.", "%s is busy right now.", b); link_end(c); return; }
+        {
+            static const char *const de[2] = { "JA", "NEIN" }, *const en[2] = { "YES", "NO" };
+            choice(b, de, en, 2);
+            say(b, c->link_kind ? "%s möchte tauschen. Einverstanden?" : "%s fordert dich heraus. Annehmen?",
+                   c->link_kind ? "%s wants to trade. OK?" : "%s challenges you. Accept?", a);
+            say(a, "Warte auf %s...", "Waiting for %s...", b);
+        }
+        c->link = LINK_ANSWER;
+        return;
+    case LINK_ANSWER:
+        if (b->ui.mode != UI_NONE) return;
+        b->ui.note_t = 0;
+        if (b->save.svars[0xD] != 0) { say(a, "%s möchte nicht.", "%s said no.", b); link_end(c); return; }
+        a->ui.note_t = 0;
+        if (c->link_kind == 0) {                                /* battle: a against b's team; both teams as before afterwards */
+            if (!a->save.nparty || !b->save.nparty) { link_end(c); return; }
+            memcpy(c->link_party, a->save.party, sizeof c->link_party); c->link_nparty = a->save.nparty;
+            battle_start_link(a, b->save.party, b->save.nparty, b->save.player_name, b->save.gender);
+            c->link = LINK_BATTLE;
+            return;
+        }
+        a->ui.mode = UI_PICK_MON; a->ui.purpose = 2; a->ui.cursor = 0; a->save.svars[4] = 0xFE;
+        b->ui.mode = UI_PICK_MON; b->ui.purpose = 2; b->ui.cursor = 0; b->save.svars[4] = 0xFE;
+        c->link = LINK_PICK;
+        return;
+    case LINK_BATTLE:
+        if (a->bt.active || a->in_battle) return;
+        memcpy(a->save.party, c->link_party, sizeof c->link_party); a->save.nparty = c->link_nparty;
+        link_end(c);
+        return;
+    case LINK_PICK: {
+        int sa = a->save.svars[4], sb = b->save.svars[4], k, others = 0;
+        if (a->ui.mode != UI_NONE || b->ui.mode != UI_NONE) {   /* one cancelled: so is the trade */
+            if (sa == 0xFF && b->ui.mode != UI_NONE) { b->ui.mode = UI_NONE; sb = 0xFF; }
+            else if (sb == 0xFF && a->ui.mode != UI_NONE) { a->ui.mode = UI_NONE; sa = 0xFF; }
+            else return;
+        }
+        if (sa >= a->save.nparty || sb >= b->save.nparty) { say(a, "Der Tausch wurde abgebrochen.", "The trade was cancelled.", b); say(b, "Der Tausch wurde abgebrochen.", "The trade was cancelled.", a); link_end(c); return; }
+        for (k = 0; k < a->save.nparty; k++) if (k != sa && !a->save.party[k].is_egg) others++;
+        if (b->save.party[sb].is_egg && !others) { say(a, "Dann hättest du kein kampffähiges POKéMON mehr.", "You would have no Pokémon left to battle.", b); link_end(c); return; }
+        for (others = 0, k = 0; k < b->save.nparty; k++) if (k != sb && !b->save.party[k].is_egg) others++;
+        if (a->save.party[sa].is_egg && !others) { say(b, "Dann hättest du kein kampffähiges POKéMON mehr.", "You would have no Pokémon left to battle.", a); link_end(c); return; }
+        {
+            Mon ma = a->save.party[sa], mb = b->save.party[sb];
+            specials_trade_mon(a, sa, &mb);
+            specials_trade_mon(b, sb, &ma);
+        }
+        c->link = LINK_TRADE;
+        return; }
+    case LINK_TRADE:
+        if (a->ui.mode == UI_NONE && b->ui.mode == UI_NONE) { coop_save_all(c); link_end(c); }
+        return;
+    }
+}
+
+void coop_update(Coop *c, const unsigned *buttons)
+{
+    int i, k;
+    Game *h = c->p[0];
+    for (i = 0; i < c->n; i++) {
+        game_update(c->p[i], buttons[i]);
+        if (c->p[i]->want_save) { c->p[i]->want_save = 0; if (i) h->want_save = 1; }   /* the frontend saves all */
+    }
+    if (c->n < 2) return;
+    link_update(c);
+    sync_story(c);
+    sync_people(c);
+    sync_mates(c);
+    for (i = 1; i < c->n; i++) {                               /* the joiners' sounds through the host's mixer */
+        Game *g = c->p[i];
+        for (k = 0; k < g->nsfx && h->nsfx < 8; k++) h->sfx[h->nsfx++] = g->sfx[k];
+        if (g->cry && !h->cry) h->cry = g->cry;
+        g->nsfx = 0; g->cry = 0;
+    }
+}
+
+/* ---- the picture ------------------------------------------------------------------------------------ */
+
+/* the busy player (script, message, menu) when there is at most one and nothing rules out a shared view:
+   0..n-1, -1 when all are free, -2 when the views must be split */
+static int shared_view_owner(const Coop *c)
+{
+    int i, busy = -1;
+    for (i = 0; i < c->n; i++) {
+        const Game *g = c->p[i];
+        if (!same_map(g, c->p[0]) || g->bt.active || game_full_screen_ui(g) || g->fade > 0 || g->fade_dir) return -2;
+        if (g->script.active || g->msg.state != MSG_IDLE || g->ui.mode != UI_NONE || g->yesno) {
+            if (busy >= 0) return -2;
+            busy = i;
+        }
+    }
+    return busy;
+}
+
+static void group_box(const Coop *c, int *x0, int *y0, int *x1, int *y1)
+{
+    int i;
+    *x0 = *y0 = 1 << 30; *x1 = *y1 = -(1 << 30);
+    for (i = 0; i < c->n; i++) {
+        int px, py;
+        game_player_pixel(c->p[i], &px, &py, NULL, NULL);
+        if (px < *x0) *x0 = px;
+        if (py - 16 < *y0) *y0 = py - 16;
+        if (px + 16 > *x1) *x1 = px + 16;
+        if (py + 16 > *y1) *y1 = py + 16;
+    }
+}
+
+static void render_sub(Game *g, uint32_t *fb, int W, int x0, int y0, int w, int h)
+{
+    static uint32_t sub[VIEW_MAX_W * VIEW_MAX_H];
+    int vw = view_w, vh = view_h, y;
+    view_w = w; view_h = h;
+    game_render(g, sub);
+    view_w = vw; view_h = vh; fb_stride = vw;
+    for (y = 0; y < h; y++) memcpy(fb + (size_t)(y0 + y) * W + x0, sub + (size_t)y * w, (size_t)w * sizeof *fb);
+}
+
+void coop_render(Coop *c, uint32_t *fb)
+{
+    int W, H, owner, i, x0, y0, x1, y1, cols, rows, sw, sh;
+    if (c->n < 2) { gfx_fx_off = 0; game_render(c->p[0], fb); return; }
+    gfx_fx_off = 1;                                            /* the presenter's field effects need one view */
+    if (view_w < 480 || view_h < 320) { view_w = VIEW_MAX_W; view_h = VIEW_MAX_H; }
+    W = view_w; H = view_h;
+    owner = shared_view_owner(c);
+    if (owner > -2) {
+        int need_w, need_h;
+        group_box(c, &x0, &y0, &x1, &y1);
+        need_w = x1 - x0; need_h = y1 - y0;
+        if (c->merged) c->merged = need_w <= W - 32 && need_h <= H - 32;           /* split only when they leave the picture */
+        else c->merged = need_w <= W - 128 && need_h <= H - 96;                    /* join again well inside it */
+    } else c->merged = 0;
+    if (c->merged) {
+        Game *g = c->p[owner >= 0 ? owner : 0];
+        int tx = (x0 + x1) / 2 - W / 2, ty = (y0 + y1) / 2 - H / 2;
+        if (!c->was_merged) { c->cam_x = tx; c->cam_y = ty; }                     /* first frame of a shared view */
+        c->cam_x += (tx - c->cam_x) / 6; c->cam_y += (ty - c->cam_y) / 6;
+        for (i = 0; i < c->n; i++) c->p[i]->cam_fixed = 0;
+        g->cam_fixed = 1; g->cam_x = c->cam_x; g->cam_y = c->cam_y;
+        game_render(g, fb);
+        g->cam_fixed = 0;
+        c->was_merged = 1;
+        return;
+    }
+    c->was_merged = 0;
+    cols = 2; rows = c->n <= 2 ? 1 : 2;
+    sw = (W - LINE * (cols - 1)) / cols; sh = (H - LINE * (rows - 1)) / rows;
+    for (i = 0; i < W * H; i++) fb[i] = LINE_COLOR;
+    for (i = 0; i < c->n; i++) {
+        int cx = i % cols, cy = i / cols;
+        c->p[i]->cam_fixed = 0;
+        render_sub(c->p[i], fb, W, cx * (sw + LINE), cy * (sh + LINE), sw, sh);
+    }
+    fb_stride = W;
+}

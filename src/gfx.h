@@ -48,6 +48,7 @@ extern GfxFx gfx_fx;
 extern uint8_t gfx_tmask[VIEW_MAX_W * VIEW_MAX_H];     /* text pixels of fb */
 extern uint8_t gfx_lmask[240 * 160];                   /* text pixels of the 240x160 UI layer */
 
+extern int gfx_fx_off;              /* set by co-op: no field effects in the presenter (several views) */
 int gfx_world_fx(void);             /* present does field effects/fades itself (needs the snapshot) */
 int gfx_recording(void);
 void gfx_frame_begin(uint32_t *fb, uint32_t *layer);

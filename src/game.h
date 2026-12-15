@@ -171,7 +171,7 @@ typedef struct {
 enum { UI_NONE, UI_START, UI_PARTY, UI_BAG, UI_SUMMARY, UI_MULTI, UI_SHOP, UI_SHOP_QTY, UI_PARTY_ACTION, UI_BAG_ACTION,
        UI_SAVE_CONFIRM, UI_DEX, UI_PICK_MON, UI_TRAINER_CARD, UI_NAMING, UI_GENDER, UI_NICK_ASK, UI_PC, UI_PC_ITEMS, UI_FLY,
        UI_LEARN, UI_EVOLVE, UI_HATCH, UI_TRADE, UI_SLOTS, UI_OPTIONS, UI_CLOCK, UI_STARTER };
-enum { BK_NORMAL, BK_LEGENDARY, BK_OLD_MAN, BK_GHOST, BK_GHOST_SEEN, BK_SAFARI, BK_FIRST, BK_WALLY };   /* BK_WALLY: Wally's catching tutorial      BK_FIRST: Hoenn's first battle */
+enum { BK_NORMAL, BK_LEGENDARY, BK_OLD_MAN, BK_GHOST, BK_GHOST_SEEN, BK_SAFARI, BK_FIRST, BK_WALLY, BK_LINK };   /* BK_LINK: against another co-op player's team (coop.c) */   /* BK_WALLY: Wally's catching tutorial      BK_FIRST: Hoenn's first battle */
 enum { LEARN_TM, LEARN_TUTOR, LEARN_RELEARN, LEARN_DELETE, LEARN_LEVEL };
 
 typedef struct {
@@ -204,6 +204,9 @@ typedef struct {
     int      sl_pos[3], sl_stopped, sl_bet, sl_bias, sl_win, sl_t, sl_machine, sl_spin;
     int      tr_slot, tr_idx;
 } Ui;
+
+/* co-op: another player on the same map, as the rendering game sees it (src/coop.c) */
+typedef struct { int x, y, px, py, facing, walking, parity, gfx, color; } CoopMate;
 
 typedef struct Game {
     const World *world;
@@ -265,6 +268,12 @@ typedef struct Game {
     int          truck, truck_t, truck_d[3];   /* Hoenn: truck ride of a new game (field.c); truck 1 waits for the field */
     int          pan_x, pan_y;     /* SetCameraPanning */
     int          dbg_view, dbg_noclip, dbg_no_wild;   /* developer tools (src/debug.c) */
+    /* co-op (src/coop.c): the other players on this map (drawn, and NPCs walk round them), a marker colour
+       above this player (0 = single player), and a camera the co-op view sets (top-left pixel of the view) */
+    CoopMate     mates[3];
+    int          nmates, coop_color, mate_push;   /* mate_push: frames spent walking into another player */
+    int          coop_talk;        /* A pressed facing another player: its colour (coop.c answers) */
+    int          cam_fixed, cam_x, cam_y;
 } Game;
 
 /* script.c */
@@ -352,8 +361,11 @@ void game_new(Game *g);                         /* new game: player's room, fres
 void game_free(Game *g);
 void game_update(Game *g, unsigned buttons);
 void game_render(Game *g, uint32_t *fb);       /* SCREEN_W * SCREEN_H, R in the low byte */
+void game_player_pixel(const Game *g, int *px, int *py, int *walking, int *parity);   /* the player's sprite spot (map pixels) */
+int  game_full_screen_ui(const Game *g);        /* a full-screen menu (party, bag, PC, ...) is open */
 void game_give_mon(Game *g, unsigned species, int level);
 int  game_give_mon_full(Game *g, const Mon *m);  /* party, returns slot or -1 when full */
+void specials_trade_mon(Game *g, int slot, const Mon *incoming);   /* co-op: the trade scene with this Pokémon */
 void game_claim_mon(Game *g, Mon *m);            /* set OT to the player if unset, Pokédex */
 void game_msg_update(Game *g);
 void game_reload_map(Game *g);
@@ -362,6 +374,8 @@ void game_reload_map(Game *g);
 void battle_start_wild(Game *g, unsigned species, int level);
 void battle_start_trainer(Game *g, unsigned trainer, uint32_t defeat_text, uint32_t win_text);
 void battle_start_trainers(Game *g, unsigned trainer, unsigned trainer2, uint32_t defeat_text, uint32_t win_text);
+/* co-op: a battle against another player's team (the AI plays it); no experience, no prize money, no white-out */
+void battle_start_link(Game *g, const Mon *party, int n, const uint8_t *name, int gender);
 void battle_update(Game *g, unsigned buttons);
 void battle_render(Game *g, uint32_t *fb);
 int  bt_item_usable_in_battle(Game *g, unsigned item);

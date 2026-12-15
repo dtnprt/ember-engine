@@ -10,6 +10,12 @@
  *   M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads work too.
  * Switch: buttons as labelled, + = START, - = SELECT; + and - together quits.
  *
+ * Co-op (up to four players in one world, src/coop.h): F5 adds a player who plays on the keyboard, a gamepad
+ * held SELECT + START adds a player on that pad; F6 (or SELECT + START on the last player's pad) removes the
+ * last one. A player alone on the keyboard keeps the whole keyboard; two players share it:
+ *   left:  W A S D move, Space or F = A, Left Shift or G = B, Q = START, E = SELECT
+ *   right: arrows move, Right Ctrl or . = A, Right Shift or , = B, Enter = START, Backspace = SELECT
+ *
  * Developer options (headless when --script is given):
  *   --map G N --pos X Y   start on a map instead of the title screen
  *   --new                 start a new game directly   --continue  load the save directly
@@ -38,6 +44,7 @@
 #include "touch.h"
 #include "debug.h"
 #include "launcher.h"
+#include "coop.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +61,11 @@
 #define FRAME_SECONDS (1.0 / 59.7275)
 
 static Rom rom; static World world; static Game game;
+static Coop coop;
+/* input devices of the co-op players: the whole keyboard, its left or right half, gamepad k */
+enum { DEV_KB = 1, DEV_KBL = 2, DEV_KBR = 4, DEV_PAD = 8 };
+#define DEV_PADS (0xFu * DEV_PAD)
+static unsigned dev_of[COOP_MAX] = { DEV_KB | DEV_PADS };
 static uint32_t fb[VIEW_MAX_W * VIEW_MAX_H];
 static char save_path[1100], cfg_path[1100];
 static SDL_AudioDeviceID audio_dev;
@@ -277,17 +289,47 @@ static unsigned keyboard_buttons(void)
     return b;
 }
 
+static unsigned keyboard_left(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    unsigned b = 0;
+    if (k[SDL_SCANCODE_W]) b |= BTN_UP;
+    if (k[SDL_SCANCODE_S]) b |= BTN_DOWN;
+    if (k[SDL_SCANCODE_A]) b |= BTN_LEFT;
+    if (k[SDL_SCANCODE_D]) b |= BTN_RIGHT;
+    if (k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_F]) b |= BTN_A;
+    if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_G]) b |= BTN_B;
+    if (k[SDL_SCANCODE_Q]) b |= BTN_START;
+    if (k[SDL_SCANCODE_E]) b |= BTN_SELECT;
+    return b;
+}
+
+static unsigned keyboard_right(void)
+{
+    const Uint8 *k = SDL_GetKeyboardState(NULL);
+    unsigned b = 0;
+    if (k[SDL_SCANCODE_UP]) b |= BTN_UP;
+    if (k[SDL_SCANCODE_DOWN]) b |= BTN_DOWN;
+    if (k[SDL_SCANCODE_LEFT]) b |= BTN_LEFT;
+    if (k[SDL_SCANCODE_RIGHT]) b |= BTN_RIGHT;
+    if (k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_PERIOD] || k[SDL_SCANCODE_KP_0]) b |= BTN_A;
+    if (k[SDL_SCANCODE_RSHIFT] || k[SDL_SCANCODE_COMMA] || k[SDL_SCANCODE_KP_PERIOD]) b |= BTN_B;
+    if (k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER]) b |= BTN_START;
+    if (k[SDL_SCANCODE_BACKSPACE]) b |= BTN_SELECT;
+    return b;
+}
+
 #ifdef __SWITCH__
 static SDL_Joystick *joys[4];
-static unsigned pad_buttons(int *quit)
+static int pad_present(int i) { return joys[i] != NULL; }
+static unsigned pad_one(int i, int *quit)
 {
     /* libnx SDL2 joystick buttons: 0 A, 1 B, 2 X, 3 Y, 6 L, 7 R, 10 PLUS, 11 MINUS, 12 left, 13 up, 14 right, 15 down,
        16-19 left stick as d-pad (left, up, right, down) */
     unsigned b = 0;
-    int i;
-    for (i = 0; i < 4; i++) {
+    {
         SDL_Joystick *j = joys[i];
-        if (!j) continue;
+        if (!j) return 0;
         if (SDL_JoystickGetButton(j, 0)) b |= BTN_A;
         if (SDL_JoystickGetButton(j, 1) || SDL_JoystickGetButton(j, 3)) b |= BTN_B;
         if (SDL_JoystickGetButton(j, 2)) b |= BTN_START;
@@ -303,15 +345,15 @@ static unsigned pad_buttons(int *quit)
 }
 #else
 static SDL_GameController *pads[4];
-static unsigned pad_buttons(int *quit)
+static int pad_present(int i) { return pads[i] != NULL; }
+static unsigned pad_one(int i, int *quit)
 {
     unsigned b = 0;
-    int i;
     (void)quit;
-    for (i = 0; i < 4; i++) {
+    {
         SDL_GameController *c = pads[i];
         int ax, ay;
-        if (!c) continue;
+        if (!c) return 0;
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_A)) b |= BTN_A;
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_B) || SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_X)) b |= BTN_B;
         if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_START) || SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_Y)) b |= BTN_START;
@@ -329,6 +371,98 @@ static unsigned pad_buttons(int *quit)
     return b;
 }
 #endif
+
+static unsigned pad_buttons(int *quit)
+{
+    unsigned b = 0;
+    int i;
+    for (i = 0; i < 4; i++) b |= pad_one(i, quit);
+    return b;
+}
+
+/* ---- co-op players and their devices ---- */
+
+static unsigned devices_buttons(unsigned dev, int *quit)
+{
+    unsigned b = 0;
+    int k;
+    if (dev & DEV_KB) b |= keyboard_buttons();
+    if (dev & DEV_KBL) b |= keyboard_left();
+    if (dev & DEV_KBR) b |= keyboard_right();
+    for (k = 0; k < 4; k++) if (dev & (DEV_PAD << k)) {
+        unsigned p = pad_one(k, quit);
+        if ((p & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT)) p = 0;   /* the join/leave combination */
+        b |= p;
+    }
+    return b;
+}
+
+static int owner_of(unsigned dev) { int i; for (i = 0; i < coop.n; i++) if (dev_of[i] & dev) return i; return -1; }
+
+static int live_devices(unsigned dev)
+{
+    int k, n = (dev & (DEV_KB | DEV_KBL | DEV_KBR)) ? 1 : 0;
+    for (k = 0; k < 4; k++) if ((dev & (DEV_PAD << k)) && pad_present(k)) n++;
+    return n;
+}
+
+static void coop_note(const char *en, const char *de, int n)
+{
+    char t[96];
+    snprintf(t, sizeof t, ui_de(&game) ? de : en, n);
+    gen3_encode(t, game.ui.note, sizeof game.ui.note);
+    game.ui.note_t = 150;
+}
+
+/* a new player on device dev (DEV_KB or one pad): it leaves the player who has it, the keyboard is split
+   when its owner has nothing else */
+static void coop_join_from(unsigned dev)
+{
+    const char *err = "";
+    int o = owner_of(dev), i;
+    unsigned give = dev, old;
+    if (coop.n >= COOP_MAX) { coop_note("Four players at most", "Höchstens vier Spieler", 0); return; }
+    if (o < 0) return;
+    old = dev_of[o];
+    if (live_devices(dev_of[o] & ~dev) == 0) {
+        if (dev != DEV_KB) return;                              /* the player's only pad: nothing to share */
+        give = DEV_KBR;
+        dev_of[o] = (dev_of[o] & ~DEV_KB) | DEV_KBL;
+    } else dev_of[o] &= ~dev;
+    if ((i = coop_join(&coop, &err)) < 0) { fprintf(stderr, "co-op: %s\n", err); dev_of[o] = old; return; }
+    dev_of[i] = give;
+    coop_note("Player %d joined", "Spieler %d ist dabei", i + 1);
+}
+
+static void coop_leave_last(void)
+{
+    int last = coop.n - 1;
+    unsigned d;
+    if (last < 1) return;
+    d = dev_of[last]; dev_of[last] = 0;
+    coop_leave(&coop);
+    if ((d & DEV_KBR) && (dev_of[0] & DEV_KBL)) { dev_of[0] &= ~(unsigned)DEV_KBL; d = (d & ~(unsigned)DEV_KBR) | DEV_KB; }
+    else if (d & DEV_KBR) { int i; for (i = 0; i < coop.n; i++) if (dev_of[i] & DEV_KBL) { dev_of[i] = (dev_of[i] & ~(unsigned)DEV_KBL) | DEV_KB; break; } d &= ~(unsigned)DEV_KBR; }
+    dev_of[0] |= d;
+    if (coop.n == 1) { gfx_fx_off = 0; gfx_apply_view(); }
+    coop_note("Player %d left", "Spieler %d hat das Spiel verlassen", last + 1);
+}
+
+/* SELECT + START on a pad: joins a player on it, or removes its player when that is the last one */
+static void coop_pad_combo(void)
+{
+    static unsigned held;
+    int k, q = 0;
+    for (k = 0; k < 4; k++) {
+        unsigned p = pad_one(k, &q), on = (p & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT);
+        if (on && !(held & (1u << k))) {
+            int o = owner_of(DEV_PAD << k);
+            if (o > 0 && o == coop.n - 1) coop_leave_last();
+            else if (o >= 0) coop_join_from(DEV_PAD << k);
+        }
+        held = on ? held | (1u << k) : held & ~(1u << k);
+    }
+}
 
 static void open_pads(void)
 {
@@ -533,7 +667,7 @@ int main(int argc, char **argv)
     Title title = {0};
     const char *optv[64]; int optn = 0;
     const char *mod_arg = NULL, *pack_arg = NULL;
-    int intro_on = 0, no_intro = 0, tscreen_on = 0;
+    int intro_on = 0, no_intro = 0, tscreen_on = 0, coop_players = 1;
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--map") && i + 2 < argc) { group = atoi(argv[i + 1]); num = atoi(argv[i + 2]); i += 2; }
@@ -544,6 +678,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_arg = argv[++i];
         else if (!strcmp(argv[i], "--mute")) muted = 1;
+        else if (!strcmp(argv[i], "--coop") && i + 1 < argc) coop_players = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--touch")) touch_show(1);
         else if (!strcmp(argv[i], "--mod") && i + 1 < argc) mod_arg = argv[++i];
         else if (!strcmp(argv[i], "--pack") && i + 1 < argc) pack_arg = argv[++i];
@@ -728,6 +863,11 @@ int main(int argc, char **argv)
             }
         }
     }
+    coop_init(&coop, &game, save_path);
+    if (coop_players > 1 && !title.active && !intro_on) {    /* --coop N: players 2..N on the keyboard and pads */
+        for (i = 1; i < coop_players && i < COOP_MAX; i++) if (coop_join(&coop, &err) < 0) { fprintf(stderr, "co-op: %s\n", err); break; } else dev_of[i] = DEV_PAD << (i - 1);
+        dev_of[0] = DEV_KB;
+    }
     if (script) {                                           /* headless test run */
         const char *p = script;
         unsigned prev = 0;
@@ -748,14 +888,16 @@ int main(int argc, char **argv)
                 if (boot_step(&intro_on, &tscreen_on, &title, b & ~prev, b)) { prev = b; game.nsfx = 0; game.cry = 0; continue; }
                 if (title.active) { if (mm_update(&title, b & ~prev)) { title.active = 0; tscreen_on = 1; title_start(&game); } prev = b; continue; }
                 { int ox = game.x, oy = game.y, om = game.map.num;
-                  game_update(&game, b);
+                  unsigned bs[COOP_MAX] = { 0 };
+                  bs[0] = b;
+                  coop_update(&coop, bs);
                   if (getenv("POKE_POS") && (ox != game.x || oy != game.y || om != game.map.num)) fprintf(stderr, "pos %d.%d (%d,%d) frame %lu\n", game.map.group, game.map.num, game.x, game.y, game.frame); }
                 game.nsfx = 0; game.cry = 0; game.fanfare = 0;            /* no audio when headless */
-                if (game.want_save) { game.want_save = 0; printf("save -> %s: %s\n", save_path, save_write(&game, save_path) ? "FAILED" : "ok"); }
+                if (game.want_save) { game.want_save = 0; printf("save -> %s: %s\n", save_path, (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, save_path)) ? "FAILED" : "ok"); }
             }
         }
         if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
-        else if (title.active) mm_render(&title); else game_render(&game, fb);
+        else if (title.active) mm_render(&title); else coop_render(&coop, fb);
         if (getenv("POKE_DEBUG")) { int k; for (k = 0; k < game.map.nobj; k++) printf("  objstate %d id %d gfx %d: active %d removed %d hidden %d at (%d,%d) perm (%d,%d) flag %x=%d\n", k, game.map.obj[k].local_id, game.map.obj[k].gfx, game.objs[k].active, game.objs[k].removed, game.objs[k].hidden, game.objs[k].x, game.objs[k].y, game.map.obj[k].x, game.map.obj[k].y, game.map.obj[k].flag, game.map.obj[k].flag ? flag_get(&game, game.map.obj[k].flag) : 0); printf("  script active %d wait %d pc %06x  fade %d/%d  battle %d phase %d  ui %d  msg %d\n", game.script.active, game.script.wait, game.script.pc, game.fade, game.fade_dir, game.bt.active, game.bt.phase, game.ui.mode, game.msg.state); }
         printf("end: map %d.%d at (%d,%d) facing %d, party %d, money %u\n", game.map.group, game.map.num, game.x, game.y, game.facing, game.save.nparty, (unsigned)game.save.money);
         if (shot) { save_shot(shot, scale); printf("screenshot -> %s\n", shot); }
@@ -767,6 +909,7 @@ int main(int argc, char **argv)
         unsigned prev = 0;
         Uint64 last, freq; double acc = 0;
         int fast = 0, fps = 0, fps_n = 0; Uint32 fps_t = 0;
+        unsigned coop_bs[COOP_MAX] = { 0 };
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER)) { fatal_screen(SDL_GetError()); return 1; }
         if (launch_win) { win = launch_win; ren = launch_ren; SDL_SetWindowSize(win, view_w * scale, view_h * scale); }   /* the game selection's */
         else {
@@ -819,11 +962,23 @@ int main(int argc, char **argv)
                     if (e.key.keysym.sym == SDLK_m) muted = !muted;
                     if (e.key.keysym.sym == SDLK_F1) { save_shot("shot.png", scale); printf("saved shot.png\n"); }
                     if (e.key.keysym.sym == SDLK_F2 && !title.active) menu_open_options(&game);
+                    if (e.key.keysym.sym == SDLK_F5 && !title.active && !intro_on && !tscreen_on && !oak_on) coop_join_from(DEV_KB);
+                    if (e.key.keysym.sym == SDLK_F6 && !title.active && !intro_on && !tscreen_on && !oak_on) coop_leave_last();
                     if (e.key.keysym.sym == SDLK_F11) { fullscreen = !fullscreen; SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); }
                 }
             }
             b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(tw, th);
             if (debug_menu_open()) b = 0;
+            if (!title.active && !intro_on && !tscreen_on && !oak_on) coop_pad_combo();
+            {
+                unsigned bs[COOP_MAX] = { 0 };
+                int k;
+                if (coop.n > 1) {
+                    for (k = 0; k < coop.n; k++) bs[k] = debug_menu_open() ? 0 : devices_buttons(dev_of[k], &quit);
+                    bs[0] |= touch_buttons(tw, th);
+                } else bs[0] = b;
+                memcpy(coop_bs, bs, sizeof bs);
+            }
             if (quit) running = 0;
             fast = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB] != 0;      /* fast forward while held */
             now = SDL_GetPerformanceCounter();
@@ -848,14 +1003,14 @@ int main(int argc, char **argv)
                     if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
                     continue;
                 }
-                game_update(&game, b);
+                coop_update(&coop, coop_bs);
                 if (audio_dev) SDL_LockAudioDevice(audio_dev);
                 audio_frame(&game);
                 if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
-                if (game.want_save) { game.want_save = 0; if (save_write(&game, save_path)) fprintf(stderr, "save failed: %s\n", save_path); }
+                if (game.want_save) { game.want_save = 0; if (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, save_path)) fprintf(stderr, "save failed: %s\n", save_path); }
             }
             if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
-            else if (title.active) mm_render(&title); else game_render(&game, fb);
+            else if (title.active) mm_render(&title); else coop_render(&coop, fb);
             if (gfx_dirty) gfx_save(cfg_path);
             {
                 int ow, oh;
@@ -883,6 +1038,7 @@ int main(int argc, char **argv)
         audio_shutdown();
         SDL_Quit();
     }
+    coop_end(&coop);
     game_free(&game); pack_close(world.pack); if (world.data) { gamedata_free(world.data); free(world.data); } rom_free(&rom);
 #ifdef __SWITCH__
     romfsExit();

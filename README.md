@@ -33,6 +33,18 @@ Several games next to the program (or in `packs/`): a menu in the game's style l
 Debug tools: F3 info panel and collision/event view, F4 debug menu (warp, walk through walls, no wild
 battles, heal, give/take Pokémon and items, level, species, moves, money, flags, variables), hold Tab to fast forward.
 
+## Co-op (up to four players on one screen)
+Press **F5** to add a player on the keyboard, or hold SELECT and press START on a gamepad to add a player on that
+pad; **F6** (or SELECT + START on that pad) removes the last one. `--coop N` starts with N players.
+Two players on one keyboard: left = W A S D, Space/F = A, Left Shift/G = B, Q = START, E = SELECT;
+right = arrows, Right Ctrl/. = A, Right Shift/, = B, Enter = START, Backspace = SELECT.
+
+All players walk in the same world, each with an own party, bag, money and save file (`<name>.p2.esav`, ...);
+the story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
+screen splits into two halves or four quarters; when everyone is on the same map and fits into one
+picture, the lines go away and one view follows the group. Press A in front of another player to battle
+(against their team, played by the AI; no experience, no prize money, teams restored afterwards) or to trade.
+
 ## Map editor
     ./build/ember-edit path/to/firered.ember     # or a ROM: its pack is made first
 
