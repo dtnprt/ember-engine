@@ -1,4 +1,5 @@
 # Route 103: the first rival battle -> back to the lab for the Pokédex -> Mom's running shoes
+cheat autoheal on
 goto MAP_ROUTE103
 talk 2
 wait 4000

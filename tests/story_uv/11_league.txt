@@ -21,6 +21,8 @@ expect flag FLAG_DEFEATED_LANCE
 save @11a
 # the champion steps in by himself; Oak leads into the Hall of Fame, then the credits roll and the
 # player wakes up at home (the League flags get reset for rematches)
+# Ultra Violet's champion is strong (Lv 59-61 teams, see the guide); a close fight depends on the RNG
+cheat level 82
 goto MAP_POKEMON_LEAGUE_LANCES_ROOM 6 6
 # Ultra Violet asks outside whether the game can save (emulators): no = the normal credits
 answer no

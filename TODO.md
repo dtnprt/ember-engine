@@ -167,8 +167,12 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
       (storybot `wild catch`), the fossil scientists, the three Regis in the catacombs, Latias, then Latios).
       The hack moved the object graphics table and added the legendaries (152-156): rom_object_gfx_count counts
       the entries that still look like a GraphicsInfo.
-  - [ ] More of 4-Points Isle: whatever lies past the tunnel and the twin mayors' quests (not looked at yet)
-  - [ ] Data garbage after the species table (names like "KARATE" for SPECIES_414+): the packer reads 441 entries
+  - [x] The rest of 4-Points Isle (story_uv 14): forest item balls, the town's people (the twin mayors and the
+        Spiral Tower guardians are only talk), the PokeMart and the TM seller upstairs, the meteor guide, the
+        tunnel to the Guardian Meadow. Nothing else in the hack's maps or the official players guide.
+  - [x] Data garbage after the species table: the ROM's tables end at NUM_SPECIES (412); the packer gives the egg
+        its name and Unown B-? Unown's (packer 20). The garbage had also broken pack_translate's alignment, so many
+        Pokemon kept their English names in the German UV pack.
 - [ ] Hooks for engine rules (running indoors, obedience, ...) as the hacks need them.
 - [ ] **Asset extraction (like Ship of Harkinian)**: a one-time extractor turns the user's own ROM into an
   ember asset archive (PNG graphics, Lua/JSON data, maps, scripts, texts, songs); the engine then runs from the

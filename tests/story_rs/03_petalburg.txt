@@ -1,4 +1,5 @@
 # Oldale -> Route 102 -> Petalburg: Dad's gym and Wally's catching tutorial (ZIGZACHS on loan, RALTS caught)
+cheat autoheal on
 goto MAP_PETALBURG_CITY_GYM
 talk 1
 wait 8000

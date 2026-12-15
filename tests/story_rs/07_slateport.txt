@@ -1,4 +1,5 @@
 # Briney's boat to Slateport, Stern's shipyard, the Oceanic Museum: Team Magma's grunts, the Devon goods handed over
+cheat autoheal on
 goto MAP_DEWFORD_TOWN
 answer 1
 talk 2

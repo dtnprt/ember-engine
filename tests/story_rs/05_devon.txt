@@ -1,4 +1,5 @@
 # Rustboro: the stolen Devon goods -> Rusturf Tunnel grunt -> Devon's president (PokéNav, letter) -> Briney's house
+cheat autoheal on
 trigger MAP_RUSTBORO_CITY 23 22
 wait 3000
 expect flag FLAG_DEVON_GOODS_STOLEN

@@ -145,7 +145,8 @@ static int best_move(void)
         int sc, e1, e2;
         if (!mv[k] || !pp[k] || !move_usable(&g, at, k, 1) || bmove(&g, mv[k], &md)) continue;
         e1 = type_effect(g.world, md.type, b->bt[t].type[0]); e2 = b->bt[t].type[1] != b->bt[t].type[0] ? type_effect(g.world, md.type, b->bt[t].type[1]) : 10;
-        sc = (md.power ? md.power : 15) * e1 * e2 * (md.type == b->bt[at].type[0] || md.type == b->bt[at].type[1] ? 3 : 2) * (md.accuracy ? md.accuracy : 100);
+        /* status moves only when nothing does damage (type effectiveness says nothing about them) */
+        sc = !md.power ? 1 : md.power * e1 * e2 * (md.type == b->bt[at].type[0] || md.type == b->bt[at].type[1] ? 3 : 2) * (md.accuracy ? md.accuracy : 100);
         if (sc > bs) { bs = sc; best = k; }
     }
     return best < 0 ? 0 : best;

@@ -1,0 +1,46 @@
+# Ultra Violet's 4-Points Isle, the rest: the item balls in the forests, the town's people (the twin mayors, the
+# guardians of the Spiral Tower are only talk), the PokeMart and the shady TM seller upstairs (after badge 8),
+# the meteor guide, the tunnel to the Guardian Meadow (open after the game is cleared)
+cheat autoheal on
+wild run
+goto MAP_43_4
+talk 1
+wait 600
+expect flag 521
+expect item 179
+goto MAP_43_7
+talk 1
+wait 600
+expect flag 533
+expect item 41
+goto MAP_43_18
+talk 1
+wait 300
+goto MAP_43_13
+talk 1
+wait 300
+goto MAP_43_16
+talk 1
+wait 300
+goto MAP_43_17
+talk 1
+wait 300
+goto MAP_44_3
+talk 2
+wait 300
+counter 1
+wait 600
+goto MAP_44_4
+talk 4
+wait 600
+shot uv_tm_seller
+talk 2
+wait 300
+goto MAP_44_0
+talk 1
+wait 300
+goto MAP_44_1
+talk 1
+wait 300
+expect map MAP_44_1
+save @14

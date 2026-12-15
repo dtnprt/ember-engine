@@ -18,7 +18,8 @@ talk 6
 wait 4000
 expect flag FLAG_DEFEATED_WALLY_MAUVILLE
 shot wally
-cheat level 34
+# Watson's Voltorb may Selfdestruct first: a few levels more so that Combusken is faster
+cheat level 38
 goto MAP_MAUVILLE_CITY_GYM
 trigger MAP_MAUVILLE_CITY_GYM 0 9
 wait 200

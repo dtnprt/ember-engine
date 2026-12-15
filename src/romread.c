@@ -743,6 +743,11 @@ int gamedata_from_rom(const World *w, GameData *d)
         SpeciesEntry *e = &d->species[s];
         SpeciesData *o2 = &e->d;
         const uint8_t *p;
+        if (s >= 412) {                         /* past NUM_SPECIES: the ROM's tables end here (the egg, Unown B-?) */
+            if (s == 412) { if ((t = symv(w, "gText_EggNickname", NULL)) != 0) name_at(r, t, 0, 11, e->name, 12); }
+            else { memcpy(e->name, d->species[201].name, sizeof e->name); e->d = d->species[201].d; }
+            continue;
+        }
         name_at(r, snames, s, 11, e->name, 12);
         if (info && info + s * 28 + 28 <= r->size) {
             unsigned ev;

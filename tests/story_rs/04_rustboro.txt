@@ -6,6 +6,9 @@ trigger MAP_PETALBURG_WOODS 26 23
 wait 4000
 expect var VAR_PETALBURG_WOODS_STATE 1
 shot woods
+# Torchic alone often loses to Roxanne's rock types (Ember resisted, Rock Throw super effective):
+# Double Kick (Combusken's, a player would bring a second Pokemon instead)
+cheat move 0 3 MOVE_DOUBLE_KICK
 goto MAP_RUSTBORO_CITY_GYM
 talk 1
 wait 4000
