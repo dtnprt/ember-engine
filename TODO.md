@@ -214,6 +214,10 @@ Collected from rom-hack / QoL threads (see sources in the chat). Engine-side, so
 - [ ] Save states (snapshot of `Game` – trivial with our design), quick save on the Miyoo sleep button
 - [ ] Achievements (own system, RetroAchievements does not apply to a native engine)
 - [ ] DexNav / encounter overview per route, nature/IV display in the summary
+- [x] **Divers** (2026-12-16): third choice JUNGE / MÄDCHEN / DIVERS in Oak's and Birch's speech and the plain
+      new-game dialog; Divers then picks one of the two figures (FIGUR 1 / 2, the picture shows it); the story and
+      the ROM's scripts follow the figure (save.gender), the engine's own texts about the player are neutral
+      ("großes Kind"; save.divers). The ROM's own script texts stay as they are.
 
 ## Graphics options (done, 2026-12-06)
 All in own C code (src/gfx.c, src/png.c inflate/PNG reader), default = original look except scaling=smooth.

@@ -50,6 +50,8 @@ typedef struct {
     /* added later: older saves end before this (save_read fills it with zeros) */
     int32_t  clock_ofs;                                    /* Hoenn clock: game minutes = host local minutes + clock_ofs */
     int32_t  clock_set;                                    /* the wall clock was set (StartWallClock) */
+    int32_t  divers;                                       /* "Divers" chosen at the start: gender is only the figure (and the
+                                                              story it follows); the engine's own texts about the player are neutral */
 } SaveState;
 
 typedef struct {

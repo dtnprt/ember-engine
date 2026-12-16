@@ -1149,7 +1149,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
     }
     if (IS("ScrSpecial_StartWallyTutorialBattle")) { g->battle_kind = BK_WALLY; battle_start_wild(g, 392, 5); *ret = 0; return 1; }   /* a male RALTS */
     if (IS("InitBirchState")) { var_set(g, 0x4049, 0); *ret = 0; return 1; }   /* VAR_BIRCH_STATE */
-    if (IS("GetPlayerBigGuyGirlString")) { copy_asset_str(g, g->save.gender ? "gOtherText_BigGirl" : "gOtherText_BigGuy", g->str_var[0]); *ret = 0; return 1; }
+    if (IS("GetPlayerBigGuyGirlString")) { if (g->save.divers) gen3_encode(DE(g, "großes Kind", "big kid"), g->str_var[0], 32); else copy_asset_str(g, g->save.gender ? "gOtherText_BigGirl" : "gOtherText_BigGuy", g->str_var[0]); *ret = 0; return 1; }
     if (IS("GetRivalSonDaughterString")) { copy_asset_str(g, g->save.gender ? "gOtherText_Son" : "gOtherText_Daughter", g->str_var[0]); *ret = 0; return 1; }
     if (IS("DoPCTurnOnEffect")) { unsigned on, off; pc_tiles(g, &on, &off, &PCB.x, &PCB.y); PCB.tile[0] = on; PCB.tile[1] = off; PCB.on = 1; PCB.t = 0; PCB.n = 0; *ret = 0; return 1; }
     if (IS("DoPCTurnOffEffect")) { unsigned on, off; int x, y; pc_tiles(g, &on, &off, &x, &y); PCB.on = 0; set_mt(g, x, y, off); *ret = 0; return 1; }
@@ -1419,7 +1419,7 @@ int extra_special(Game *g, const char *nm, unsigned *ret)
         SV(4) = (uint16_t)a; SV(5) = (uint16_t)b;
         return 1;
     }
-    if (IS("BufferBigGuyOrBigGirlString")) { gen3_encode(g->save.gender ? DE(g, "großes Mädchen", "big girl") : DE(g, "großer Junge", "big guy"), g->str_var[0], 32); return 1; }
+    if (IS("BufferBigGuyOrBigGirlString")) { gen3_encode(g->save.divers ? DE(g, "großes Kind", "big kid") : g->save.gender ? DE(g, "großes Mädchen", "big girl") : DE(g, "großer Junge", "big guy"), g->str_var[0], 32); return 1; }
     if (IS("BufferSonOrDaughterString")) { gen3_encode(g->save.gender ? DE(g, "Sohn", "son") : DE(g, "Tochter", "daughter"), g->str_var[0], 32); return 1; }
     if (IS("DrawWholeMapView") || IS("SpawnCameraObject") || IS("RemoveCameraObject") || IS("PlayTrainerEncounterMusic") ||
         IS("SetUpTrainerMovement") || IS("ResetCyclingRoadChallengeData") || IS("FinishCyclingRoadChallenge") || IS("ShowTownMap") ||

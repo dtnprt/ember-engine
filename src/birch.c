@@ -12,7 +12,7 @@
 #include <string.h>
 
 enum { SP_BIRCH, SP_AZURILL, SP_BRENDAN, SP_MAY, SP_N };
-enum { M_NONE, M_GENDER, M_NAMES, M_YESNO };
+enum { M_NONE, M_GENDER, M_NAMES, M_YESNO, M_FIGURE };
 enum { SPECIES_AZURILL_RS = 350, MUS_ROUTE122 = 374 };
 #define DE(g, d, e) (ui_de(g) ? (d) : (e))
 
@@ -26,6 +26,7 @@ static struct {
     unsigned pressed;
     Spr s[SP_N];
     int bghofs, timer, trainer, gender_sel, menu, cursor, msg_on, naming, frame, shrink_y, shrink_t;
+    int figure;                                                   /* Divers: choosing the figure (the same slide-in) */
     int sf_on, sf_dir, sf_eva, sf_int, sf_cnt, sf_done;           /* sprite fade (Task_SpriteFadeIn/Out) */
     int bf_on, bf_dir, bf_lvl, bf_delay, bf_int, bf_cnt;          /* floor shadow fade (HandleFloorShadowFade*) */
     int az_t;                                                     /* Azurill comes out */
@@ -201,17 +202,46 @@ static void t12(void)
 }
 static void t13(void) { if (B.sf_done) { B.s[B.trainer].blend = 0; B.task = t14; } }
 static void t14(void) { B.menu = M_NONE; say(text("gBirchSpeech_AreYouBoyOrGirl")); B.task = t15; }
-static void t15(void) { if (said()) { B.menu = M_GENDER; B.cursor = B.gender_sel; B.task = t16; } }
-static void t16(void)                                             /* gender menu */
+static void t15(void) { if (said()) { B.menu = M_GENDER; B.cursor = B.gender_sel; B.figure = 0; B.task = t16; } }
+static void t16f(void);
+static void t16(void)                                             /* gender menu: BOY, GIRL, DIVERS */
 {
-    int r = menu_input(2, 0);
+    int r = menu_input(3, 0);
+    if (r == 2) {                                                 /* Divers: then the figure */
+        static uint8_t q[96];
+        se(SE_SELECT);
+        B.g->save.divers = 1;
+        gen3_encode(DE(B.g, "Welche Figur möchtest du sein?", "Which figure do you want to be?"), q, sizeof q);
+        say(q);
+        B.menu = M_FIGURE; B.cursor = B.gender_sel; B.figure = 1; B.task = t16f;
+        return;
+    }
     if (r >= 0) {
         se(SE_SELECT);
-        B.g->save.gender = r;
+        B.g->save.gender = r; B.g->save.divers = 0;
         B.menu = M_NONE; B.task = t19;
         return;
     }
-    if (B.cursor != B.gender_sel) {                               /* the other one slides in */
+    if (B.cursor < 2 && B.cursor != B.gender_sel) {                               /* the other one slides in */
+        B.gender_sel = B.cursor;
+        B.s[B.trainer].blend = 1;
+        sprite_fade(0, 0);
+        B.task = t17;
+    }
+}
+static void t16f(void)                                            /* Divers: FIGURE 1 / 2, the figure slides in as in the gender menu */
+{
+    int r;
+    if (!said()) return;
+    r = menu_input(2, 0);
+    if (r == -2) { se(SE_SELECT); B.g->save.divers = 0; B.figure = 0; B.task = t14; return; }
+    if (r >= 0) {
+        se(SE_SELECT);
+        B.g->save.gender = r;
+        B.menu = M_NONE; B.figure = 0; B.task = t19;
+        return;
+    }
+    if (B.cursor != B.gender_sel) {
         B.gender_sel = B.cursor;
         B.s[B.trainer].blend = 1;
         sprite_fade(0, 0);
@@ -234,7 +264,7 @@ static void t18(void)
     Spr *s = &B.s[B.trainer];
     if (s->x > 180) { s->x -= 4; return; }
     s->x = 180;
-    if (B.sf_done) { s->blend = 0; B.task = t16; }
+    if (B.sf_done) { s->blend = 0; B.task = B.figure ? t16f : t16; }
 }
 static void t19(void) { say(text("gBirchSpeech_WhatsYourName")); B.task = t20; }
 static void t20(void) { if (said()) { B.menu = M_NAMES; B.cursor = 0; B.task = t21; } }
@@ -355,10 +385,16 @@ static void draw_menu(uint32_t *fb)
 {
     int i;
     uint8_t n[16];
-    if (B.menu == M_GENDER) {                                     /* CreateGenderMenu(2, 4) */
-        ui_box(fb, 16, 32, 56, 48);
+    if (B.menu == M_GENDER) {                                     /* CreateGenderMenu(2, 4), and DIVERS */
+        ui_box(fb, 16, 32, 64, 64);
         ui_text(B.g, fb, 32, 41, text("gBirchText_Boy"), UI_FG, UI_SH);
         ui_text(B.g, fb, 32, 57, text("gBirchText_Girl"), UI_FG, UI_SH);
+        ui_text_s(B.g, fb, 32, 73, DE(B.g, "DIVERS", "OTHER"), UI_FG, UI_SH);
+        ui_cursor(fb, 22, 45 + B.cursor * 16);
+    } else if (B.menu == M_FIGURE) {
+        ui_box(fb, 16, 32, 72, 48);
+        ui_text_s(B.g, fb, 32, 41, DE(B.g, "FIGUR 1", "FIGURE 1"), UI_FG, UI_SH);
+        ui_text_s(B.g, fb, 32, 57, DE(B.g, "FIGUR 2", "FIGURE 2"), UI_FG, UI_SH);
         ui_cursor(fb, 22, 45 + B.cursor * 16);
     } else if (B.menu == M_NAMES) {                               /* CreateNameMenu(2, 1) */
         ui_box(fb, 16, 8, 88, 96);
@@ -460,3 +496,5 @@ void birch_end(void)
     ppu_free(&B.p);
     memset(&B, 0, sizeof B);
 }
+
+int birch_menu(void) { return B.menu; }

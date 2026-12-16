@@ -16,7 +16,7 @@
 #define ALL     0xFFFFFFFFu
 enum { OP_PIKA, OP_PLAT, OP_MON };                 /* sprite palettes */
 enum { PIC_NONE, PIC_PLAYER, PIC_RIVAL, PIC_OAK };
-enum { M_NONE, M_GENDER, M_NAMES, M_YESNO };
+enum { M_NONE, M_GENDER, M_NAMES, M_YESNO, M_FIGURE };
 
 typedef void (*Task)(void);
 typedef struct { int on, tx, ty, tw, th, x, y, fg, sh, ls, line; const uint8_t *str; } TWin;
@@ -208,10 +208,19 @@ static void compose(void)
         }
     }
     if (O.msg_on) cv_dialogue();
-    if (O.menu == M_GENDER) {
+    if (O.menu == M_GENDER) {                       /* the ROM's BOY / GIRL, and DIVERS */
+        uint8_t dv[16];
+        gen3_encode(ui_de(O.g) ? "DIVERS" : "OTHER", dv, sizeof dv);
+        cv_frame(18, 7, 9, 6);
+        cv_text(18 * 8 + 8, 7 * 8 + 1, text("gText_Boy"), 2, 3, 0, 0);
+        cv_text(18 * 8 + 8, 7 * 8 + 17, text("gText_Girl"), 2, 3, 0, 0);
+        cv_text(18 * 8 + 8, 7 * 8 + 33, dv, 2, 3, 0, 0);
+        cursor(18 * 8, 7 * 8 + 1 + O.cursor * 16);
+    } else if (O.menu == M_FIGURE) {                /* Divers: which of the two figures (the picture shows it) */
+        uint8_t f[16];
         cv_frame(18, 9, 9, 4);
-        cv_text(18 * 8 + 8, 9 * 8 + 1, text("gText_Boy"), 2, 3, 0, 0);
-        cv_text(18 * 8 + 8, 9 * 8 + 17, text("gText_Girl"), 2, 3, 0, 0);
+        gen3_encode(ui_de(O.g) ? "FIGUR 1" : "FIGURE 1", f, sizeof f); cv_text(18 * 8 + 8, 9 * 8 + 1, f, 2, 3, 0, 0);
+        gen3_encode(ui_de(O.g) ? "FIGUR 2" : "FIGURE 2", f, sizeof f); cv_text(18 * 8 + 8, 9 * 8 + 17, f, 2, 3, 0, 0);
         cursor(18 * 8, 9 * 8 + 1 + O.cursor * 16);
     } else if (O.menu == M_NAMES) {
         cv_frame(2, 2, 12, 10);
@@ -392,6 +401,12 @@ static void ft_step(void)
 
 /* ---- messages and menus ---------------------------------------------------------------------------------- */
 static void say(const char *n) { O.msg_on = 1; game_msg_show(O.g, text(n)); }
+static void say_s(const char *de, const char *en)  /* the engine's own text */
+{
+    static uint8_t t[128];
+    gen3_encode(ui_de(O.g) ? de : en, t, sizeof t);
+    O.msg_on = 1; game_msg_show(O.g, t);
+}
 static void say_now(const char *n)                 /* text speed 0: printed at once */
 {
     int k;
@@ -677,13 +692,40 @@ static void t_gender_opts(void)
     O.menu = M_GENDER; O.cursor = 0;
     O.task = t_gender_in;
 }
+static void t_figure_in(void);
 static void t_gender_in(void)
 {
-    int r = menu_input(2, 0);
+    int r = menu_input(3, 0);
+    if (r < 0) return;
+    O.g->save.divers = r == 2;
+    O.g->save.gender = r == 1;
+    if (r == 2) {                                  /* Divers: choose the figure, its picture fades in */
+        O.menu = M_FIGURE; O.cursor = 0;
+        pic_load(PIC_PLAYER); ft_start(1, 2);
+        say_s("Welche Figur möchtest du sein?", "Which figure do you want to be?");
+        O.task = t_figure_in;
+        return;
+    }
+    O.menu = M_NONE; msg_off();
+    O.task = t_load_player;
+}
+static void t_figure_back(void)
+{
+    if (!O.pic_state) return;
+    pic_clear();
+    O.timer = 0; O.task = t_ask_gender;
+}
+static void t_figure_in(void)
+{
+    int c = O.cursor, r;
+    if (printing() || !O.pic_state) return;
+    r = menu_input(2, 0);
+    if (O.cursor != c) { O.g->save.gender = O.cursor; pic_load(PIC_PLAYER); }
+    if (r == -2) { O.g->save.divers = 0; O.g->save.gender = 0; O.menu = M_NONE; msg_off(); ft_start(-1, 2); O.task = t_figure_back; return; }
     if (r < 0) return;
     O.g->save.gender = r;
     O.menu = M_NONE; msg_off();
-    O.task = t_load_player;
+    O.timer = 0; O.task = t_your_name;
 }
 static void t_load_player(void)
 {
@@ -951,3 +993,5 @@ void oak_end(void)
     scene_free(&O.sc);
     memset(&O, 0, sizeof O);
 }
+
+int oak_menu(void) { return O.menu; }

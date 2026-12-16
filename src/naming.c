@@ -52,7 +52,7 @@ void naming_open(Game *g, int kind, uint8_t *target, int max, unsigned species)
 void naming_open_new_game(Game *g)
 {
     memset(&g->ui, 0, sizeof g->ui);
-    g->ui.mode = UI_GENDER; g->ui.cursor = g->save.gender;
+    g->ui.mode = UI_GENDER; g->ui.cursor = g->save.divers ? 2 : g->save.gender; g->ui.purpose = 0;   /* purpose 1: Divers, which figure */
 }
 
 void nick_ask_open(Game *g, Mon *m)
@@ -90,9 +90,14 @@ int naming_update(Game *g)
 {
     Ui *u = &g->ui;
     if (u->mode == UI_GENDER) {
-        if (g->pressed & (BTN_UP | BTN_DOWN)) { u->cursor ^= 1; game_play_se(g, 5); }
+        int n = u->purpose ? 2 : 3;
+        if (g->pressed & BTN_UP) { u->cursor = (u->cursor + n - 1) % n; game_play_se(g, 5); }
+        if (g->pressed & BTN_DOWN) { u->cursor = (u->cursor + 1) % n; game_play_se(g, 5); }
+        if ((g->pressed & BTN_B) && u->purpose) { game_play_se(g, 5); u->purpose = 0; u->cursor = 2; return 1; }
         if (g->pressed & BTN_A) {
             game_play_se(g, 5);
+            if (!u->purpose && u->cursor == 2) { u->purpose = 1; u->cursor = 0; return 1; }   /* Divers: then the figure */
+            g->save.divers = u->purpose;
             g->save.gender = u->cursor;
             u->name_next = 1;
             naming_open(g, 0, g->save.player_name, 7, 0);
@@ -141,15 +146,18 @@ int naming_update(Game *g)
     return 1;
 }
 
-static void question_box(Game *g, uint32_t *fb, const uint8_t *q, const char *a, const char *b, int cursor)
+static void question_box3(Game *g, uint32_t *fb, const uint8_t *q, const char *a, const char *b, const char *c, int cursor)
 {
+    int n = c ? 3 : 2, top = SCREEN_H - 52 - n * 16 - 12;
     ui_box(fb, 0, SCREEN_H - 48, SCREEN_W, 48);
     ui_text(g, fb, 10, SCREEN_H - 40, q, UI_FG, UI_SH);
-    ui_box(fb, SCREEN_W - 80, SCREEN_H - 96, 76, 44);
-    ui_text_s(g, fb, SCREEN_W - 62, SCREEN_H - 88, a, UI_FG, UI_SH);
-    ui_text_s(g, fb, SCREEN_W - 62, SCREEN_H - 72, b, UI_FG, UI_SH);
-    ui_cursor(fb, SCREEN_W - 72, SCREEN_H - 88 + cursor * 16);
+    ui_box(fb, SCREEN_W - 80, top, 76, n * 16 + 12);
+    ui_text_s(g, fb, SCREEN_W - 62, top + 8, a, UI_FG, UI_SH);
+    ui_text_s(g, fb, SCREEN_W - 62, top + 24, b, UI_FG, UI_SH);
+    if (c) ui_text_s(g, fb, SCREEN_W - 62, top + 40, c, UI_FG, UI_SH);
+    ui_cursor(fb, SCREEN_W - 72, top + 8 + cursor * 16);
 }
+static void question_box(Game *g, uint32_t *fb, const uint8_t *q, const char *a, const char *b, int cursor) { question_box3(g, fb, q, a, b, NULL, cursor); }
 
 void naming_render(Game *g, uint32_t *fb)
 {
@@ -158,8 +166,13 @@ void naming_render(Game *g, uint32_t *fb)
     if (u->mode == UI_GENDER) {
         uint8_t q[64];
         ui_fill(fb, 0xFF000000u);
-        gen3_encode(DE(g, "Bist du ein Junge oder ein Mädchen?", "Are you a boy or a girl?"), q, sizeof q);
-        question_box(g, fb, q, DE(g, "JUNGE", "BOY"), DE(g, "MÄDCHEN", "GIRL"), u->cursor);
+        if (u->purpose) {
+            gen3_encode(DE(g, "Welche Figur möchtest du sein?", "Which figure do you want to be?"), q, sizeof q);
+            question_box(g, fb, q, DE(g, "FIGUR 1", "FIGURE 1"), DE(g, "FIGUR 2", "FIGURE 2"), u->cursor);
+        } else {
+            gen3_encode(DE(g, "Bist du ein Junge oder ein Mädchen?", "Are you a boy or a girl?"), q, sizeof q);
+            question_box3(g, fb, q, DE(g, "JUNGE", "BOY"), DE(g, "MÄDCHEN", "GIRL"), DE(g, "DIVERS", "OTHER"), u->cursor);
+        }
         return;
     }
     if (u->mode == UI_NICK_ASK) {
