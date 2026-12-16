@@ -34,7 +34,7 @@ Debug tools: F3 info panel and collision/event view, F4 debug menu (warp, walk t
 battles, heal, give/take Pokémon and items, level, species, moves, money, flags, variables), hold Tab to fast forward.
 
 ## Co-op (up to four players on one screen)
-Press **F5** to add a player on the keyboard, or hold SELECT and press START on a gamepad to add a player on that
+Press **F5** to add a player on the keyboard, or press SELECT + START briefly on a gamepad to add a player on that
 pad; **F6** (or SELECT + START on that pad) removes the last one. `--coop N` starts with N players.
 Two players on one keyboard: left = W A S D, Space/F = A, Left Shift/G = B, Q = START, E = SELECT;
 right = arrows, Right Ctrl/. = A, Right Shift/, = B, Enter = START, Backspace = SELECT.
@@ -42,7 +42,8 @@ right = arrows, Right Ctrl/. = A, Right Shift/, = B, Enter = START, Backspace = 
 All players walk in the same world, each with an own party, bag, money and save file (`<name>.p2.esav`, ...);
 the story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
 screen splits into two halves or four quarters; when everyone is on the same map and fits into one
-picture, the lines go away and one view follows the group. Press A in front of another player to battle
+picture, the lines go away and one view follows the group, at the normal size while they stay close and
+zooming out as they spread. Press A in front of another player to battle
 (each player chooses for its own team on its own screen; no items, experience or prize money, teams restored
 afterwards) or to trade.
 
@@ -74,9 +75,11 @@ edited value changes in the file; Check boots the pack with the changes.
 ## Nintendo Switch
     make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)
 
-Copy `ember.nro` and your FireRed/LeafGreen `.gba` file to `sdmc:/switch/ember/` and start it from the
-Homebrew Menu (preferably via title takeover, which gives the app full memory). Controls: buttons as labelled, X or + = START,
-- = SELECT, + and - together quit. The save is `sdmc:/switch/ember/ember.sav`.
+Copy `ember.nro` and your `.gba` files to `sdmc:/switch/ember/` (packs: `sdmc:/switch/ember/packs/`) and start it
+from the Homebrew Menu (preferably via title takeover, which gives the app full memory). Controls: buttons as labelled,
+X or + = START, - = SELECT; hold - and + for two seconds to quit. Saves sit next to the game (`<game>.esav`).
+Co-op: a short - and + on another controller adds a player (a lone Joy-Con pair opens the system's controller screen,
+so each player can hold one Joy-Con sideways; SL + SR = - and +). Full guide (German): `docs/switch.txt`.
 
 ## Developer options (`build/ember`)
 `--new` / `--continue` skip the title, `--map G N --pos X Y` start on any map, `--give SP LV`, `--wild SP LV`,

@@ -147,7 +147,11 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         Pass); the challenger's game runs the battle (battle_start_pvp), the partner's game holds a mirrored copy
         (bt_pvp_mirror: sides swapped, every text written a second time from its side) and only chooses; a step
         runs when both have chosen ("Waiting for ...")
-  - [ ] Join from the title screen / an options entry; Switch controls (Joy-Cons split per player)
+  - [x] Switch controls (2026-12-16): libnx input; a short - and + joins / leaves, held two seconds quits; a lone
+        Joy-Con pair opens the system controller screen (single mode, sideways, SL + SR = - and +). Untested on hardware.
+  - [x] Zoom (2026-12-16): the shared view keeps the player's own size while the group fits, widens smoothly as they
+        spread (same aspect, at most 640x360), widest when split
+  - [ ] Join from the title screen / an options entry
   - [ ] Music: only player 1's map/battle music plays; per-view music or a rule for the shared view
   - [ ] Several players in one script at once on the same map (the second one's people may jump back)
   - [ ] LAN between devices

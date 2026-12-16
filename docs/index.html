@@ -155,10 +155,13 @@ in <code>ember.cfg</code> oder per Kommandozeile mit <code>--opt schlüssel=wert
 
 <h2 id="switch">7. Nintendo Switch</h2>
 <pre><code>make switch      # baut build-switch/ember.nro im devkitpro-Container (podman; CONTAINER=docker geht auch)</code></pre>
-<p><code>ember.nro</code> und das <code>.gba</code>-ROM nach <code>sdmc:/switch/ember/</code> kopieren und über das
-Homebrew-Menü starten – am besten per Title-Takeover (volle Speicher). Tasten wie beschriftet, <kbd>X</kbd> oder
-<kbd>+</kbd> = START, <kbd>−</kbd> = SELECT, <kbd>+</kbd> und <kbd>−</kbd> zusammen beenden. Spielstand:
-<code>sdmc:/switch/ember/ember.sav</code>.</p>
+<p><code>ember.nro</code> und die <code>.gba</code>-ROMs nach <code>sdmc:/switch/ember/</code> kopieren (Packs nach
+<code>sdmc:/switch/ember/packs/</code>) und über das Homebrew-Menü starten – am besten per Title-Takeover (voller
+Speicher). Tasten wie beschriftet, <kbd>X</kbd> oder <kbd>+</kbd> = START, <kbd>−</kbd> = SELECT; <kbd>−</kbd> und
+<kbd>+</kbd> zwei Sekunden halten beendet. Spielstände liegen neben dem Spiel (<code>&lt;Spiel&gt;.esav</code>).
+Mehrspieler: kurz <kbd>−</kbd> und <kbd>+</kbd> an einem weiteren Controller; ein einzelnes Joy-Con-Paar öffnet den
+Controller-Bildschirm der Switch, dann hält jeder einen Joy-Con quer (<kbd>SL</kbd> + <kbd>SR</kbd> = <kbd>−</kbd> und
+<kbd>+</kbd>). Ausführlich: <code>docs/switch.txt</code>.</p>
 
 <h2 id="mods">8. Lua-Mods</h2>
 <p>Eine Mod ist ein Ordner mit einer <code>main.lua</code>. Sie läuft einmal beim Öffnen des Spielpakets, bevor dessen

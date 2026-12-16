@@ -27,6 +27,8 @@ typedef struct {
     uint16_t vars[0x100];
     int      merged, cam_x, cam_y;      /* one shared view, its camera (top-left pixel) */
     int      was_merged;                /* the last frame showed the shared view */
+    int      base_w, base_h;            /* the player's own picture size (the zoom starts there) */
+    int      zoom;                      /* current picture width x16: base_w*16 (together) .. the widest (apart, split) */
     /* two players meeting: battle or trade (LINK_*), a = who asked, b = the partner */
     int      link, link_a, link_b, link_kind, link_t;
     Mon      link_party[2][6];          /* a's and b's parties before a battle (restored after it) */
@@ -38,7 +40,7 @@ void coop_init(Coop *c, Game *host, const char *host_save);
 int  coop_join(Coop *c, const char **err);          /* adds a player next to the host; returns its index or -1 */
 int  coop_leave(Coop *c);                           /* saves and removes the last joiner; returns the new count */
 void coop_update(Coop *c, const unsigned *buttons); /* one frame of every player (buttons[i] for player i) */
-void coop_render(Coop *c, uint32_t *fb);            /* view_w x view_h; at least 480x320 while n > 1 */
+void coop_render(Coop *c, uint32_t *fb);            /* sets view_w x view_h (the zoom) while n > 1 */
 int  coop_save_all(Coop *c);                        /* a player asked to save: all players' files; 0 = ok */
 void coop_end(Coop *c);                             /* saves and removes all joiners */
 const char *coop_player_save(const Coop *c, int i);

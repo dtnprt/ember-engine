@@ -1,0 +1,63 @@
+ember-engine für die Nintendo Switch
+====================================
+
+Was du brauchst
+---------------
+- Eine Switch, auf der Homebrew läuft (Homebrew-Menü).
+- Deine eigenen Spiele: ROMs (.gba) von Feuerrot/Blattgrün, Rubin/Saphir/Smaragd (deutsch oder englisch)
+  oder fertige Game-Packs (.ember), zum Beispiel aus deinem Archiv (deploy/packs/), auch Ultra Violet.
+
+Einrichten
+----------
+1. Lege auf der SD-Karte den Ordner  sdmc:/switch/ember/  an.
+2. Kopiere  ember.nro  dort hinein.
+3. Kopiere deine Spiele dazu:
+     - ROMs (.gba) direkt nach  sdmc:/switch/ember/
+       (beim ersten Start wird daraus ein Pack gebaut, das dauert ein paar Sekunden)
+     - Packs (.ember) nach  sdmc:/switch/ember/packs/
+
+Starten
+-------
+Öffne das Homebrew-Menü am besten über ein installiertes Spiel (R gedrückt halten, während du das Spiel
+startest). So bekommt ember den vollen Speicher; über das Album gestartet kann es knapp werden.
+Wähle "ember-engine". Liegen mehrere Spiele bereit, erscheint zuerst eine Auswahl.
+
+Spielstände liegen neben dem Spiel:  <Name des Spiels>.esav  (Mitspieler: <Name>.p2.esav, .p3, .p4).
+
+Steuerung (Pro Controller, Joy-Con-Paar oder Handheld)
+------------------------------------------------------
+  Laufen              Steuerkreuz oder linker Stick
+  A                   A
+  B                   B oder Y
+  START (Menü)        + oder X
+  SELECT              -
+  Beenden             - und + zwei Sekunden lang zusammen halten (oder HOME)
+
+Mehrspieler (bis zu 4 Spieler, eine gemeinsame Welt)
+----------------------------------------------------
+Mit mehreren Controllern (z. B. Pro Controllern):
+  1. Verbinde alle Controller und starte ein Spiel. Am Anfang steuern alle Controller Spieler 1.
+  2. Lauf in der Spielwelt herum (kein Menü, kein Gespräch offen).
+  3. Wer mitspielen will, drückt an SEINEM Controller kurz - und + zusammen. Dieser Controller gehört dann
+     dem neuen Spieler. Nicht am Controller von Spieler 1 drücken!
+  4. Kurz - und + am Controller des zuletzt dazugekommenen Spielers: er verlässt das Spiel (sein Spielstand
+     wird gespeichert).
+  Nicht zu lange halten: nach zwei Sekunden beendet - und + das Spiel.
+
+Mit einem Joy-Con-Paar zu zweit (jeder hält einen Joy-Con quer):
+  1. Ist das Joy-Con-Paar der einzige Controller, öffnet kurz - und + den Controller-Bildschirm der Switch.
+  2. Haltet die Joy-Cons quer und drückt jeweils SL und SR (die kleinen Tasten an der Schiene).
+  3. Im Spiel drückt der zweite Spieler an seinem Joy-Con kurz SL und SR zusammen: er ist dabei.
+  Tasten eines quer gehaltenen Joy-Cons (wie bei einem kleinen Controller):
+     rechte Taste = A, untere = B, obere = START, linke = SELECT, Stick = laufen,
+     SL und SR zusammen = wie - und + (kurz: beitreten/verlassen, zwei Sekunden: beenden).
+
+Im Spiel
+  - Seid ihr nah beieinander, teilt ihr euch ein Bild in normaler Größe. Lauft ihr auseinander, zoomt es
+    heraus; wird es zu weit, teilt sich der Bildschirm (zwei Hälften, bei drei oder vier Spielern Viertel).
+  - Die Story gehört Spieler 1 und gilt für alle; jeder hat sein eigenes Team, seine Tasche und sein Geld.
+  - Vor einem Mitspieler A drücken: KAMPF (jeder wählt für sein eigenes Team) oder TAUSCH.
+  - Speichert einer, werden alle Spielstände gespeichert.
+
+Nicht mit Nintendo, Creatures, Game Freak oder The Pokémon Company verbunden. Es sind keine Spieldaten
+enthalten. Lizenz: MIT.

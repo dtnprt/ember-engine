@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     for (i = 2; i <= 4; i++) { char p[64]; snprintf(p, sizeof p, "build/coop/host.p%d.esav", i); remove(p); }
     if (tool_world(&w, &rom, argv[1], argv[2], &err) || game_init(&host, &w, 3, 19, 11, 34, &err)) { fprintf(stderr, "%s\n", err); return 1; }
     game_give_mon(&host, 4, 12);                                /* Charmander */
-    view_w = 640; view_h = 360;
+    view_w = 240; view_h = 160;                                /* the GBA picture: co-op zooms out from there */
     coop_init(&C, &host, hs);
     frames(10, NULL);
 
@@ -70,6 +70,8 @@ int main(int argc, char **argv)
     CHECK(C.p[1]->save.party[0].species != 4 && C.p[2]->save.party[0].species != 4 && C.p[1]->save.party[0].species != C.p[2]->save.party[0].species);
     CHECK(host.nmates == 3 && host.coop_color == 1 && C.p[2]->coop_color == 3);
     CHECK(C.merged == 1);                                      /* close together: one picture */
+    printf("  zoom together: %dx%d\n", view_w, view_h);
+    CHECK(view_w >= 240 && view_w < 540 && view_w * 2 == view_h * 3);   /* hardly wider than the GBA picture, same shape */
     shot("merged");
 
     /* players 1 and 2 meet: a trade (each picks the first Pokemon), then a battle */
@@ -222,6 +224,7 @@ int main(int argc, char **argv)
     game_warp(C.p[1], 3, 19, -1, 11, 6);
     frames(60, NULL);
     CHECK(C.merged == 0 && host.nmates == 3);
+    CHECK(view_w == 540 && view_h == 360);                     /* split: the widest picture */
     shot("split4");
 
     /* back to the group: shared again */

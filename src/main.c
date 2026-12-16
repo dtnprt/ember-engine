@@ -320,28 +320,86 @@ static unsigned keyboard_right(void)
 }
 
 #ifdef __SWITCH__
-static SDL_Joystick *joys[4];
-static int pad_present(int i) { return joys[i] != NULL; }
+/* The Switch's controllers through libnx: pad i = player slot No(i+1) (pad 0 also handheld). A Pro Controller, a
+ * Joy-Con pair or handheld play as usual; a single Joy-Con held sideways (after the system's controller screen
+ * split a pair, see switch_split_joycons) is turned so that its buttons sit where they would on a pad:
+ * A right, B bottom, START top, SELECT left; SL + SR together = - and + together. */
+static PadState npad[4];
+static int npad_ready;
+static void npad_init(void)
+{
+    int i;
+    if (npad_ready) return;
+    padConfigureInput(4, HidNpadStyleSet_NpadStandard);
+    hidSetNpadJoyHoldType(HidNpadJoyHoldType_Horizontal);      /* single Joy-Cons are held sideways */
+    padInitialize(&npad[0], HidNpadIdType_No1, HidNpadIdType_Handheld);
+    for (i = 1; i < 4; i++) padInitializeWithMask(&npad[i], 1UL << (HidNpadIdType_No1 + i));
+    npad_ready = 1;
+}
+static int pad_present(int i) { npad_init(); padUpdate(&npad[i]); return padIsConnected(&npad[i]); }
 static unsigned pad_one(int i, int *quit)
 {
-    /* libnx SDL2 joystick buttons: 0 A, 1 B, 2 X, 3 Y, 6 L, 7 R, 10 PLUS, 11 MINUS, 12 left, 13 up, 14 right, 15 down,
-       16-19 left stick as d-pad (left, up, right, down) */
     unsigned b = 0;
-    {
-        SDL_Joystick *j = joys[i];
-        if (!j) return 0;
-        if (SDL_JoystickGetButton(j, 0)) b |= BTN_A;
-        if (SDL_JoystickGetButton(j, 1) || SDL_JoystickGetButton(j, 3)) b |= BTN_B;
-        if (SDL_JoystickGetButton(j, 2)) b |= BTN_START;
-        if (SDL_JoystickGetButton(j, 10)) b |= BTN_START;
-        if (SDL_JoystickGetButton(j, 11)) b |= BTN_SELECT;
-        if (SDL_JoystickGetButton(j, 12) || SDL_JoystickGetButton(j, 16)) b |= BTN_LEFT;
-        if (SDL_JoystickGetButton(j, 13) || SDL_JoystickGetButton(j, 17)) b |= BTN_UP;
-        if (SDL_JoystickGetButton(j, 14) || SDL_JoystickGetButton(j, 18)) b |= BTN_RIGHT;
-        if (SDL_JoystickGetButton(j, 15) || SDL_JoystickGetButton(j, 19)) b |= BTN_DOWN;
-        if (SDL_JoystickGetButton(j, 10) && SDL_JoystickGetButton(j, 11)) *quit = 1;
+    u64 k;
+    u32 st;
+    (void)quit;                                                /* quitting: hold - and + (switch_quit_hold) */
+    npad_init();
+    padUpdate(&npad[i]);
+    if (!padIsConnected(&npad[i])) return 0;
+    k = padGetButtons(&npad[i]); st = padGetStyleSet(&npad[i]);
+    if (st & HidNpadStyleTag_NpadJoyLeft) {                    /* left Joy-Con sideways: stick left, buttons right */
+        if (k & HidNpadButton_Down) b |= BTN_A;
+        if (k & HidNpadButton_Left) b |= BTN_B;
+        if (k & (HidNpadButton_Right | HidNpadButton_Minus)) b |= BTN_START;
+        if (k & HidNpadButton_Up) b |= BTN_SELECT;
+        if ((k & HidNpadButton_LeftSL) && (k & HidNpadButton_LeftSR)) b |= BTN_START | BTN_SELECT;
+        if (k & HidNpadButton_StickLLeft) b |= BTN_LEFT;
+        if (k & HidNpadButton_StickLRight) b |= BTN_RIGHT;
+        if (k & HidNpadButton_StickLUp) b |= BTN_UP;
+        if (k & HidNpadButton_StickLDown) b |= BTN_DOWN;
+        return b;
     }
+    if (st & HidNpadStyleTag_NpadJoyRight) {                   /* right Joy-Con sideways */
+        if (k & HidNpadButton_X) b |= BTN_A;
+        if (k & HidNpadButton_A) b |= BTN_B;
+        if (k & (HidNpadButton_Y | HidNpadButton_Plus)) b |= BTN_START;
+        if (k & HidNpadButton_B) b |= BTN_SELECT;
+        if ((k & HidNpadButton_RightSL) && (k & HidNpadButton_RightSR)) b |= BTN_START | BTN_SELECT;
+        if (k & HidNpadButton_StickRLeft) b |= BTN_LEFT;
+        if (k & HidNpadButton_StickRRight) b |= BTN_RIGHT;
+        if (k & HidNpadButton_StickRUp) b |= BTN_UP;
+        if (k & HidNpadButton_StickRDown) b |= BTN_DOWN;
+        return b;
+    }
+    if (k & HidNpadButton_A) b |= BTN_A;
+    if (k & (HidNpadButton_B | HidNpadButton_Y)) b |= BTN_B;
+    if (k & (HidNpadButton_X | HidNpadButton_Plus)) b |= BTN_START;
+    if (k & HidNpadButton_Minus) b |= BTN_SELECT;
+    if (k & (HidNpadButton_Left | HidNpadButton_StickLLeft)) b |= BTN_LEFT;
+    if (k & (HidNpadButton_Right | HidNpadButton_StickLRight)) b |= BTN_RIGHT;
+    if (k & (HidNpadButton_Up | HidNpadButton_StickLUp)) b |= BTN_UP;
+    if (k & (HidNpadButton_Down | HidNpadButton_StickLDown)) b |= BTN_DOWN;
     return b;
+}
+/* a Joy-Con pair or handheld: the only controller there is? (then - and + split it instead of adding a player) */
+static int pad_is_pair(int i)
+{
+    int k, others = 0;
+    u32 st = padGetStyleSet(&npad[i]);
+    if (!(st & (HidNpadStyleTag_NpadJoyDual | HidNpadStyleTag_NpadHandheld))) return 0;
+    for (k = 0; k < 4; k++) if (k != i && padIsConnected(&npad[k])) others++;
+    return !others;
+}
+/* the system's controller screen: Joy-Cons can be held sideways, one per player (up to four) */
+static void switch_split_joycons(void)
+{
+    HidLaControllerSupportArg arg;
+    HidLaControllerSupportResultInfo res;
+    hidLaCreateControllerSupportArg(&arg);
+    arg.hdr.player_count_min = 1; arg.hdr.player_count_max = 4;
+    arg.hdr.enable_take_over_connection = 1; arg.hdr.enable_left_justify = 1;
+    arg.hdr.enable_permit_joy_dual = 1; arg.hdr.enable_single_mode = 1;
+    hidLaShowControllerSupport(&res, &arg);
 }
 #else
 static SDL_GameController *pads[4];
@@ -376,7 +434,11 @@ static unsigned pad_buttons(int *quit)
 {
     unsigned b = 0;
     int i;
-    for (i = 0; i < 4; i++) b |= pad_one(i, quit);
+    for (i = 0; i < 4; i++) {
+        unsigned p = pad_one(i, quit);
+        if ((p & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT)) p &= ~(unsigned)(BTN_START | BTN_SELECT);   /* join / quit */
+        b |= p;
+    }
     return b;
 }
 
@@ -449,19 +511,35 @@ static void coop_leave_last(void)
 }
 
 /* SELECT + START on a pad: joins a player on it, or removes its player when that is the last one */
-static void coop_pad_combo(void)
+/* SELECT + START together on a pad (on the Switch - and +, or SL + SR on a single Joy-Con): pressed briefly, it adds
+ * a player with that pad (or removes that pad's player, if it is the last one; on the Switch a lone Joy-Con pair
+ * opens the controller screen to split it); held for two seconds on the Switch, it quits. Returns 1 to quit. */
+#define COMBO_QUIT 120
+static int pad_combos(int in_game)
 {
-    static unsigned held;
-    int k, q = 0;
+    static int held[4];
+    int k, q = 0, quit = 0;
     for (k = 0; k < 4; k++) {
-        unsigned p = pad_one(k, &q), on = (p & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT);
-        if (on && !(held & (1u << k))) {
+        unsigned p = pad_one(k, &q);
+        if ((p & (BTN_START | BTN_SELECT)) == (BTN_START | BTN_SELECT)) {
+#ifdef __SWITCH__
+            if (++held[k] == COMBO_QUIT) quit = 1;
+#else
+            if (held[k] < COMBO_QUIT) held[k]++;
+#endif
+            continue;
+        }
+        if (held[k] > 0 && held[k] < COMBO_QUIT && in_game) {      /* released: a short press */
             int o = owner_of(DEV_PAD << k);
+#ifdef __SWITCH__
+            if (pad_is_pair(k)) { held[k] = 0; switch_split_joycons(); continue; }
+#endif
             if (o > 0 && o == coop.n - 1) coop_leave_last();
             else if (o >= 0) coop_join_from(DEV_PAD << k);
         }
-        held = on ? held | (1u << k) : held & ~(1u << k);
+        held[k] = 0;
     }
+    return quit;
 }
 
 static void open_pads(void)
@@ -469,7 +547,7 @@ static void open_pads(void)
     int i, n = SDL_NumJoysticks(), k = 0;
     for (i = 0; i < n && k < 4; i++) {
 #ifdef __SWITCH__
-        joys[k++] = SDL_JoystickOpen(i);
+        (void)k; npad_init(); break;                            /* libnx reads the controllers (pad_one) */
 #else
         if (SDL_IsGameController(i)) pads[k++] = SDL_GameControllerOpen(i);
 #endif
@@ -610,6 +688,9 @@ static int choose_game(const LaunchEntry *e, int n)
         }
         SDL_GetRendererOutputSize(launch_ren, &ow, &oh);
         b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(ow, oh);
+#ifdef __SWITCH__
+        if (pad_combos(0)) quit = 1;                            /* - and + held: quit */
+#endif
         if (quit) { SDL_DestroyTexture(t); return -1; }
         press = prev == ~0u ? 0 : b & ~prev;                    /* keys still held from before do not count */
         prev = b;
@@ -938,7 +1019,7 @@ int main(int argc, char **argv)
                 if (e.type == SDL_QUIT) running = 0;
                 if (e.type == SDL_JOYDEVICEADDED || e.type == SDL_CONTROLLERDEVICEADDED) {
 #ifdef __SWITCH__
-                    int k; for (k = 0; k < 4; k++) if (joys[k]) SDL_JoystickClose(joys[k]); memset(joys, 0, sizeof joys);
+                    (void)0;                                            /* libnx follows new controllers by itself */
 #else
                     int k; for (k = 0; k < 4; k++) if (pads[k]) SDL_GameControllerClose(pads[k]); memset(pads, 0, sizeof pads);
 #endif
@@ -969,7 +1050,7 @@ int main(int argc, char **argv)
             }
             b = keyboard_buttons() | pad_buttons(&quit) | touch_buttons(tw, th);
             if (debug_menu_open()) b = 0;
-            if (!title.active && !intro_on && !tscreen_on && !oak_on) coop_pad_combo();
+            if (pad_combos(!title.active && !intro_on && !tscreen_on && !oak_on)) quit = 1;
             {
                 unsigned bs[COOP_MAX] = { 0 };
                 int k;

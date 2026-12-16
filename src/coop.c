@@ -441,18 +441,34 @@ static void render_sub(Game *g, uint32_t *fb, int W, int x0, int y0, int w, int 
 void coop_render(Coop *c, uint32_t *fb)
 {
     int W, H, owner, i, x0, y0, x1, y1, cols, rows, sw, sh;
-    if (c->n < 2) { gfx_fx_off = 0; game_render(c->p[0], fb); return; }
+    int MW, MH, need_w = 0, need_h = 0, tz, zmax;
+    if (c->n < 2) { gfx_fx_off = 0; c->base_w = 0; game_render(c->p[0], fb); return; }
     gfx_fx_off = 1;                                            /* the presenter's field effects need one view */
-    if (view_w < 480 || view_h < 320) { view_w = VIEW_MAX_W; view_h = VIEW_MAX_H; }
-    W = view_w; H = view_h;
+    if (!c->base_w) { c->base_w = view_w; c->base_h = view_h; c->zoom = view_w * 16; }
+    /* the widest picture: the player's aspect, at most VIEW_MAX (two halves / four quarters need the room) */
+    if ((long)VIEW_MAX_W * c->base_h <= (long)VIEW_MAX_H * c->base_w) { MW = VIEW_MAX_W; MH = VIEW_MAX_W * c->base_h / c->base_w; }
+    else { MH = VIEW_MAX_H; MW = VIEW_MAX_H * c->base_w / c->base_h; }
+    if (MW < c->base_w) { MW = c->base_w; MH = c->base_h; }
     owner = shared_view_owner(c);
     if (owner > -2) {
-        int need_w, need_h;
         group_box(c, &x0, &y0, &x1, &y1);
         need_w = x1 - x0; need_h = y1 - y0;
-        if (c->merged) c->merged = need_w <= W - 32 && need_h <= H - 32;           /* split only when they leave the picture */
-        else c->merged = need_w <= W - 128 && need_h <= H - 96;                    /* join again well inside it */
+        if (c->merged) c->merged = need_w <= MW - 32 && need_h <= MH - 32;         /* split only when they leave the widest picture */
+        else c->merged = need_w <= MW - 128 && need_h <= MH - 96;                  /* join again well inside it */
     } else c->merged = 0;
+    /* zoom: the player's own size while the group fits into it with room to spare, wider as they spread, widest when split */
+    zmax = MW * 16;
+    if (c->merged) {
+        long zw = (long)(need_w + 128) * 16, zh = (long)(need_h + 96) * 16 * c->base_w / c->base_h;
+        tz = (int)(zw > zh ? zw : zh);
+        if (tz < c->base_w * 16) tz = c->base_w * 16;
+        if (tz > zmax) tz = zmax;
+    } else tz = zmax;
+    if (!c->merged && !c->was_merged) c->zoom = zmax;          /* split views: no easing */
+    else c->zoom += (tz - c->zoom) / 8 + (tz > c->zoom ? 1 : tz < c->zoom ? -1 : 0);
+    W = (c->zoom / 16) & ~1; if (W < c->base_w) W = c->base_w; if (W > MW) W = MW;
+    H = W * c->base_h / c->base_w; if (H > MH) H = MH;
+    view_w = W; view_h = H;
     if (c->merged) {
         Game *g = c->p[owner >= 0 ? owner : 0];
         int tx = (x0 + x1) / 2 - W / 2, ty = (y0 + y1) / 2 - H / 2;
