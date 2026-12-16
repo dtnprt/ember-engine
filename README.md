@@ -2,36 +2,82 @@
 
 # ember-engine
 
-Native C99 reimplementation of a Gen-3 GBA RPG engine, compatible with Pokémon FireRed/LeafGreen
-(German + US ROMs), for Linux, Nintendo Switch and (planned) the Miyoo Mini Plus. No emulation: the game
-logic is written in C. On the first start your own ROM dump is converted into a game pack (`<rom>.ember`:
-maps, scripts as Lua, graphics as PNG, sound, data), and the engine plays that pack. This repository contains
-no game code or assets (only names, offsets and checksums).
-Hoenn is in progress: ember-pack converts Ruby (USA Rev 0), Rubin (DE) and Saphir (DE Rev 1), and their maps load
-and can be walked; their story does not play yet.
+A native C99 reimplementation of the Gen-3 GBA RPG engine, compatible with Pokémon FireRed, LeafGreen, Ruby,
+Sapphire and Emerald (German and English) and with ROM hacks of them. No emulation: the game logic is written
+in C and runs on Linux, Windows, Android and the Nintendo Switch.
 
-Features: HD views up to 640x360, scalers and colour correction, texture packs, Lua 5.4 mods, ROM-hack support.
+On the first start your own ROM dump is converted into a **game pack** (`<rom>.ember`: maps, scripts as Lua,
+graphics as PNG, sound, data) and the engine plays that pack. This repository contains no game code or assets,
+only names, offsets and checksums.
+
+**Website:** <https://dtnprt.github.io/ember/> · **Full guide (German):** [docs/index.html](docs/index.html)
 
 Not affiliated with or endorsed by Nintendo, Creatures, Game Freak or The Pokémon Company. Pokémon is a
 trademark of its owners. You need your own legally obtained ROM.
 
-License: MIT (see LICENSE). `third_party/lua` is Lua 5.4.7, MIT, (c) Lua.org, PUC-Rio.
-ROMs are looked for in `../private/roms` by the Makefile targets (`make story ROMS=/path/to/roms`).
+## What plays
 
-Full guide (German): [docs/index.html](docs/index.html)
+| game | languages | status |
+|---|---|---|
+| FireRed, LeafGreen | German, English (Rev 0 / Rev 1) | the whole story: Kanto, the League, the Sevii Islands (story tests 01–15) |
+| Ruby, Sapphire | German, Ruby English | the whole story up to the League (story tests 01–19) |
+| Emerald | German | the whole story up to the League (story tests 01–20); Battle Frontier missing |
+| Ultra Violet 1.22 (FireRed hack) | English; German with your own translation pack | Kanto, the League, 4-Points Isle (story tests 01–14) |
 
-## Play (Linux)
+The story tests are played by a bot (`tools/storybot`) on every change: `make story`, `story-lg`, `story-rs`,
+`story-sa`, `story-e`, `story-uv`.
+
+## Features
+- **Faithful:** the games' own event scripts, battles (single and double, the trainer AI), menus, Pokédex,
+  PC, day care, trades, evolutions, the intros of Prof. Oak and Prof. Birch, music, sound effects and cries.
+- **Co-op for up to four players** in one shared world on one screen, with their own party and save each; real
+  battles and trades between the players (below).
+- **Three choices at the start:** boy, girl or **Divers** (then you pick the figure; the engine's own texts
+  about the player stay neutral).
+- **Graphics:** HD views up to 640x360, pixel-art scalers (EPX 2x/3x/4x), scanlines and LCD grid, colour correction, day and night,
+  texture packs (dump the shown tiles, paint them in higher resolution, load them back).
+- **Mods in Lua 5.4** and Ember-Only scripts inside a pack ([mods/README.md](mods/README.md)); the pack format
+  is documented in [docs/pack-format.md](docs/pack-format.md).
+- **ROM hacks:** binary hacks of FireRed (like Ultra Violet) become packs too; `tools/pack_translate.py` turns a
+  hack's pack into another language with the official texts of that language (the result stays local).
+- **Map editor** (`ember-edit`): maps, events, scripts, tilesets, tile animations and data of a pack.
+- **Debug tools:** F3 info panel, F4 debug menu (warp, walk through walls, heal, give Pokémon and items, flags …),
+  hold Tab to fast forward.
+
+## Play
+
+### Linux
     make build/ember
     ./build/ember path/to/firered.gba            # first start: builds path/to/firered.ember (a few seconds)
-    ./build/ember path/to/firered.ember          # or play a pack directly (also: ember with a pack next to it)
+    ./build/ember path/to/firered.ember          # or play a pack directly
 
-Title screen: CONTINUE / NEW GAME. The save file is written next to the pack (`<name>.esav`, as before).
-A pack made by an older ember-pack is built again when its ROM is next to it.
-Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT,
-M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads are supported (SDL GameController).
-Several games next to the program (or in `packs/`): a menu in the game's style lets you choose one at start.
-Debug tools: F3 info panel and collision/event view, F4 debug menu (warp, walk through walls, no wild
-battles, heal, give/take Pokémon and items, level, species, moves, money, flags, variables), hold Tab to fast forward.
+With several games next to the program (or in `packs/`) a menu lets you choose at start. The title screen offers
+CONTINUE / NEW GAME; the save is written next to the game (`<name>.esav`). A pack made by an older ember-pack is
+built again when its ROM is next to it. Needs SDL2. A portable build: `make linux` (Ubuntu 22.04 container,
+`build-linux/ember-linux-x86_64.tar.gz`, see [docs/linux.txt](docs/linux.txt)).
+
+Keys: arrows/WASD move, Z/Space = A, X/Backspace/Shift = B, Enter = START, Right Shift = SELECT, F2 options,
+M mute, F1 screenshot, F11 fullscreen, Esc quit. Gamepads work too (SDL GameController).
+
+### Windows
+`make windows` cross-builds `build-win/ember-windows.zip` in a MinGW container. Put the ROMs next to `ember.exe`
+or drag a `.gba` onto it ([docs/windows.txt](docs/windows.txt)).
+
+### Android
+`make android` (Android SDK with an NDK, no Gradle) builds `build-android/ember.apk` for arm64-v8a, armeabi-v7a
+and x86_64. Put the ROMs or packs into `Android/data/io.github.dtnprt.ember/files/`; the screen shows touch buttons.
+
+### Nintendo Switch
+    make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)
+
+Copy `ember.nro` and your `.gba` files to `sdmc:/switch/ember/` (packs: `sdmc:/switch/ember/packs/`) and start it
+from the Homebrew Menu (preferably via title takeover, which gives the app full memory). Controls: buttons as labelled,
+X or + = START, - = SELECT; hold - and + for two seconds to quit. Saves sit next to the game (`<game>.esav`).
+Co-op: a short - and + on another controller adds a player (a lone Joy-Con pair opens the system's controller screen,
+so each player can hold one Joy-Con sideways; SL + SR = - and +). Full guide (German): [docs/switch.txt](docs/switch.txt).
+
+### Miyoo Mini Plus
+Planned (Onion OS).
 
 ## Co-op (up to four players on one screen)
 Press **F5** to add a player on the keyboard, or press SELECT + START briefly on a gamepad to add a player on that
@@ -43,9 +89,9 @@ All players walk in the same world, each with an own party, bag, money and save 
 the story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
 screen splits into two halves or four quarters; when everyone is on the same map and fits into one
 picture, the lines go away and one view follows the group, at the normal size while they stay close and
-zooming out as they spread. Press A in front of another player to battle
-(each player chooses for its own team on its own screen; no items, experience or prize money, teams restored
-afterwards) or to trade.
+zooming out as they spread. Press A in front of another player to battle (each player chooses for its own
+team on its own screen; no items, experience or prize money, teams restored afterwards) or to trade (with
+trade evolutions). `make coop` plays all of it headless.
 
 ## Map editor
     ./build/ember-edit path/to/firered.ember     # or a ROM: its pack is made first
@@ -72,14 +118,11 @@ value, constants (MOVE_, SPECIES_, ...) are checked and suggested, lists of vary
 ("+ moves" for a party member, "+ item", "+ double") are added as a copy, keys some records do without get an x. Only the
 edited value changes in the file; Check boots the pack with the changes.
 
-## Nintendo Switch
-    make switch     # builds build-switch/ember.nro in the devkitpro/devkita64 container (podman; CONTAINER=docker works too)
-
-Copy `ember.nro` and your `.gba` files to `sdmc:/switch/ember/` (packs: `sdmc:/switch/ember/packs/`) and start it
-from the Homebrew Menu (preferably via title takeover, which gives the app full memory). Controls: buttons as labelled,
-X or + = START, - = SELECT; hold - and + for two seconds to quit. Saves sit next to the game (`<game>.esav`).
-Co-op: a short - and + on another controller adds a player (a lone Joy-Con pair opens the system's controller screen,
-so each player can hold one Joy-Con sideways; SL + SR = - and +). Full guide (German): `docs/switch.txt`.
+## Building
+Everything is plain C99 with SDL2; Lua 5.4.7 is in `third_party/lua`. `make` builds the game and the tools,
+`make build/ember-pack` the pack builder. The Makefile looks for ROMs in `../private/roms`
+(`make story ROMS=/path/to/roms`). Tests: `make story*` (story bots), `make coop`, `make asan` (battle and world
+tests under ASan/UBSan). Platform builds: `make linux`, `make windows`, `make switch`, `make android`.
 
 ## Developer options (`build/ember`)
 `--new` / `--continue` skip the title, `--map G N --pos X Y` start on any map, `--give SP LV`, `--wild SP LV`,
@@ -106,11 +149,35 @@ so interpolated offsets can be a few bytes off). `make asan` runs battle and wor
 `tools/build_map.sh <rom> <out.map>` matches functions (masked Thumb halfwords, order
 constraint) and data (literal-pool pointers). Validated Rev0 -> Rev1: 99.7 % precision.
 
-## Engine layout
-`world.c` (maps, tilesets, connections, events) · `game.c` (movement, ledges, warps, NPCs, wild encounters, trainer sight,
-messages, rendering) · `script.c` (event-script VM running the ROM's own bytecode, specials) · `battle.c` (wild/trainer battles,
-catching, bag, switching, EXP, move learning, evolution, money) · `mon.c` (stats, learnsets, type chart) · `items.c` (bag, item
-effects) · `menu.c` (start menu, party, bag, summary, Pokédex, trainer card, shops, multichoice) · `save.c` · `audio.c` (music,
-fanfares, sound effects, cries) · `main.c` (SDL2 frontend, shared by Linux and Switch). All game data comes from the ROM.
+## Tools
+| tool | purpose |
+|---|---|
+| `ember-pack rom out.ember [maps]` | build a game pack from a ROM |
+| `ember-edit pack` | map, script, tileset and data editor |
+| `storybot` | plays the story test scripts (`tests/story*`) |
+| `romid rom...` | identify ROM version (game code, revision, SHA-1) |
+| `dumpnames rom off size first count` | print Gen-3 string tables |
+| `dumpmons rom map species\|moves\|items` | TSV dump of game tables |
+| `mapimg rom map group num out.png` | render a map to PNG |
+| `mapcheck romA romB map [dir]` | render all maps of two ROMs and compare |
+| `songrender rom map song secs out.wav [rate]` | render a song (MP2K) to WAV |
+| `songplay rom map song [secs]` | play a song live via SDL2 |
+| `tools/pack_translate.py` | translate a ROM hack's pack with the official texts of another language |
 
-Not done yet: PC box UI (simple stand-in), door animations, double battles, HMs in the field.
+## Symbol maps
+`data/*.map` hold the offsets of each supported ROM (names and numbers only). `data/firered_us_rev0.sym` comes
+from building pret/pokefirered (byte-identical build). `tools/build_map.sh <rom> <out.map>` matches functions
+(masked Thumb halfwords, order constraint) and data (literal-pool pointers). Validated Rev0 -> Rev1: 99.7 % precision.
+
+## Engine layout
+`world.c` (maps, tilesets, connections, events) · `game.c` (movement, warps, NPCs, wild encounters, trainer sight,
+messages, rendering) · `field.c` · `script.c` (event-script VM) · `specials.c` · `battle.c` / `battle_ui.c`
+(battles, the AI, catching, EXP, evolution) · `mon.c` · `items.c` · `menu.c` · `pc.c` · `daycare.c` · `save.c` ·
+`audio.c` / `mp2k.c` (music, sound effects, cries) · `intro.c`, `title.c`, `oak.c`, `birch.c` (cut scenes) ·
+`coop.c` (co-op) · `pack.c` / `packbuild.c` / `romread.c` (game packs) · `mod.c` (Lua) · `gfx.c` (scalers, effects) ·
+`main.c` (SDL2 frontend for Linux, Windows, Android and Switch).
+
+Open points are listed in [TODO.md](TODO.md).
+
+## License
+MIT (see LICENSE). `third_party/lua` is Lua 5.4.7, MIT, (c) Lua.org, PUC-Rio.
