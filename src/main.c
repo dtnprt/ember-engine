@@ -94,9 +94,31 @@ static int file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(
 
 /* Main menu as in the original: light blue background, CONTINUE window with the player's data (name, time,
  * Pokédex, badges) in the gender colour, NEW GAME below; everything outside the selected window is darkened. */
-typedef struct { int active, cursor, has_save, msg_t, loaded, fade, fade_dir, choice; } Title;
+typedef struct {
+    int active, cursor, has_save, msg_t, loaded, fade, fade_dir, choice;
+    int nsaves, sel, slots[1 + COOP_SLOTS];             /* CONTINUE: LEFT/RIGHT picks the main save (0) or a co-op save (2..) */
+} Title;
 
 static int oak_on;                                       /* new game scene running */
+
+
+/* the saves CONTINUE can load: the main one, then the co-op players' (to play one alone) */
+static void title_scan(Title *t)
+{
+    char p[1100];
+    int s;
+    t->nsaves = 0; t->sel = 0;
+    if (file_exists(save_path)) t->slots[t->nsaves++] = 0;
+    for (s = 2; s < 2 + COOP_SLOTS; s++) if (!coop_slot_path(&coop, s, p, sizeof p) && file_exists(p)) t->slots[t->nsaves++] = s;
+    t->has_save = t->nsaves > 0;
+}
+static int title_load(Title *t)
+{
+    char p[1100];
+    int s = t->slots[t->sel];
+    if (s) coop_slot_path(&coop, s, p, sizeof p); else snprintf(p, sizeof p, "%s", save_path);
+    return save_read(&game, p);
+}
 static uint32_t *title_fb(void) { fb_stride = view_w; return fb; }
 
 static uint32_t c555(uint16_t c)                            /* BGR555 -> frame buffer (0xAABBGGRR) */
@@ -154,6 +176,16 @@ static void mm_render(Title *t)
         mm_window(fb, 3, 1, 24, 10);
         mm_window(fb, 3, 13, 24, 2);
         ui_text_s(&game, fb, 24 + 2, 8 + 2, de ? "WEITER" : "CONTINUE", fg, sh);
+        if (t->nsaves > 1) {                            /* more saves: which one, LEFT/RIGHT for the others */
+            char buf[32];
+            int i2, j2;
+            snprintf(buf, sizeof buf, "%d/%d", t->sel + 1, t->nsaves);
+            ui_text_s(&game, fb, 24 + 152, 8 + 2, buf, fg, sh);
+            for (i2 = 0; i2 < 7; i2++) for (j2 = 0; j2 < (i2 < 4 ? i2 + 1 : 7 - i2); j2++) {   /* small arrows left and right */
+                fb[(8 + 6 + i2) * view_w + 24 + 146 - j2] = fg;
+                fb[(8 + 6 + i2) * view_w + 24 + 182 + j2] = fg;
+            }
+        }
         ui_text_s(&game, fb, 24 + 2, 104 + 2, de ? "NEUES SPIEL" : "NEW GAME", fg, sh);
         mm_rom_text(fb, 26, 8 + 18, "gText_Player", de ? "SPIELER" : "PLAYER", stat, sh);
         ui_text(&game, fb, 24 + 62, 8 + 18, game.save.player_name, stat, sh);
@@ -209,7 +241,7 @@ static int mm_update(Title *t, unsigned pressed)
 {
     if (!t->loaded) {                                  /* the menu shows the saved game's data */
         t->loaded = 1; t->fade = 16; t->fade_dir = -2; t->choice = -1;
-        if (t->has_save && save_read(&game, save_path)) { t->msg_t = 120; t->has_save = 0; }
+        if (t->has_save && title_load(t)) { t->msg_t = 120; t->has_save = 0; }
         t->cursor = t->has_save ? 0 : 1;
     }
     if (t->fade_dir) {
@@ -219,6 +251,7 @@ static int mm_update(Title *t, unsigned pressed)
             t->fade = 16; t->fade_dir = 0;
             if (t->choice == 2) { t->loaded = 0; return 1; }
             t->active = 0; t->loaded = 0;
+            coop_set_host_slot(&coop, t->choice == 0 ? t->slots[t->sel] : 0);   /* saving goes back to the file it came from */
             if (t->choice == 1) {                      /* new game: controls guide, Pikachu, Prof. Oak */
                 game_new(&game);
                 memset(&game.ui, 0, sizeof game.ui);
@@ -230,6 +263,12 @@ static int mm_update(Title *t, unsigned pressed)
         return 0;
     }
     if (t->has_save && (pressed & (BTN_UP | BTN_DOWN))) { t->cursor ^= 1; game_play_se(&game, 5); }
+    if (t->has_save && t->cursor == 0 && t->nsaves > 1 && (pressed & (BTN_LEFT | BTN_RIGHT))) {
+        int old = t->sel;
+        t->sel = (t->sel + (pressed & BTN_RIGHT ? 1 : t->nsaves - 1)) % t->nsaves;
+        if (title_load(t)) { t->sel = old; title_load(t); t->msg_t = 120; }
+        game_play_se(&game, 5);
+    }
     if (pressed & BTN_A) { game_play_se(&game, 5); t->choice = t->has_save ? t->cursor : 1; t->fade_dir = 2; }
     else if (pressed & BTN_B) { game_play_se(&game, 5); t->choice = 2; t->fade_dir = 2; }
     return 0;
@@ -922,7 +961,7 @@ int main(int argc, char **argv)
     } else if (direct == 1) game_new(&game);
     else if (direct == 2) { if (save_read(&game, save_path)) { fprintf(stderr, "cannot load %s\n", save_path); return 1; } }
     else {
-        title.active = 1; title.has_save = file_exists(save_path); title.cursor = title.has_save ? 0 : 1;
+        title.active = 1; title.cursor = 1;                 /* the saves are listed once co-op knows the main file */
         if (!no_intro) { title.active = 0; intro_on = 1; intro_start(&game); }
     }
 
@@ -945,6 +984,8 @@ int main(int argc, char **argv)
         }
     }
     coop_init(&coop, &game, save_path);
+    title_scan(&title);
+    title.cursor = title.has_save ? 0 : 1;
     if (coop_players > 1 && !title.active && !intro_on) {    /* --coop N: players 2..N on the keyboard and pads */
         for (i = 1; i < coop_players && i < COOP_MAX; i++) if (coop_join(&coop, &err) < 0) { fprintf(stderr, "co-op: %s\n", err); break; } else dev_of[i] = DEV_PAD << (i - 1);
         dev_of[0] = DEV_KB;
@@ -975,7 +1016,7 @@ int main(int argc, char **argv)
                   coop_update(&coop, bs);
                   if (getenv("POKE_POS") && (ox != game.x || oy != game.y || om != game.map.num)) fprintf(stderr, "pos %d.%d (%d,%d) frame %lu\n", game.map.group, game.map.num, game.x, game.y, game.frame); }
                 game.nsfx = 0; game.cry = 0; game.fanfare = 0;            /* no audio when headless */
-                if (game.want_save) { game.want_save = 0; printf("save -> %s: %s\n", save_path, (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, save_path)) ? "FAILED" : "ok"); }
+                if (game.want_save) { game.want_save = 0; printf("save -> %s: %s\n", coop.save_path[0], (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, coop.save_path[0])) ? "FAILED" : "ok"); }
             }
         }
         if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
@@ -1089,7 +1130,7 @@ int main(int argc, char **argv)
                 if (audio_dev) SDL_LockAudioDevice(audio_dev);
                 audio_frame(&game);
                 if (audio_dev) SDL_UnlockAudioDevice(audio_dev);
-                if (game.want_save) { game.want_save = 0; if (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, save_path)) fprintf(stderr, "save failed: %s\n", save_path); }
+                if (game.want_save) { game.want_save = 0; if (coop.n > 1 ? coop_save_all(&coop) : save_write(&game, coop.save_path[0])) fprintf(stderr, "save failed: %s\n", coop.save_path[0]); }
             }
             if (intro_on || tscreen_on || oak_on) boot_render(intro_on, tscreen_on);
             else if (title.active) mm_render(&title); else coop_render(&coop, fb);

@@ -36,12 +36,13 @@ void coop_init(Coop *c, Game *host, const char *host_save)
     memset(c, 0, sizeof *c);
     c->n = 1; c->p[0] = host;
     snprintf(c->save_path[0], sizeof c->save_path[0], "%s", host_save ? host_save : "");
+    snprintf(c->base, sizeof c->base, "%s", c->save_path[0]);
     host->coop_color = 0; host->nmates = 0;
 }
 
 int coop_slot_path(const Coop *c, int slot, char *o, size_t n)
 {
-    const char *h = c->save_path[0];
+    const char *h = c->base;
     size_t l = strlen(h);
     if (!l || slot < 2 || n < 16) { if (n) o[0] = 0; return -1; }
     if (l > 5 && !strcmp(h + l - 5, ".esav")) l -= 5;          /* "x.esav" -> "x.p2.esav", else "x" -> "x.p2.esav" */
@@ -54,8 +55,15 @@ int coop_slot_path(const Coop *c, int slot, char *o, size_t n)
 static int slot_in_use(const Coop *c, int slot, int except)
 {
     int j;
-    for (j = 1; j < c->n; j++) if (j != except && c->p[j] && c->slot[j] == slot) return 1;
+    for (j = 0; j < c->n; j++) if (j != except && c->p[j] && c->slot[j] == slot) return 1;
     return 0;
+}
+
+void coop_set_host_slot(Coop *c, int slot)
+{
+    c->slot[0] = slot >= 2 ? slot : 0;
+    if (c->slot[0]) coop_slot_path(c, slot, c->save_path[0], sizeof c->save_path[0]);
+    else snprintf(c->save_path[0], sizeof c->save_path[0], "%s", c->base);
 }
 
 static int file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
@@ -569,7 +577,7 @@ void coop_update(Coop *c, const unsigned *buttons)
     Game *h = c->p[0];
     for (i = 0; i < c->n; i++) {
         game_update(c->p[i], buttons[i]);
-        if (c->p[i]->want_save) { c->p[i]->want_save = 0; if (i) h->want_save = 1; }   /* the frontend saves all */
+        if (i && c->p[i]->want_save) { c->p[i]->want_save = 0; h->want_save = 1; }   /* a joiner asked: the frontend saves all */
     }
     if (c->n < 2) return;
     for (i = 0; i < c->n; i++) { setup_update(c, i); offer_starter(c, i); }

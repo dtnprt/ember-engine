@@ -157,6 +157,9 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         Poke Balls given on joining: a player without a Pokemon chooses a starter once the story has handed out
         the first one (whoever took the lab's ball), items a script gives or takes reach every bag (Oak's Poke
         Balls); the nickname screen after a script's fadescreen was black (also in single player)
+  - [x] CONTINUE: LEFT/RIGHT picks the main save or a co-op save to play alone (saves back into that file);
+        fixed: since the first co-op commit the frontend dropped player 1's save request (saving from the menu
+        did nothing)
   - [ ] Join from the title screen / an options entry
   - [ ] Music: only player 1's map/battle music plays; per-view music or a rule for the shared view
   - [ ] Several players in one script at once on the same map (the second one's people may jump back)

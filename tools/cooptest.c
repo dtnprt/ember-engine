@@ -104,6 +104,9 @@ int main(int argc, char **argv)
     view_w = 240; view_h = 160;                                /* the GBA picture: co-op zooms out from there */
     coop_init(&C, &host, hs);
     frames(10, NULL);
+    host.want_save = 1; frames(1, NULL);                       /* alone: the host's save request reaches the frontend */
+    CHECK(host.want_save == 1);
+    host.want_save = 0;
 
     /* three joiners next to the host, each with a starter the others do not lead with */
     for (i = 1; i < 4; i++) CHECK(coop_join(&C, &err) == i);
@@ -371,6 +374,15 @@ int main(int argc, char **argv)
         press(2, BTN_A); press(2, BTN_B);
         CHECK(C.p[2]->save.nparty == 1 && C.p[2]->save.party[0].species == 1);
         for (k = 0; k < 2; k++) coop_leave(&C);
+        /* player 1 plays save 2 alone (CONTINUE, then LEFT/RIGHT): a joiner's list leaves it out */
+        coop_set_host_slot(&C, 2);
+        CHECK(!strcmp(coop_player_save(&C, 0), "build/coop/host.p2.esav"));
+        CHECK(coop_join(&C, &err) == 1);
+        frames(5, NULL);
+        CHECK(C.list_n == 2 && C.list_slot[0] == 3);
+        coop_leave(&C);
+        coop_set_host_slot(&C, 0);
+        CHECK(!strcmp(coop_player_save(&C, 0), hs));
         C.menus = 0;
     }
     if (argc > 4 && !lab_test(argv[4])) ok = 0;

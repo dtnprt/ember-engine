@@ -27,7 +27,8 @@
 typedef struct {
     int      n;                         /* players (1 = single player) */
     Game    *p[COOP_MAX];               /* p[0] = the host (owned by the frontend), the others allocated here */
-    char     save_path[COOP_MAX][1100];
+    char     save_path[COOP_MAX][1100]; /* each player's file (the host's: the base file or a joiner's save played alone) */
+    char     base[1100];                /* the main save: the joiners' files are named after it */
     uint8_t  flags[512], mask[512];     /* last merged flags; mask: bits shared by all players */
     uint16_t vars[0x100];
     int      merged, cam_x, cam_y;      /* one shared view, its camera (top-left pixel) */
@@ -54,6 +55,7 @@ enum { SETUP_NONE, SETUP_LIST, SETUP_GENDER, SETUP_NAME, SETUP_STARTER };
 void coop_init(Coop *c, Game *host, const char *host_save);
 int  coop_join(Coop *c, const char **err);          /* adds a player next to the host; returns its index or -1 */
 int  coop_slot_path(const Coop *c, int slot, char *out, size_t n);   /* the file of save slot 2.. (0 = ok) */
+void coop_set_host_slot(Coop *c, int slot);          /* player 1 plays the main save (0) or a joiner's save (2..) */
 int  coop_leave(Coop *c);                           /* saves and removes the last joiner; returns the new count */
 void coop_update(Coop *c, const unsigned *buttons); /* one frame of every player (buttons[i] for player i) */
 void coop_render(Coop *c, uint32_t *fb);            /* sets view_w x view_h (the zoom) while n > 1 */

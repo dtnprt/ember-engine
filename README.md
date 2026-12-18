@@ -90,7 +90,8 @@ A new player first chooses on its own screen one of the co-op saves that nobody 
 as the story has handed out the first one (in Oak's lab: when the first player has taken a ball).
 All players walk in the same world, each with an own party, bag, money and save file (`<name>.p2.esav` ..
 `<name>.p9.esav`); items a script gives or takes (gifts, item balls, Oak's Poké Balls, key items) reach every
-player's bag. The story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
+player's bag. CONTINUE on the main menu also loads a co-op save (LEFT/RIGHT), to play that player on alone;
+it saves back into its own file. The story belongs to player 1 and is shared: an event one player finishes is finished for everyone. The
 screen splits into two halves or four quarters; when everyone is on the same map and fits into one
 picture, the lines go away and one view follows the group, at the normal size while they stay close and
 zooming out as they spread. Press A in front of another player to battle (each player chooses for its own
