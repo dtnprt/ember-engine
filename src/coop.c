@@ -4,6 +4,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "gen3text.h"
+#include "gamedata.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,17 +39,26 @@ void coop_init(Coop *c, Game *host, const char *host_save)
     host->coop_color = 0; host->nmates = 0;
 }
 
-static void joiner_path(Coop *c, int i)
+int coop_slot_path(const Coop *c, int slot, char *o, size_t n)
 {
     const char *h = c->save_path[0];
     size_t l = strlen(h);
-    char *o = c->save_path[i];
+    if (!l || slot < 2 || n < 16) { if (n) o[0] = 0; return -1; }
     if (l > 5 && !strcmp(h + l - 5, ".esav")) l -= 5;          /* "x.esav" -> "x.p2.esav", else "x" -> "x.p2.esav" */
-    if (l > sizeof c->save_path[i] - 16) l = sizeof c->save_path[i] - 16;
+    if (l > n - 16) l = n - 16;
     memcpy(o, h, l);
-    o[l++] = '.'; o[l++] = 'p'; o[l++] = (char)('1' + i);
-    memcpy(o + l, ".esav", 6);
+    snprintf(o + l, n - l, ".p%d.esav", slot);
+    return 0;
 }
+
+static int slot_in_use(const Coop *c, int slot, int except)
+{
+    int j;
+    for (j = 1; j < c->n; j++) if (j != except && c->p[j] && c->slot[j] == slot) return 1;
+    return 0;
+}
+
+static int file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
 
 /* the starters of the game (FireRed: Bulbasaur, Charmander, Squirtle; Hoenn: Treecko, Torchic, Mudkip) */
 static void starters(const Game *g, unsigned out[3])
@@ -57,12 +67,21 @@ static void starters(const Game *g, unsigned out[3])
     memcpy(out, rom_family(g->world->rom) == FAM_FRLG ? fr : rs, sizeof fr);
 }
 
-/* a new joiner's save: the host's story, an own name, a starter the others do not have, a few items */
-static void new_joiner(Coop *c, Game *g, int i)
+/* the level of a starter given now: the host's first Pokemon's (a late joiner keeps up), at least 5 */
+static int starter_level(const Coop *c)
+{
+    const Game *h = c->p[0];
+    int lv = h->save.nparty ? h->save.party[0].level : 5;
+    return lv < 5 ? 5 : lv;
+}
+
+/* a new joiner's save: the host's story, an own name, the host's key items and HMs, Poke Balls once the
+   story hands them out. auto_mon: a starter the others do not lead with (tools; the menus let it choose) */
+static void new_joiner(Coop *c, Game *g, int i, int auto_mon)
 {
     const Game *h = c->p[0];
     unsigned st[3], sp = 0;
-    int k, j, lv = 5, de = ui_de(h);
+    int k, j, de = ui_de(h);
     char name[16];
     memset(&g->save, 0, sizeof g->save);
     memcpy(g->save.flags, h->save.flags, sizeof g->save.flags);
@@ -78,6 +97,15 @@ static void new_joiner(Coop *c, Game *g, int i)
     g->save.respawn_x = h->save.respawn_x; g->save.respawn_y = h->save.respawn_y;
     g->save.escape_group = -1;
     g->save.clock_ofs = h->save.clock_ofs; g->save.clock_set = h->save.clock_set;
+    for (k = 0; k < BAG_SLOTS; k++) {                          /* what the story gave the host for good: key items, HMs */
+        unsigned it = h->save.bag[k].id;
+        int pk;
+        if (!it || !h->save.bag[k].qty) continue;
+        pk = item_pocket(h->world, it);
+        if (pk == POCKET_KEY_ITEMS || (pk == POCKET_TM_CASE && it >= 339 && it <= 346)) bag_add(g, it, h->save.bag[k].qty);
+    }
+    if (flag_get(h, sys_flag(h, SF_POKEDEX_GET))) bag_add(g, 4, 5);   /* POKé BALL: Oak's, after the Pokedex */
+    if (!auto_mon || !h->save.nparty) return;
     starters(h, st);
     for (k = 0; k < 3 && !sp; k++) {                            /* the first starter no other player leads with */
         int taken = 0;
@@ -85,14 +113,12 @@ static void new_joiner(Coop *c, Game *g, int i)
         if (!taken) sp = st[k];
     }
     if (!sp) sp = st[i % 3];
-    if (h->save.nparty) lv = h->save.party[0].level;
-    game_give_mon(g, sp, lv);
-    bag_add(g, 4, 5);                                          /* POKé BALL */
+    game_give_mon(g, sp, starter_level(c));
     bag_add(g, 13, 5);                                         /* POTION */
 }
 
 /* a free tile next to (x, y) on g's map that no player stands on, else (x, y) itself */
-static void free_spot(const Coop *c, const Game *g, int x, int y, int *ox, int *oy)
+static void free_spot(const Coop *c, const Game *g, int x, int y, int *ox, int *oy, int except)
 {
     static const int d[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
     int k;
@@ -101,36 +127,197 @@ static void free_spot(const Coop *c, const Game *g, int x, int y, int *ox, int *
         if (nx < 0 || ny < 0 || nx >= g->map.w || ny >= g->map.h) continue;
         int j, taken = 0;
         if (game_tile_blocked(g, nx, ny) || game_object_at(g, nx, ny) >= 0) continue;
-        for (j = 0; j < c->n; j++) if (c->p[j] && c->p[j]->map.group == g->map.group && c->p[j]->map.num == g->map.num && c->p[j]->x == nx && c->p[j]->y == ny) taken = 1;
+        for (j = 0; j < c->n; j++) if (j != except && c->p[j] && c->p[j]->map.group == g->map.group && c->p[j]->map.num == g->map.num && c->p[j]->x == nx && c->p[j]->y == ny) taken = 1;
         if (taken) continue;
         *ox = nx; *oy = ny; return;
     }
     *ox = x; *oy = y;
 }
 
+/* the player stands next to the host, on the host's map */
+static void place_by_host(Coop *c, int i)
+{
+    Game *h = c->p[0], *g = c->p[i];
+    int x, y;
+    free_spot(c, h, h->x, h->y, &x, &y, i);
+    g->save.avatar = h->save.avatar == 2 ? 2 : 0;               /* surfing next to a surfing host */
+    game_warp(g, h->map.group, h->map.num, -1, x, y);
+    g->facing = h->facing;
+    g->fade = 0; g->fade_dir = 0;
+}
+
+/* an own save: own party and bag, the host's story */
+static int load_joiner(Coop *c, int i, int slot)
+{
+    Game *g = c->p[i];
+    char path[sizeof c->save_path[0]];
+    int b;
+    if (coop_slot_path(c, slot, path, sizeof path) || save_read(g, path)) return -1;
+    for (b = 0; b < 512; b++) g->save.flags[b] = (uint8_t)((g->save.flags[b] & ~c->mask[b]) | (c->flags[b] & c->mask[b]));
+    memcpy(g->save.vars + 0x10, c->vars + 0x10, sizeof c->vars - 0x10 * sizeof c->vars[0]);
+    return 0;
+}
+
+static void set_slot(Coop *c, int i, int slot)
+{
+    c->slot[i] = slot;
+    coop_slot_path(c, slot, c->save_path[i], sizeof c->save_path[i]);
+}
+
+/* the first slot nobody plays; fresh: one without a file too */
+static int free_slot(const Coop *c, int i, int fresh)
+{
+    int s;
+    char p[sizeof c->save_path[0]];
+    for (s = 2; s < 2 + COOP_SLOTS; s++) {
+        if (slot_in_use(c, s, i)) continue;
+        if (fresh && !coop_slot_path(c, s, p, sizeof p) && file_exists(p)) continue;
+        return s;
+    }
+    return 0;
+}
+
+/* the save menu on a new player's view: the joiners' saves nobody plays (name, badges), then a new game */
+static void open_save_list(Coop *c, int i)
+{
+    Game *g = c->p[i];
+    uint8_t txt[8][24];
+    const uint8_t *tp[8];
+    int s, n = 0, k;
+    static SaveState st;
+    for (s = 2; s < 2 + COOP_SLOTS && n < 7; s++) {
+        char p[sizeof c->save_path[0]], nm[24], line[40];
+        int badges = 0;
+        if (slot_in_use(c, s, i) || coop_slot_path(c, s, p, sizeof p) || save_peek(p, &st)) continue;
+        gen3_decode(st.player_name, sizeof st.player_name, nm, sizeof nm);
+        for (k = 1; k <= 8; k++) { unsigned f = sys_flag(g, SF_BADGE01 + k - 1); if (st.flags[(f & 0xFFF) >> 3] & (1 << (f & 7))) badges++; }
+        snprintf(line, sizeof line, ui_de(g) ? "%-7s %d ORDEN" : "%-7s %d BADGES", nm, badges);
+        gen3_encode(line, txt[n], 24);
+        c->list_slot[n++] = (uint8_t)s;
+    }
+    gen3_encode(ui_de(g) ? "NEUES SPIEL" : "NEW GAME", txt[n], 24);
+    c->list_slot[n++] = 0;
+    for (k = 0; k < n; k++) tp[k] = txt[k];
+    c->list_n = n;
+    menu_open_choice(g, 8, 8, tp, NULL, n, 0);
+    gen3_encode(ui_de(g) ? "Mit welchem Spielstand spielst du?" : "Which save do you play with?", g->ui.note, sizeof g->ui.note);
+    g->ui.note_t = 600;
+    c->setup[i] = SETUP_LIST;
+}
+
 int coop_join(Coop *c, const char **err)
 {
     Game *h = c->p[0], *g;
-    int i = c->n, x, y;
+    int i = c->n, slot;
     if (c->n >= COOP_MAX) { *err = "four players at most"; return -1; }
     if (!(g = calloc(1, sizeof *g))) { *err = "out of memory"; return -1; }
     if (c->n == 1) { build_mask(c); memcpy(c->flags, h->save.flags, sizeof c->flags); memcpy(c->vars, h->save.vars, sizeof c->vars); }
     if (game_init(g, h->world, h->map.group, h->map.num, h->x, h->y, err)) { free(g); return -1; }
     c->p[i] = g; c->n++;
-    joiner_path(c, i);
-    if (save_read(g, c->save_path[i])) new_joiner(c, g, i);
-    else {                                                     /* an own save: own party and bag, the host's story */
-        int b;
-        for (b = 0; b < 512; b++) g->save.flags[b] = (uint8_t)((g->save.flags[b] & ~c->mask[b]) | (c->flags[b] & c->mask[b]));
-        memcpy(g->save.vars + 0x10, c->vars + 0x10, sizeof c->vars - 0x10 * sizeof c->vars[0]);
+    c->setup[i] = SETUP_NONE; c->slot[i] = 0; c->save_path[i][0] = 0;
+    if (c->menus) {                                            /* it chooses first; meanwhile a blank player by the host */
+        new_joiner(c, g, i, 0);
+        place_by_host(c, i);
+        open_save_list(c, i);
+        return i;
     }
-    g->save.avatar = h->save.avatar == 2 ? 2 : 0;               /* surfing next to a surfing host */
-    c->n--; free_spot(c, h, h->x, h->y, &x, &y); c->n++;        /* (not counting the joiner's own spot) */
-    game_warp(g, h->map.group, h->map.num, -1, x, y);
-    g->facing = h->facing;
-    g->fade = 0; g->fade_dir = 0;
+    slot = slot_in_use(c, i + 1, i) ? free_slot(c, i, 0) : i + 1;
+    set_slot(c, i, slot);
+    if (load_joiner(c, i, slot)) new_joiner(c, g, i, 1);
+    place_by_host(c, i);
     return i;
 }
+
+/* a new player's menus, one frame (after its game ran) */
+static void setup_update(Coop *c, int i)
+{
+    Game *g = c->p[i];
+    switch (c->setup[i]) {
+    case SETUP_LIST: {
+        int r, slot;
+        if (g->ui.mode != UI_NONE) return;
+        g->ui.note_t = 0;
+        r = g->save.svars[0xD];
+        slot = r >= 0 && r < c->list_n ? c->list_slot[r] : 0;
+        if (slot && !slot_in_use(c, slot, i) && !load_joiner(c, i, slot)) {
+            set_slot(c, i, slot);
+            place_by_host(c, i);
+            c->setup[i] = SETUP_NONE;
+            return;
+        }
+        if (!(slot = free_slot(c, i, 1)) && !(slot = free_slot(c, i, 0))) slot = 2 + COOP_SLOTS - 1;
+        set_slot(c, i, slot);
+        new_joiner(c, g, i, 0);
+        g->save.gender = 0;
+        naming_open_new_game(g);
+        c->setup[i] = SETUP_GENDER;
+        return; }
+    case SETUP_GENDER:
+        if (g->ui.mode == UI_GENDER) return;
+        if (g->ui.mode == UI_NAMING) { g->ui.name_next = 0; c->setup[i] = SETUP_NAME; return; }   /* its name only, not the rival's */
+        c->setup[i] = SETUP_NAME;
+        return;
+    case SETUP_NAME:
+        if (g->ui.mode != UI_NONE) return;
+        c->setup[i] = SETUP_NONE;
+        if (c->save_path[i][0]) save_write(g, c->save_path[i]);   /* the slot is taken */
+        return;
+    case SETUP_STARTER: {
+        unsigned st[3];
+        int r;
+        if (g->ui.mode != UI_NONE) return;
+        g->ui.note_t = 0;
+        c->setup[i] = SETUP_NONE;
+        r = g->save.svars[0xD];
+        if (r < 0 || r > 2 || g->save.nparty) return;
+        starters(g, st);
+        game_give_mon(g, st[r], starter_level(c));
+        if (g->save.nparty) g->nick_mon = &g->save.party[0];
+        return; }
+    }
+}
+
+static int idle(const Game *g);
+
+/* a player without a Pokemon once the story has handed out the first one: it chooses one of the starters */
+static void offer_starter(Coop *c, int i)
+{
+    Game *g = c->p[i];
+    uint8_t nm[3][24];
+    const uint8_t *tp[3];
+    unsigned st[3];
+    int k;
+    if (c->setup[i] || g->save.nparty || !idle(g) || g->nick_mon || !flag_get(g, sys_flag(g, SF_POKEMON_GET))) return;
+    starters(g, st);
+    for (k = 0; k < 3; k++) { species_name(g->world, st[k], nm[k]); tp[k] = nm[k]; }
+    menu_open_choice(g, 8, 8, tp, NULL, 3, 0);
+    gen3_encode(ui_de(g) ? "Welches POKéMON möchtest du?" : "Which POKéMON do you want?", g->ui.note, sizeof g->ui.note);
+    g->ui.note_t = 600;
+    c->setup[i] = SETUP_STARTER;
+}
+
+/* items a script gave or took: the same for every other player (taken: key items only, the others keep theirs) */
+static void share_items(Coop *c)
+{
+    int i, j, k;
+    for (i = 0; i < c->n; i++) {
+        Game *g = c->p[i];
+        for (k = 0; k < g->ncoop_items; k++) {
+            unsigned it = (unsigned)g->coop_items[k][0];
+            int q = g->coop_items[k][1];
+            for (j = 0; j < c->n; j++) {
+                Game *o = c->p[j];
+                if (j == i || c->setup[j] == SETUP_LIST || c->setup[j] == SETUP_GENDER) continue;
+                if (q > 0) bag_add(o, it, q);
+                else if (item_pocket(o->world, it) == POCKET_KEY_ITEMS) bag_remove(o, it, -q);
+            }
+        }
+        g->ncoop_items = 0;
+    }
+}
+
+/* still choosing its save or name: nothing to save yet, not in the world for the others */
+static int in_setup(const Coop *c, int i) { return c->setup[i] == SETUP_LIST || c->setup[i] == SETUP_GENDER || c->setup[i] == SETUP_NAME; }
 
 enum { LINK_NONE, LINK_ASK, LINK_ANSWER, LINK_BATTLE, LINK_PICK, LINK_TRADE };
 static void link_abort(Coop *c);
@@ -140,7 +327,8 @@ int coop_leave(Coop *c)
     if (c->n <= 1) return c->n;
     if (c->link == LINK_BATTLE && (c->link_a == c->n - 1 || c->link_b == c->n - 1)) link_abort(c);
     g = c->p[--c->n];
-    if (c->save_path[c->n][0]) save_write(g, c->save_path[c->n]);
+    if (c->save_path[c->n][0] && !in_setup(c, c->n)) save_write(g, c->save_path[c->n]);
+    c->setup[c->n] = SETUP_NONE; c->slot[c->n] = 0; c->save_path[c->n][0] = 0;
     game_free(g); free(g);
     c->p[c->n] = NULL;
     if (c->n == 1) { c->p[0]->coop_color = 0; c->p[0]->nmates = 0; c->p[0]->cam_fixed = 0; c->merged = 0; }
@@ -156,7 +344,7 @@ int coop_save_all(Coop *c)
         Game *g = c->p[i];
         int k = c->link != LINK_BATTLE ? -1 : i == c->link_a ? 0 : i == c->link_b ? 1 : -1;
         Mon keep[6]; int nkeep = g->save.nparty;
-        if (!c->save_path[i][0]) continue;
+        if (!c->save_path[i][0] || in_setup(c, i)) continue;
         if (k >= 0) {                                   /* in a battle with another player: the team as it was before */
             memcpy(keep, g->save.party, sizeof keep);
             memcpy(g->save.party, c->link_party[k], sizeof keep); g->save.nparty = c->link_nparty[k];
@@ -227,7 +415,7 @@ static void sync_mates(Coop *c)
         for (j = 0; j < c->n; j++) {
             const Game *o = c->p[j];
             CoopMate *m;
-            if (j == i || !same_map(g, o) || !visible_player(o) || g->nmates >= 3) continue;
+            if (j == i || in_setup(c, j) || !same_map(g, o) || !visible_player(o) || g->nmates >= 3) continue;
             m = &g->mates[g->nmates++];
             m->x = o->x; m->y = o->y; m->facing = o->facing; m->color = j + 1;
             m->gfx = field_player_gfx(o);
@@ -384,6 +572,8 @@ void coop_update(Coop *c, const unsigned *buttons)
         if (c->p[i]->want_save) { c->p[i]->want_save = 0; if (i) h->want_save = 1; }   /* the frontend saves all */
     }
     if (c->n < 2) return;
+    for (i = 0; i < c->n; i++) { setup_update(c, i); offer_starter(c, i); }
+    share_items(c);
     link_update(c);
     sync_story(c);
     sync_people(c);
@@ -405,6 +595,7 @@ static int shared_view_owner(const Coop *c)
     int i, busy = -1;
     for (i = 0; i < c->n; i++) {
         const Game *g = c->p[i];
+        if (c->setup[i]) return -2;
         if (!same_map(g, c->p[0]) || g->bt.active || game_full_screen_ui(g) || g->fade > 0 || g->fade_dir) return -2;
         if (g->script.active || g->msg.state != MSG_IDLE || g->ui.mode != UI_NONE || g->yesno) {
             if (busy >= 0) return -2;
@@ -464,7 +655,7 @@ void coop_render(Coop *c, uint32_t *fb)
         if (tz < c->base_w * 16) tz = c->base_w * 16;
         if (tz > zmax) tz = zmax;
     } else tz = zmax;
-    if (!c->merged && !c->was_merged) c->zoom = zmax;          /* split views: no easing */
+    if (!c->merged) c->zoom = zmax;                            /* split views: the widest at once (a quarter holds a whole GBA picture) */
     else c->zoom += (tz - c->zoom) / 8 + (tz > c->zoom ? 1 : tz < c->zoom ? -1 : 0);
     W = (c->zoom / 16) & ~1; if (W < c->base_w) W = c->base_w; if (W > MW) W = MW;
     H = W * c->base_h / c->base_w; if (H > MH) H = MH;

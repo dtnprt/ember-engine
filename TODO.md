@@ -151,6 +151,12 @@ Engine families: FAM_FRLG, FAM_RS, FAM_E (rom.h); one symbol map per ROM version
         Joy-Con pair opens the system controller screen (single mode, sideways, SL + SR = - and +). Untested on hardware.
   - [x] Zoom (2026-12-16): the shared view keeps the player's own size while the group fits, widens smoothly as they
         spread (same aspect, at most 640x360), widest when split
+  - [x] Fixes after the first Switch evening with three players (2026-12-18): a joiner chooses its save from a list
+        (by name and badges; saves another player plays are left out) or starts a new game with gender and its own
+        name, instead of taking the save of its join number (players got each other's teams); no starter or
+        Poke Balls given on joining: a player without a Pokemon chooses a starter once the story has handed out
+        the first one (whoever took the lab's ball), items a script gives or takes reach every bag (Oak's Poke
+        Balls); the nickname screen after a script's fadescreen was black (also in single player)
   - [ ] Join from the title screen / an options entry
   - [ ] Music: only player 1's map/battle music plays; per-view music or a rule for the shared view
   - [ ] Several players in one script at once on the same map (the second one's people may jump back)

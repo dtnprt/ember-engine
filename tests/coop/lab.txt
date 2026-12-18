@@ -1,0 +1,7 @@
+# co-op test start: a new game up to Oak's lab, before the starter (cooptest loads this save)
+goto MAP_PALLET_TOWN
+walk 12 2
+step up
+wait 4000
+expect map MAP_PALLET_TOWN_PROFESSOR_OAKS_LAB
+save build/coop/lab.esav

@@ -41,7 +41,7 @@ int save_write(const Game *g, const char *path)
     return rename(tmp, path) ? -1 : 0;
 }
 
-int save_read(Game *g, const char *path)
+static int read_file(const char *path, SaveHeader *hp, SaveState *out)
 {
     SaveHeader h;
     static SaveState st;
@@ -54,6 +54,17 @@ int save_read(Game *g, const char *path)
          fread(&st, h.size, 1, f) == 1 && checksum((const uint8_t *)&st, h.size) == h.checksum;
     fclose(f);
     if (!ok) return -1;
+    *hp = h; *out = st;
+    return 0;
+}
+
+int save_peek(const char *path, SaveState *out) { SaveHeader h; return read_file(path, &h, out); }
+
+int save_read(Game *g, const char *path)
+{
+    SaveHeader h;
+    static SaveState st;
+    if (read_file(path, &h, &st)) return -1;
     g->save = st;
     game_warp(g, h.group, h.num, -1, h.x, h.y);
     g->facing = h.facing >= 1 && h.facing <= 4 ? h.facing : DIR_SOUTH;

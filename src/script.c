@@ -135,6 +135,13 @@ static uint16_t *var_ptr(Game *g, unsigned id)
     return &dummy;
 }
 static unsigned var_get(Game *g, unsigned id) { return *var_ptr(g, id); }
+/* co-op: an item a script gave or took, for the other players' bags (coop.c) */
+static void coop_item(Game *g, unsigned item, int qty)
+{
+    if (!g->coop_color || g->ncoop_items >= 8) return;
+    g->coop_items[g->ncoop_items][0] = (int)item; g->coop_items[g->ncoop_items][1] = qty; g->ncoop_items++;
+}
+
 unsigned var_value(Game *g, unsigned id) { return var_get(g, id); }
 void var_set(Game *g, unsigned id, unsigned v) { *var_ptr(g, id) = (uint16_t)v; }
 const char *script_cmd_name(int op, const char **sizes)
@@ -562,8 +569,16 @@ void script_run(Game *g)
             break; }
         case C_BUFSTRING: { unsigned id = rb(s); uint32_t t = rom_target(rw(s)); if (id < 3 && t != 0xFFFFFFFFu) copy_str(g->str_var[id], R->data + t, 32); break; }
         case C_PARTYSIZE: g->save.svars[0xD] = (uint16_t)g->save.nparty; break;
-        case C_ADDITEM: { unsigned it = var_or_val(g, rh(s)), q = var_or_val(g, rh(s)); g->save.svars[0xD] = (uint16_t)(bag_add(g, it, (int)q) == 0); break; }
-        case C_REMOVEITEM: { unsigned it = var_or_val(g, rh(s)), q = var_or_val(g, rh(s)); g->save.svars[0xD] = (uint16_t)(bag_remove(g, it, (int)q) == 0); break; }
+        case C_ADDITEM: {
+            unsigned it = var_or_val(g, rh(s)), q = var_or_val(g, rh(s));
+            g->save.svars[0xD] = (uint16_t)(bag_add(g, it, (int)q) == 0);
+            if (g->save.svars[0xD]) coop_item(g, it, (int)q);
+            break; }
+        case C_REMOVEITEM: {
+            unsigned it = var_or_val(g, rh(s)), q = var_or_val(g, rh(s));
+            g->save.svars[0xD] = (uint16_t)(bag_remove(g, it, (int)q) == 0);
+            if (g->save.svars[0xD]) coop_item(g, it, -(int)q);
+            break; }
         case C_CHECKITEMSPACE: rh(s); rh(s); g->save.svars[0xD] = 1; break;
         case C_CHECKITEM: { unsigned it = var_or_val(g, rh(s)), q = var_or_val(g, rh(s)); g->save.svars[0xD] = (uint16_t)(bag_count(g, it) >= (int)q); break; }
         case C_CHECKITEMTYPE: { unsigned it = var_or_val(g, rh(s)); g->save.svars[0xD] = (uint16_t)item_pocket(g->world, it); break; }

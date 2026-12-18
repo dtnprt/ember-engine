@@ -12,7 +12,12 @@
  *
  * The picture: one view per player (two side by side, three or four in quadrants), separated by lines.
  * When all players are on the same map and fit into one picture, the lines go away and one shared view
- * follows the group; it splits again only when they move too far apart. */
+ * follows the group; it splits again only when they move too far apart.
+ *
+ * Joining (menus = 1): the new player first chooses on its own view one of the joiners' saves that nobody else
+ * is playing, or a new game (boy/girl, its own name). A player without a Pokemon once the story has handed out
+ * the first one (the host took a starter, or one joined later) chooses one of the three starters. Items a
+ * script gives or takes (gifts, item balls, Oak's Poke Balls, key items) reach every player's bag. */
 #ifndef COOP_H
 #define COOP_H
 #include "game.h"
@@ -33,11 +38,22 @@ typedef struct {
     int      link, link_a, link_b, link_kind, link_t;
     Mon      link_party[2][6];          /* a's and b's parties before a battle (restored after it) */
     int      link_nparty[2];
+    /* joining: menus = 1 lets a new player choose its save (or start a new one with its own name) on its own view;
+       menus = 0 (tools, --coop) loads the player's numbered save or makes one at once */
+    int      menus;
+    int      setup[COOP_MAX];           /* SETUP_*: the player is still choosing (not in the world yet) */
+    int      slot[COOP_MAX];            /* the number of the player's save file (".p<slot>.esav", 2..COOP_SLOTS+1) */
+    uint8_t  list_slot[8];              /* the save menu's entries: slot numbers, 0 = a new game */
+    int      list_n;
 } Coop;
+
+#define COOP_SLOTS 8                    /* save files for the joiners: <host>.p2.esav .. <host>.p9.esav */
+enum { SETUP_NONE, SETUP_LIST, SETUP_GENDER, SETUP_NAME, SETUP_STARTER };
 
 /* host_save: the host's save file; the joiners' files are named after it (".p2.esav", ...) */
 void coop_init(Coop *c, Game *host, const char *host_save);
 int  coop_join(Coop *c, const char **err);          /* adds a player next to the host; returns its index or -1 */
+int  coop_slot_path(const Coop *c, int slot, char *out, size_t n);   /* the file of save slot 2.. (0 = ok) */
 int  coop_leave(Coop *c);                           /* saves and removes the last joiner; returns the new count */
 void coop_update(Coop *c, const unsigned *buttons); /* one frame of every player (buttons[i] for player i) */
 void coop_render(Coop *c, uint32_t *fb);            /* sets view_w x view_h (the zoom) while n > 1 */

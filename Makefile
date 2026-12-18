@@ -126,9 +126,12 @@ switch:
 
 clean:
 	rm -rf build build-switch
-# co-op: four players on Route 1 (joining, shared story and people, views, trade, battle, saves); pictures in build/coop/
-coop: build/cooptest
-	./build/cooptest "$(ROM_DE)" data/firered_de_rev0.map build/coop/
+# co-op: four players on Route 1 (joining, shared story and people, views, trade, battle, saves, join menus), three in
+# Oak's lab (starters); pictures in build/coop/
+coop: build/cooptest build/storybot
+	@mkdir -p build/coop
+	./build/storybot "$(ROM_DE)" data/firered_de_rev0.map tests/coop/lab.txt > build/coop/lab_log.txt
+	./build/cooptest "$(ROM_DE)" data/firered_de_rev0.map build/coop/ build/coop/lab.esav
 
 .PHONY: all test asan clean switch story story-lg story-rs story-sa story-e story-uv story-asan coop
 

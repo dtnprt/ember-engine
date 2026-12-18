@@ -949,6 +949,7 @@ int main(int argc, char **argv)
         for (i = 1; i < coop_players && i < COOP_MAX; i++) if (coop_join(&coop, &err) < 0) { fprintf(stderr, "co-op: %s\n", err); break; } else dev_of[i] = DEV_PAD << (i - 1);
         dev_of[0] = DEV_KB;
     }
+    coop.menus = 1;                                         /* players who join from now on choose their save and name */
     if (script) {                                           /* headless test run */
         const char *p = script;
         unsigned prev = 0;

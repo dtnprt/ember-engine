@@ -282,6 +282,7 @@ typedef struct Game {
     struct Game *link_peer;        /* player vs player battle: the other player's game */
     int          coop_talk;        /* A pressed facing another player: its colour (coop.c answers) */
     int          cam_fixed, cam_x, cam_y;
+    int          coop_items[8][2], ncoop_items;   /* co-op: items a script gave (+) or took (-) this frame, for the others */
 } Game;
 
 /* script.c */
@@ -473,6 +474,7 @@ int  ui_de(const Game *g);
 /* save.c */
 int  save_write(const Game *g, const char *path);
 int  save_read(Game *g, const char *path);       /* game must be initialised (world set) */
+int  save_peek(const char *path, SaveState *out); /* only the SaveState (no warp); 0 = ok */
 
 /* Shared pics (battle.c) */
 int  load_mon_pic(const World *w, unsigned species, int front, uint8_t *pix64, uint32_t *pal16);

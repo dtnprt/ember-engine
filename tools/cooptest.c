@@ -1,5 +1,6 @@
 /* cooptest: four players in one world (src/coop.c): joining, the shared story, people and views, saving.
- * usage: cooptest PACK|ROM map_dir [shot_prefix]      (FireRed: starts on Route 1) */
+ * usage: cooptest PACK|ROM map_dir [shot_prefix [lab_save]]      (FireRed: starts on Route 1)
+ * lab_save: a save in Oak's lab before the starter (tests/coop/lab.txt): three players take their starters there */
 #include "../src/coop.h"
 #include "../src/gfx.h"
 #include "../src/gen3text.h"
@@ -37,6 +38,55 @@ static void shot(const char *name)
     gfx_present(fb, view_w, view_h, out, view_w * 2, view_h * 2);
     snprintf(path, sizeof path, "%s%s.png", prefix, name);
     png_write_rgba(path, (const uint8_t *)out, (uint32_t)view_w * 2, (uint32_t)view_h * 2);
+}
+
+/* is the picture of player i's view (split into halves or quarters) more than black? */
+static int view_lit(int i)
+{
+    int cols = 2, rows = C.n <= 2 ? 1 : 2, sw = view_w / cols, sh = view_h / rows, x, y, lit = 0;
+    coop_render(&C, fb);
+    for (y = 0; y < sh; y++) for (x = 0; x < sw; x++) {
+        uint32_t p = fb[(size_t)((i / cols) * sh + y) * view_w + (i % cols) * sw + x];
+        if ((p & 0xFF) + ((p >> 8) & 0xFF) + ((p >> 16) & 0xFF) > 120) lit++;
+    }
+    return lit > sw * sh / 4;
+}
+
+/* three players in Oak's lab: player 2 takes a ball (the lab's script runs in its game), names it on a screen that
+   is not black; players 1 and 3 choose their starters then; Oak's Poke Balls later reach every bag */
+static int lab_test(const char *save)
+{
+    static Game h2;
+    const char *err = "";
+    int ok = 1, f, i;
+    for (i = 2; i <= 4; i++) { char p[64]; snprintf(p, sizeof p, "build/coop/lab.p%d.esav", i); remove(p); }
+    if (game_init(&h2, &w, 4, 1, 6, 6, &err) || save_read(&h2, save)) { fprintf(stderr, "lab: cannot load %s\n", save); return 0; }
+    view_w = 240; view_h = 160;
+    coop_init(&C, &h2, save);
+    frames(100, NULL);
+    CHECK(coop_join(&C, &err) == 1 && coop_join(&C, &err) == 2);
+    for (i = 0; i < 3; i++) CHECK(C.p[i]->save.nparty == 0 && bag_count(C.p[i], 4) == 0);   /* no starter, no balls yet */
+    CHECK(C.p[1]->x == 7 && C.p[1]->y == 4);                  /* next to the host, the first ball to its right */
+    { unsigned b[COOP_MAX] = { 0 }; b[1] = BTN_RIGHT; frames(1, b); frames(10, NULL); }
+    for (f = 0; f < 1500 && C.p[1]->ui.mode != UI_NAMING; f++) { unsigned b[COOP_MAX] = { 0 }; if ((f / 8) % 2 == 0) b[1] = BTN_A; frames(1, b); }
+    CHECK(C.p[1]->ui.mode == UI_NAMING && C.p[1]->save.nparty == 1);
+    frames(20, NULL);
+    CHECK(view_lit(1));                                        /* the nickname screen shows (the field stays faded out) */
+    shot("lab_nickname");
+    press(1, BTN_START); press(1, BTN_A);
+    for (f = 0; f < 1500 && !(C.setup[0] == SETUP_STARTER && C.setup[2] == SETUP_STARTER); f++) { unsigned b[COOP_MAX] = { 0 }; if ((f / 8) % 2 == 0) b[1] = BTN_A; frames(1, b); }
+    CHECK(C.setup[0] == SETUP_STARTER && C.setup[2] == SETUP_STARTER);
+    shot("lab_starters");
+    press(0, BTN_DOWN); press(0, BTN_A); press(0, BTN_B);     /* host: GLUMANDA, no nickname */
+    press(2, BTN_DOWN); press(2, BTN_DOWN); press(2, BTN_A); press(2, BTN_B);   /* player 3: SCHIGGY */
+    frames(20, NULL);
+    printf("  lab: p1 %u, p2 %u, p3 %u\n", C.p[0]->save.party[0].species, C.p[1]->save.party[0].species, C.p[2]->save.party[0].species);
+    CHECK(C.p[0]->save.nparty == 1 && C.p[0]->save.party[0].species == 4 && C.p[0]->save.party[0].level == 5);
+    CHECK(C.p[1]->save.nparty == 1 && C.p[2]->save.nparty == 1 && C.p[2]->save.party[0].species == 7);
+    CHECK(C.setup[0] == SETUP_NONE && C.setup[1] == SETUP_NONE && C.setup[2] == SETUP_NONE);
+    coop_end(&C);
+    game_free(&h2);
+    return ok;
 }
 
 int main(int argc, char **argv)
@@ -256,6 +306,74 @@ int main(int argc, char **argv)
     shot("split2");
     coop_end(&C);
     CHECK(C.n == 1 && host.coop_color == 0);
+
+    /* joining with the menus: a new game (gender, own name), a starter of its choice, then its save from the list */
+    {
+        int k, n4;
+        char nm[16];
+        for (i = 2; i <= 9; i++) { char p[64]; snprintf(p, sizeof p, "build/coop/host.p%d.esav", i); remove(p); }
+        flag_set(&host, sys_flag(&host, SF_POKEMON_GET), 1);
+        C.menus = 1;
+        CHECK(coop_join(&C, &err) == 1);
+        frames(5, NULL);
+        CHECK(C.setup[1] == SETUP_LIST && C.p[1]->ui.mode == UI_MULTI && C.list_n == 1);   /* no saves yet: only a new game */
+        CHECK(C.merged == 0 && host.nmates == 0);              /* not in the world while it chooses */
+        shot("join_list");
+        press(1, BTN_A);                                       /* NEW GAME */
+        CHECK(C.setup[1] == SETUP_GENDER && C.p[1]->ui.mode == UI_GENDER);
+        press(1, BTN_DOWN); press(1, BTN_A);                   /* girl */
+        CHECK(C.setup[1] == SETUP_NAME && C.p[1]->ui.mode == UI_NAMING && C.p[1]->save.gender == 1);
+        press(1, BTN_A); press(1, BTN_RIGHT); press(1, BTN_A); /* "AB" */
+        shot("join_name");
+        press(1, BTN_START); press(1, BTN_A);                  /* OK: its name only, no rival's name after it */
+        frames(10, NULL);
+        gen3_decode(C.p[1]->save.player_name, 16, nm, sizeof nm);
+        printf("  joined as %s, slot %d, setup %d, ui %d\n", nm, C.slot[1], C.setup[1], C.p[1]->ui.mode);
+        CHECK(!strcmp(nm, "AB") && C.slot[1] == 2 && C.p[1]->save.nparty == 0);
+        CHECK(C.setup[1] == SETUP_STARTER && C.p[1]->ui.mode == UI_MULTI);   /* no Pokemon yet: a starter of its choice */
+        shot("join_starter");
+        press(1, BTN_DOWN); press(1, BTN_DOWN); press(1, BTN_A);   /* SCHIGGY */
+        frames(10, NULL);
+        CHECK(C.p[1]->save.nparty == 1 && C.p[1]->save.party[0].species == 7 && C.p[1]->save.party[0].level == 12);
+        CHECK(C.p[1]->ui.mode == UI_NICK_ASK);
+        press(1, BTN_B);
+        CHECK(C.p[1]->ui.mode == UI_NONE && C.setup[1] == SETUP_NONE && host.nmates == 1);
+        n4 = bag_count(C.p[1], 4);
+
+        /* an item a script gives (here: recorded as the script command does) reaches every bag; a key item taken too */
+        host.coop_items[0][0] = 4; host.coop_items[0][1] = 5; host.coop_items[1][0] = 349; host.coop_items[1][1] = 1; host.ncoop_items = 2;
+        bag_add(&host, 4, 5); bag_add(&host, 349, 1);
+        frames(1, NULL);
+        CHECK(bag_count(C.p[1], 4) == n4 + 5 && bag_count(C.p[1], 349) == 1);
+        C.p[1]->coop_items[0][0] = 349; C.p[1]->coop_items[0][1] = -1; C.p[1]->ncoop_items = 1;
+        bag_remove(C.p[1], 349, 1);
+        frames(1, NULL);
+        CHECK(bag_count(&host, 349) == 0);
+
+        /* it leaves (saved), joins again: its save is in the list, by name */
+        CHECK(coop_leave(&C) == 1);
+        CHECK(coop_join(&C, &err) == 1);
+        frames(5, NULL);
+        CHECK(C.list_n == 2 && C.list_slot[0] == 2 && C.list_slot[1] == 0);
+        press(1, BTN_A);
+        frames(10, NULL);
+        gen3_decode(C.p[1]->save.player_name, 16, nm, sizeof nm);
+        CHECK(C.setup[1] == SETUP_NONE && !strcmp(nm, "AB") && C.p[1]->save.nparty == 1 && C.p[1]->save.party[0].species == 7);
+        CHECK(C.p[1]->map.group == host.map.group && C.p[1]->map.num == host.map.num);
+        /* a second joiner does not see the save the first one plays */
+        CHECK(coop_join(&C, &err) == 2);
+        frames(5, NULL);
+        CHECK(C.list_n == 1);
+        press(2, BTN_A); press(2, BTN_A);                      /* new game, boy */
+        press(2, BTN_START); press(2, BTN_A);                  /* no name typed: keeps SPIEL.3 */
+        frames(10, NULL);
+        CHECK(C.slot[2] == 3 && C.setup[2] == SETUP_STARTER);
+        press(2, BTN_A); press(2, BTN_B);
+        CHECK(C.p[2]->save.nparty == 1 && C.p[2]->save.party[0].species == 1);
+        for (k = 0; k < 2; k++) coop_leave(&C);
+        C.menus = 0;
+    }
+    if (argc > 4 && !lab_test(argv[4])) ok = 0;
     printf("cooptest: %s\n", ok ? "OK" : "FAILED");
     return ok ? 0 : 1;
 }

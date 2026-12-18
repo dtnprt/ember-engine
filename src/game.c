@@ -1362,6 +1362,17 @@ static void full_ui(Game *g, uint32_t *fb, void (*draw)(Game *, uint32_t *), int
     uint32_t backdrop = 0;
     if (view_w == SCREEN_W && view_h == SCREEN_H) { fb_stride = SCREEN_W; draw(g, fb); return; }
     fb_stride = SCREEN_W; draw(g, ui_layer); fb_stride = view_w;
+    if (view_w < SCREEN_W || view_h < SCREEN_H) {              /* a view smaller than the GBA picture: its middle */
+        int sx = view_w < SCREEN_W ? (SCREEN_W - view_w) / 2 : 0, sy = view_h < SCREEN_H ? (SCREEN_H - view_h) / 2 : 0;
+        int w = view_w < SCREEN_W ? view_w : SCREEN_W, h = view_h < SCREEN_H ? view_h : SCREEN_H;
+        for (y = 0; y < view_h; y++) for (x = 0; x < view_w; x++) fb[y * view_w + x] = 0xFF000000u;
+        ox = (view_w - w) / 2; oy = (view_h - h) / 2;
+        for (y = 0; y < h; y++) {
+            memcpy(fb + (y + oy) * view_w + ox, ui_layer + (y + sy) * SCREEN_W + sx, (size_t)w * sizeof *fb);
+            memcpy(gfx_tmask + (y + oy) * view_w + ox, gfx_lmask + (y + sy) * SCREEN_W + sx, (size_t)w);
+        }
+        return;
+    }
     if (!battle) {                                             /* menus: one backdrop colour from the frame's rim */
         static uint32_t rim[2 * SCREEN_W + 2 * SCREEN_H];
         int n = 0;
@@ -1490,7 +1501,7 @@ static void draw_marker(uint32_t *fb, int x, int y, int color)
 
 void game_render(Game *g, uint32_t *fb)
 {
-    int ppx, ppy, camx, camy, i, n = 0, order[66], ys[66];
+    int ppx, ppy, camx, camy, i, n = 0, order[66], ys[66], fade;
     uint32_t *ui;
     fb_stride = view_w;
     gfx_frame_begin(fb, ui_layer);
@@ -1595,8 +1606,12 @@ overlay:
         ui_end(fb);
     }
     fb_stride = view_w;
+    /* a full-screen menu opened while the field is faded out (a script's fadescreen before the nickname screen):
+       the menu shows, the field fades in again when it closes */
+    fade = g->fade;
+    if (!g->bt.active && full_screen_ui(g->ui.mode) && g->fade_dir == 0) fade = 0;
     if (gfx_world_fx()) {                                       /* the presenter fades (and flashes) on top */
-        gfx_fx.fade = g->fade;
+        gfx_fx.fade = fade;
         if (g->poison_flash > 0 && !g->bt.active && !full_screen_ui(g->ui.mode))
             for (i = 0; i < view_w * view_h; i++) {
                 uint32_t c = fb[i];
@@ -1605,8 +1620,8 @@ overlay:
             }
         return;
     }
-    if (g->fade > 0) {
-        int k = g->fade > 16 ? 16 : g->fade;
+    if (fade > 0) {
+        int k = fade > 16 ? 16 : fade;
         for (i = 0; i < view_w * view_h; i++) {
             uint32_t c = fb[i];
             unsigned r = (c & 0xFF) * (unsigned)(16 - k) / 16, gg = ((c >> 8) & 0xFF) * (unsigned)(16 - k) / 16, b = ((c >> 16) & 0xFF) * (unsigned)(16 - k) / 16;
