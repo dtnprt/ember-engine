@@ -8,13 +8,23 @@ enum { MAXF = 10 };
 static struct { long id; int on; float x, y; } fing[MAXF];
 static int shown;
 
+/* The Switch has its own buttons: its touch screen never brings up the overlay (SDL reports touches there
+   as finger events, which would otherwise show it like on Android). */
+#ifdef __SWITCH__
+void touch_show(int on) { (void)on; }
+#else
 void touch_show(int on) { shown = on; }
+#endif
 int  touch_shown(void) { return shown; }
 void touch_reset(void) { memset(fing, 0, sizeof fing); }
 
 void touch_finger(long id, int down, float x, float y)
 {
     int i, free_slot = -1;
+#ifdef __SWITCH__
+    (void)id; (void)down; (void)x; (void)y;
+    return;
+#endif
     shown = 1;
     for (i = 0; i < MAXF; i++) {
         if (fing[i].on && fing[i].id == id) {
