@@ -124,6 +124,10 @@ CONTAINER    ?= podman
 switch:
 	$(CONTAINER) run --rm -v $(CURDIR):/work:Z -w /work $(DEVKIT_IMAGE) make -f Makefile.switch
 
+# Starter NSP: HOME menu icon that launches sdmc:/switch/ember/ember.nro (needs your own prod.keys, see tools/build_nsp.sh)
+nsp:
+	CONTAINER=$(CONTAINER) DEVKIT_IMAGE=$(DEVKIT_IMAGE) sh tools/build_nsp.sh
+
 clean:
 	rm -rf build build-switch
 # co-op: four players on Route 1 (joining, shared story and people, views, trade, battle, saves, join menus), three in
@@ -133,7 +137,7 @@ coop: build/cooptest build/storybot
 	./build/storybot "$(ROM_DE)" data/firered_de_rev0.map tests/coop/lab.txt > build/coop/lab_log.txt
 	./build/cooptest "$(ROM_DE)" data/firered_de_rev0.map build/coop/ build/coop/lab.esav
 
-.PHONY: all test asan clean switch story story-lg story-rs story-sa story-e story-uv story-asan coop
+.PHONY: all test asan clean switch nsp story story-lg story-rs story-sa story-e story-uv story-asan coop
 
 # Lua 5.4 (third_party/lua, MIT licence) as a static library
 $(LUALIB): $(LUA_SRC) third_party/lua/*.h

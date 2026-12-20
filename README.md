@@ -76,6 +76,11 @@ X or + = START, - = SELECT; hold - and + for two seconds to quit. Saves sit next
 Co-op: a short - and + on another controller adds a player (a lone Joy-Con pair opens the system's controller screen,
 so each player can hold one Joy-Con sideways; SL + SR = - and +). Full guide (German): [docs/switch.txt](docs/switch.txt).
 
+Starter NSP (HOME menu icon, optional): `make nsp KEYS=/path/to/prod.keys` builds
+`build-switch/nsp/EmberEngine_01e3be4000000000.nsp`, a forwarder (patched nx-hbloader) that launches
+`sdmc:/switch/ember/ember.nro` as a full application, so no title takeover is needed and a new `ember.nro` works
+without a new NSP. It needs the keys of your own console (Lockpick_RCM); `TITLEID=` and `NRO=` change the defaults.
+
 ### Miyoo Mini Plus
 Planned (Onion OS).
 

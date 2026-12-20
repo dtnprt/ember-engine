@@ -59,5 +59,15 @@ Im Spiel
   - Vor einem Mitspieler A drücken: KAMPF (jeder wählt für sein eigenes Team) oder TAUSCH.
   - Speichert einer, werden alle Spielstände gespeichert.
 
+Starter-NSP (Ember-Symbol im HOME-Menü, optional)
+--------------------------------------------------
+  make nsp KEYS=/pfad/zu/prod.keys
+baut build-switch/nsp/EmberEngine_01e3be4000000000.nsp. Er startet sdmc:/switch/ember/ember.nro als volle
+Anwendung (ganzer Speicher, ohne Titel-Übernahme). Der NSP enthält kein Spiel: eine neue ember.nro auf der
+SD-Karte läuft sofort, ohne neuen NSP. Installieren mit einem NSP-Installer (z. B. DBI oder Tinfoil).
+  - Nötig sind die Keys deiner eigenen Switch (prod.keys, mit Lockpick_RCM ausgelesen).
+  - Fehlermeldung 2347-0003 beim Start: ember.nro liegt nicht unter sdmc:/switch/ember/.
+  - Andere Title-ID oder anderer Pfad: make nsp TITLEID=01xxxxxxxxxxx000 NRO=sdmc:/pfad/ember.nro
+
 Nicht mit Nintendo, Creatures, Game Freak oder The Pokémon Company verbunden. Es sind keine Spieldaten
 enthalten. Lizenz: MIT.
